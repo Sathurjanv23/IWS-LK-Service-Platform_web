@@ -1,12 +1,3 @@
-சரி 💙
-இப்போ நான் உனக்கு **README + License mention சேர்த்து full final README.md** ready பண்ணி தர்றேன் 🔥
-👉 நீ direct copy paste பண்ணலாம் (GitHub ready)
-
----
-
-# ✅ FINAL `README.md`
-
-````md
 # IWS.LK Service Platform
 
 A full-stack service marketplace platform built to connect **clients**, **workers**, and **admins** in Sri Lanka.
