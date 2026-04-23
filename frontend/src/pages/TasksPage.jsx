@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { getTasks } from "../services/api";
 
 export default function TasksPage() {
-  const [hoveredCard, setHoveredCard] = useState(null);
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -34,102 +33,118 @@ export default function TasksPage() {
   }, []);
 
   return (
-    <div style={styles.page}>
-      <div style={styles.container}>
-        <aside style={styles.sidebar}>
-          <div style={styles.searchBox}>
+    <div className="min-h-[calc(100vh-72px)] bg-slate-50 p-4 md:p-7">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[280px_1fr]">
+        {/* Sidebar */}
+        <aside className="rounded-2xl bg-white p-5 shadow-md lg:sticky lg:top-24">
+          <div className="mb-5 flex flex-col gap-3">
             <input
               type="text"
               placeholder="Search for jobs..."
-              style={styles.searchInput}
+              className="rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-sky-600"
             />
-            <button style={styles.searchBtn}>Search</button>
+            <button className="rounded-xl bg-gradient-to-r from-[#2E8A99] to-[#1F6E8C] py-3 font-bold text-white">
+              Search
+            </button>
           </div>
 
-          <div style={styles.filterList}>
+          <div className="flex flex-col gap-3">
             {categories.map((category, index) => (
-              <button key={index} style={styles.filterBtn}>
-                {category}
+              <button
+                key={index}
+                className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 transition hover:bg-slate-100"
+              >
+                <span>{category}</span>
                 <span>▾</span>
               </button>
             ))}
           </div>
 
-          <button style={styles.resetBtn}>Reset All</button>
+          <button className="mt-4 w-full rounded-xl bg-green-600 py-3 font-bold text-white">
+            Reset All
+          </button>
 
-          <div style={styles.adBox}>
-            <h4 style={styles.adTitle}>Advertise Here</h4>
-            <p style={styles.adText}>Space available for your advertisements</p>
-            <button style={styles.learnBtn}>Learn More</button>
+          <div className="mt-5 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-4 text-center">
+            <h4 className="mb-2 font-bold text-slate-800">Advertise Here</h4>
+            <p className="mb-3 text-sm leading-6 text-slate-500">
+              Space available for your advertisements
+            </p>
+            <button className="rounded-xl bg-[#1F6E8C] px-4 py-2 font-semibold text-white">
+              Learn More
+            </button>
           </div>
         </aside>
 
-        <main style={styles.mainContent}>
-          <div style={styles.topBar}>
+        {/* Main content */}
+        <main className="rounded-2xl bg-white p-5 shadow-md">
+          <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
-              <h2 style={styles.heading}>Available Tasks</h2>
-              <p style={styles.subHeading}>
+              <h2 className="text-3xl font-bold text-slate-900">
+                Available Tasks
+              </h2>
+              <p className="mt-1 text-sm text-slate-500">
                 {loading ? "Loading..." : `${tasks.length} jobs found`}
               </p>
             </div>
 
-            <select style={styles.sortSelect}>
+            <select className="rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none">
               <option>Newest</option>
               <option>Oldest</option>
+              <option>Highest Budget</option>
+              <option>Lowest Budget</option>
             </select>
           </div>
 
           {loading ? (
-            <p>Loading tasks...</p>
+            <p className="text-slate-500">Loading tasks...</p>
+          ) : tasks.length === 0 ? (
+            <p className="text-slate-500">No tasks found</p>
           ) : (
-            <div style={styles.grid}>
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
               {tasks.map((task) => (
                 <div
                   key={task._id}
-                  style={{
-                    ...styles.card,
-                    ...(hoveredCard === task._id ? styles.cardHover : {}),
-                  }}
-                  onMouseEnter={() => setHoveredCard(task._id)}
-                  onMouseLeave={() => setHoveredCard(null)}
+                  className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg"
                 >
                   <img
                     src="https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=800&q=80"
                     alt={task.title}
-                    style={styles.cardImage}
+                    className="h-44 w-full object-cover"
                   />
 
-                  <div style={styles.cardBody}>
-                    <div style={styles.badgeRow}>
+                  <div className="p-4">
+                    <div className="mb-2 flex justify-end">
                       <span
-                        style={{
-                          ...styles.urgencyBadge,
-                          backgroundColor:
-                            task.urgency === "High"
-                              ? "#fee2e2"
-                              : task.urgency === "Medium"
-                              ? "#fef3c7"
-                              : "#dcfce7",
-                          color:
-                            task.urgency === "High"
-                              ? "#dc2626"
-                              : task.urgency === "Medium"
-                              ? "#d97706"
-                              : "#15803d",
-                        }}
+                        className={`rounded-full px-3 py-1 text-xs font-bold ${
+                          task.urgency === "High"
+                            ? "bg-red-100 text-red-600"
+                            : task.urgency === "Medium"
+                            ? "bg-yellow-100 text-yellow-700"
+                            : "bg-green-100 text-green-700"
+                        }`}
                       >
                         {task.urgency}
                       </span>
                     </div>
 
-                    <h3 style={styles.cardTitle}>{task.title}</h3>
-                    <p style={styles.budget}>Rs. {task.budget}</p>
-                    <p style={styles.meta}>{task.category}</p>
-                    <p style={styles.meta}>
+                    <h3 className="mb-2 text-xl font-bold text-slate-900">
+                      {task.title}
+                    </h3>
+
+                    <p className="mb-2 text-lg font-extrabold text-[#1F6E8C]">
+                      Rs. {task.budget}
+                    </p>
+
+                    <p className="mb-1 text-sm text-slate-600">
+                      {task.category}
+                    </p>
+                    <p className="mb-4 text-sm text-slate-600">
                       {task.town}, {task.district}
                     </p>
 
-                    <button style={styles.applyBtn}>Apply Now</button>
+                    <button className="w-full rounded-xl bg-gradient-to-r from-[#2E8A99] to-[#1F6E8C] py-3 font-bold text-white">
+                      Apply Now
+                    </button>
                   </div>
                 </div>
               ))}
@@ -140,197 +155,3 @@ export default function TasksPage() {
     </div>
   );
 }
-
-const styles = {
-  page: {
-    minHeight: "calc(100vh - 72px)",
-    backgroundColor: "#f8fafc",
-    padding: "28px",
-  },
-  container: {
-    display: "grid",
-    gridTemplateColumns: "280px 1fr",
-    gap: "24px",
-    alignItems: "start",
-  },
-  sidebar: {
-    backgroundColor: "#ffffff",
-    borderRadius: "18px",
-    padding: "18px",
-    boxShadow: "0 8px 24px rgba(0,0,0,0.06)",
-    position: "sticky",
-    top: "90px",
-  },
-  searchBox: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "12px",
-    marginBottom: "18px",
-  },
-  searchInput: {
-    padding: "12px 14px",
-    borderRadius: "10px",
-    border: "1px solid #cbd5e1",
-    fontSize: "14px",
-    outline: "none",
-  },
-  searchBtn: {
-    padding: "12px",
-    borderRadius: "10px",
-    border: "none",
-    background: "linear-gradient(135deg, #2E8A99 0%, #1F6E8C 100%)",
-    color: "#fff",
-    fontWeight: "700",
-    cursor: "pointer",
-  },
-  filterList: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "10px",
-  },
-  filterBtn: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    padding: "12px 14px",
-    borderRadius: "10px",
-    border: "1px solid #e2e8f0",
-    backgroundColor: "#f8fafc",
-    color: "#334155",
-    fontSize: "14px",
-    cursor: "pointer",
-  },
-  resetBtn: {
-    marginTop: "16px",
-    width: "100%",
-    padding: "12px",
-    borderRadius: "10px",
-    border: "none",
-    backgroundColor: "#16a34a",
-    color: "#fff",
-    fontWeight: "700",
-    cursor: "pointer",
-  },
-  adBox: {
-    marginTop: "20px",
-    backgroundColor: "#f8fafc",
-    borderRadius: "14px",
-    padding: "18px",
-    border: "1px dashed #cbd5e1",
-    textAlign: "center",
-  },
-  adTitle: {
-    margin: "0 0 8px 0",
-    color: "#1e293b",
-  },
-  adText: {
-    margin: "0 0 14px 0",
-    fontSize: "14px",
-    color: "#64748b",
-    lineHeight: 1.5,
-  },
-  learnBtn: {
-    padding: "10px 16px",
-    borderRadius: "10px",
-    border: "none",
-    backgroundColor: "#1F6E8C",
-    color: "#fff",
-    cursor: "pointer",
-    fontWeight: "600",
-  },
-  mainContent: {
-    backgroundColor: "#ffffff",
-    borderRadius: "18px",
-    padding: "22px",
-    boxShadow: "0 8px 24px rgba(0,0,0,0.06)",
-  },
-  topBar: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: "24px",
-    gap: "16px",
-  },
-  heading: {
-    margin: 0,
-    color: "#1e293b",
-    fontSize: "28px",
-  },
-  subHeading: {
-    margin: "6px 0 0 0",
-    color: "#64748b",
-    fontSize: "14px",
-  },
-  sortSelect: {
-    padding: "12px 14px",
-    borderRadius: "10px",
-    border: "1px solid #cbd5e1",
-    outline: "none",
-    fontSize: "14px",
-    backgroundColor: "#fff",
-  },
-  grid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-    gap: "20px",
-  },
-  card: {
-    backgroundColor: "#ffffff",
-    borderRadius: "16px",
-    overflow: "hidden",
-    boxShadow: "0 6px 20px rgba(0,0,0,0.08)",
-    border: "1px solid #e2e8f0",
-    transition: "all 0.25s ease",
-    cursor: "pointer",
-  },
-  cardHover: {
-    transform: "translateY(-6px)",
-    boxShadow: "0 12px 28px rgba(0,0,0,0.14)",
-  },
-  cardImage: {
-    width: "100%",
-    height: "160px",
-    objectFit: "cover",
-  },
-  cardBody: {
-    padding: "16px",
-  },
-  badgeRow: {
-    display: "flex",
-    justifyContent: "flex-end",
-    marginBottom: "8px",
-  },
-  urgencyBadge: {
-    padding: "5px 10px",
-    borderRadius: "999px",
-    fontSize: "12px",
-    fontWeight: "700",
-  },
-  cardTitle: {
-    margin: "0 0 8px 0",
-    color: "#0f172a",
-    fontSize: "18px",
-    lineHeight: 1.35,
-  },
-  budget: {
-    margin: "0 0 8px 0",
-    fontWeight: "800",
-    color: "#1F6E8C",
-    fontSize: "17px",
-  },
-  meta: {
-    margin: "0 0 6px 0",
-    color: "#475569",
-    fontSize: "14px",
-  },
-  applyBtn: {
-    width: "100%",
-    padding: "12px",
-    borderRadius: "10px",
-    border: "none",
-    background: "linear-gradient(135deg, #2E8A99 0%, #1F6E8C 100%)",
-    color: "#fff",
-    fontWeight: "700",
-    cursor: "pointer",
-  },
-};

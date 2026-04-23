@@ -2,74 +2,110 @@ export default function Profile() {
   const user = JSON.parse(localStorage.getItem("user") || "null");
 
   return (
-    <div style={styles.page}>
-      <div style={styles.container}>
-        <aside style={styles.sidebar}>
-          <div style={styles.avatar}></div>
+    <div className="min-h-[calc(100vh-72px)] bg-slate-50 p-4 md:p-8">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[280px_1fr]">
+        {/* Sidebar */}
+        <aside className="rounded-3xl bg-white p-6 text-center shadow-lg">
+          <div className="mx-auto mb-4 flex h-24 w-24 items-center justify-center rounded-full bg-sky-400 text-2xl font-bold text-white">
+            {user?.first_name?.[0] || "U"}
+          </div>
 
-          <h3 style={styles.name}>
+          <h3 className="text-xl font-bold text-slate-900">
             {user ? `${user.first_name} ${user.last_name}` : "User"}
           </h3>
 
-          <button style={styles.menuBtnActive}>Profile Information</button>
-          <button style={styles.menuBtn}>My Jobs</button>
+          <p className="mt-1 text-sm text-slate-500">
+            {user?.role || "Member"}
+          </p>
 
-          <div style={styles.upgradeBox}>
-            <p style={styles.upgradeText}>Upgrade to premium</p>
+          <div className="mt-6 space-y-3">
+            <button className="w-full rounded-xl bg-[#1F6E8C] px-4 py-3 font-semibold text-white">
+              Profile Information
+            </button>
 
-            <select style={styles.select}>
+            <button className="w-full rounded-xl bg-slate-200 px-4 py-3 font-semibold text-slate-700">
+              My Jobs
+            </button>
+          </div>
+
+          <div className="mt-8 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-left">
+            <p className="mb-3 text-sm font-bold text-slate-800">
+              Upgrade to premium
+            </p>
+
+            <select className="mb-3 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
               <option>Basic package</option>
               <option>Pro package</option>
             </select>
 
-            <button style={styles.upgradeBtn}>Upgrade</button>
+            <button className="w-full rounded-xl bg-[#1F6E8C] px-4 py-3 font-semibold text-white">
+              Upgrade
+            </button>
           </div>
         </aside>
 
-        <main style={styles.content}>
-          <h2 style={styles.heading}>Profile Information</h2>
+        {/* Main Content */}
+        <main className="rounded-3xl bg-white p-6 shadow-lg md:p-8">
+          <h2 className="mb-6 text-3xl font-extrabold text-slate-900">
+            Profile Information
+          </h2>
 
-          <div style={styles.grid}>
-            <div>
-              <p style={styles.label}>First Name</p>
-              <p style={styles.value}>{user?.first_name || "-"}</p>
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-sm text-slate-500">First Name</p>
+              <p className="mt-1 text-base font-semibold text-slate-900">
+                {user?.first_name || "-"}
+              </p>
             </div>
 
-            <div>
-              <p style={styles.label}>Last Name</p>
-              <p style={styles.value}>{user?.last_name || "-"}</p>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-sm text-slate-500">Last Name</p>
+              <p className="mt-1 text-base font-semibold text-slate-900">
+                {user?.last_name || "-"}
+              </p>
             </div>
 
-            <div>
-              <p style={styles.label}>Phone Number</p>
-              <p style={styles.value}>{user?.phone || "0712345678"}</p>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-sm text-slate-500">Phone Number</p>
+              <p className="mt-1 text-base font-semibold text-slate-900">
+                {user?.phone || "-"}
+              </p>
             </div>
 
-            <div>
-              <p style={styles.label}>Email Address</p>
-              <p style={styles.value}>{user?.email || "-"}</p>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-sm text-slate-500">Email Address</p>
+              <p className="mt-1 text-base font-semibold text-slate-900">
+                {user?.email || "-"}
+              </p>
             </div>
 
-            <div>
-              <p style={styles.label}>Account Type</p>
-              <p style={styles.value}>{user?.role || "-"}</p>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-sm text-slate-500">Account Type</p>
+              <p className="mt-1 text-base font-semibold text-slate-900">
+                {user?.role || "-"}
+              </p>
             </div>
 
-            <div>
-              <p style={styles.label}>Town</p>
-              <p style={styles.value}>{user?.town || "Panadura"}</p>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-sm text-slate-500">Town</p>
+              <p className="mt-1 text-base font-semibold text-slate-900">
+                {user?.town || "-"}
+              </p>
             </div>
           </div>
 
-          <div style={styles.btnRow}>
-            <button style={styles.editBtn}>Edit</button>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <button className="rounded-xl bg-amber-500 px-5 py-3 font-semibold text-white">
+              Edit
+            </button>
+
             <button
-              style={styles.logoutBtn}
               onClick={() => {
                 localStorage.removeItem("token");
                 localStorage.removeItem("user");
                 window.location.href = "/login";
               }}
+              className="rounded-xl bg-red-500 px-5 py-3 font-semibold text-white"
             >
               Logout
             </button>
@@ -79,112 +115,3 @@ export default function Profile() {
     </div>
   );
 }
-
-const styles = {
-  page: {
-    minHeight: "calc(100vh - 72px)",
-    backgroundColor: "#f8fafc",
-    padding: "30px",
-  },
-  container: {
-    display: "grid",
-    gridTemplateColumns: "260px 1fr",
-    gap: "24px",
-  },
-  sidebar: {
-    backgroundColor: "#ffffff",
-    borderRadius: "18px",
-    padding: "20px",
-    boxShadow: "0 8px 24px rgba(0,0,0,0.06)",
-    textAlign: "center",
-  },
-  avatar: {
-    width: "100px",
-    height: "100px",
-    borderRadius: "50%",
-    backgroundColor: "#38bdf8",
-    margin: "0 auto 12px auto",
-  },
-  name: {
-    marginBottom: "20px",
-  },
-  menuBtn: {
-    width: "100%",
-    padding: "10px",
-    marginBottom: "8px",
-    border: "none",
-    borderRadius: "8px",
-    backgroundColor: "#e2e8f0",
-    cursor: "pointer",
-  },
-  menuBtnActive: {
-    width: "100%",
-    padding: "10px",
-    marginBottom: "8px",
-    border: "none",
-    borderRadius: "8px",
-    backgroundColor: "#1F6E8C",
-    color: "#fff",
-    cursor: "pointer",
-  },
-  upgradeBox: {
-    marginTop: "20px",
-  },
-  upgradeText: {
-    marginBottom: "8px",
-  },
-  select: {
-    width: "100%",
-    padding: "8px",
-    marginBottom: "10px",
-  },
-  upgradeBtn: {
-    width: "100%",
-    padding: "10px",
-    backgroundColor: "#1F6E8C",
-    color: "#fff",
-    border: "none",
-    borderRadius: "8px",
-  },
-  content: {
-    backgroundColor: "#ffffff",
-    borderRadius: "18px",
-    padding: "24px",
-    boxShadow: "0 8px 24px rgba(0,0,0,0.06)",
-  },
-  heading: {
-    marginBottom: "20px",
-  },
-  grid: {
-    display: "grid",
-    gridTemplateColumns: "1fr 1fr",
-    gap: "20px",
-  },
-  label: {
-    fontSize: "14px",
-    color: "#64748b",
-  },
-  value: {
-    fontSize: "16px",
-    fontWeight: "600",
-  },
-  btnRow: {
-    marginTop: "30px",
-    display: "flex",
-    gap: "10px",
-  },
-  editBtn: {
-    padding: "10px 20px",
-    backgroundColor: "#f59e0b",
-    border: "none",
-    borderRadius: "8px",
-    color: "#fff",
-  },
-  logoutBtn: {
-    padding: "10px 20px",
-    backgroundColor: "#ef4444",
-    border: "none",
-    borderRadius: "8px",
-    color: "#fff",
-  },
-};

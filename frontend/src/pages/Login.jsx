@@ -1,6 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { loginUser } from "../services/api";
+import {
+  loginUser,
+  sendMagicLink,
+  verifyMagicLink,
+  t,
+  getLanguage,
+  setLanguage,
+} from "../services/api";
 
 export default function Login() {
   const navigate = useNavigate();
@@ -11,6 +18,61 @@ export default function Login() {
   });
 
   const [loading, setLoading] = useState(false);
+  const [magicLoading, setMagicLoading] = useState(false);
+  const [selectedLanguage, setSelectedLanguage] = useState(getLanguage());
+
+  const redirectByRole = (user) => {
+    if (!user || !user.role) {
+      navigate("/tasks");
+      return;
+    }
+
+    const role = String(user.role).trim().toUpperCase();
+
+    if (role === "ADMIN") {
+      navigate("/admin-dashboard");
+    } else if (role === "CLIENT") {
+      navigate("/client-dashboard");
+    } else if (role === "WORKER") {
+      navigate("/worker-dashboard");
+    } else {
+      navigate("/tasks");
+    }
+  };
+
+  useEffect(() => {
+    const existingToken = localStorage.getItem("token");
+    const existingUser = JSON.parse(localStorage.getItem("user") || "null");
+    const tokenFromUrl = new URLSearchParams(window.location.search).get("token");
+
+    if (existingToken && existingUser && !tokenFromUrl) {
+      redirectByRole(existingUser);
+      return;
+    }
+
+    async function handleMagicLogin() {
+      if (!tokenFromUrl) return;
+
+      try {
+        setMagicLoading(true);
+
+        const res = await verifyMagicLink(tokenFromUrl);
+
+        localStorage.setItem("token", res.token);
+        localStorage.setItem("user", JSON.stringify(res.user));
+
+        alert(res.message || t("magicLoginSuccess"));
+        redirectByRole(res.user);
+      } catch (error) {
+        console.error("Magic login error:", error);
+        alert(error.message || t("failedVerifyMagicLink"));
+      } finally {
+        setMagicLoading(false);
+      }
+    }
+
+    handleMagicLogin();
+  }, [navigate]);
 
   const handleChange = (e) => {
     setFormData((prev) => ({
@@ -19,281 +81,172 @@ export default function Login() {
     }));
   };
 
+  const handleLanguageChange = (e) => {
+    const newLang = e.target.value;
+    setSelectedLanguage(newLang);
+    setLanguage(newLang);
+    window.location.reload();
+  };
+
   const handleLogin = async (e) => {
     e.preventDefault();
 
     try {
       setLoading(true);
 
-      const res = await loginUser(formData);
+      const payload = {
+        email: formData.email.trim().toLowerCase(),
+        password: formData.password,
+      };
+
+      const res = await loginUser(payload);
 
       localStorage.setItem("token", res.token);
       localStorage.setItem("user", JSON.stringify(res.user));
 
-      alert(res.message || "Login successful");
-      navigate("/tasks");
+      alert(res.message || t("loginSuccess"));
+      redirectByRole(res.user);
     } catch (error) {
-      alert(error.message);
+      console.error("Login error:", error);
+      alert(error.message || t("failedLogin"));
     } finally {
       setLoading(false);
     }
   };
 
+  const handleMagicLink = async () => {
+    try {
+      if (!formData.email.trim()) {
+        alert(t("enterEmailFirst"));
+        return;
+      }
+
+      setMagicLoading(true);
+
+      const res = await sendMagicLink(formData.email.trim().toLowerCase());
+      alert(res.message || t("magicLinkSent"));
+    } catch (error) {
+      console.error("Magic link error:", error);
+      alert(error.message || t("failedMagicLink"));
+    } finally {
+      setMagicLoading(false);
+    }
+  };
+
+  const handleGoogleLogin = () => {
+    alert(t("googleNotConnected"));
+  };
+
   return (
-    <div style={styles.page}>
-      <div style={styles.leftSection}>
-        <div style={styles.card}>
-          <div style={styles.logoWrap}>
-            <div style={styles.logoCircle}>IWS</div>
-            <h1 style={styles.logoText}>IWS.LK</h1>
-            <p style={styles.subText}>Find trusted workers and tasks easily</p>
+    <div className="grid min-h-[calc(100vh-72px)] grid-cols-1 bg-slate-50 md:grid-cols-2">
+      <div className="flex flex-col justify-between bg-gradient-to-br from-sky-100 to-slate-50 px-6 py-10 md:px-12">
+        <div className="mx-auto mt-4 w-full max-w-md rounded-3xl bg-white p-8 shadow-xl">
+          <div className="mb-7 text-center">
+            <div className="mx-auto mb-4 flex h-[74px] w-[74px] items-center justify-center rounded-full bg-gradient-to-br from-[#1F6E8C] to-[#2E8A99] text-2xl font-bold text-white">
+              IWS
+            </div>
+
+            <h1 className="text-4xl font-extrabold text-[#1F6E8C]">IWS.LK</h1>
+            <p className="mt-2 text-sm text-slate-500">{t("platformTagline")}</p>
           </div>
 
-          <form style={styles.form} onSubmit={handleLogin}>
+          <form onSubmit={handleLogin} className="flex flex-col gap-4">
             <input
               type="email"
               name="email"
-              placeholder="Email Address"
-              style={styles.input}
+              placeholder={t("email")}
               value={formData.email}
               onChange={handleChange}
               required
+              className="rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-sky-600"
             />
 
             <input
               type="password"
               name="password"
-              placeholder="Password"
-              style={styles.input}
+              placeholder={t("password")}
               value={formData.password}
               onChange={handleChange}
               required
+              className="rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-sky-600"
             />
 
-            <div style={styles.row}>
-              <span style={styles.remember}>Remember me</span>
-              <Link to="#" style={styles.forgot}>
-                Forgot Password?
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-slate-600">{t("rememberMe")}</span>
+              <Link to="#" className="font-semibold text-[#1F6E8C]">
+                {t("forgotPassword")}
               </Link>
             </div>
 
-            <button type="submit" style={styles.loginBtn}>
-              {loading ? "Logging in..." : "Log In"}
+            <button
+              type="submit"
+              disabled={loading}
+              className="rounded-xl bg-gradient-to-r from-[#2E8A99] to-[#1F6E8C] px-4 py-3 font-bold text-white transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-70"
+            >
+              {loading ? t("loggingIn") : t("login")}
             </button>
 
-            <div style={styles.divider}>
-              <span style={styles.dividerLine}></span>
-              <span style={styles.dividerText}>or</span>
-              <span style={styles.dividerLine}></span>
+            <div className="flex items-center gap-3">
+              <span className="h-px flex-1 bg-slate-200"></span>
+              <span className="text-xs text-slate-400">{t("or")}</span>
+              <span className="h-px flex-1 bg-slate-200"></span>
             </div>
 
-            <button type="button" style={styles.googleBtn}>Sign in with Google</button>
-            <button type="button" style={styles.magicBtn}>Sign in with Magic Link</button>
+            <button
+              type="button"
+              onClick={handleGoogleLogin}
+              className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800"
+            >
+              {t("googleLogin")}
+            </button>
 
-            <p style={styles.registerText}>
-              Don&apos;t have an account?{" "}
-              <Link to="/register" style={styles.registerLink}>
-                Register
+            <button
+              type="button"
+              onClick={handleMagicLink}
+              disabled={magicLoading}
+              className="rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-70"
+            >
+              {magicLoading ? t("sending") : t("magicLink")}
+            </button>
+
+            <p className="mt-2 text-center text-sm text-slate-600">
+              {t("noAccount")}{" "}
+              <Link to="/register" className="font-bold text-[#1F6E8C]">
+                {t("register")}
               </Link>
             </p>
           </form>
         </div>
 
-        <div style={styles.languageWrap}>
-          <select style={styles.select}>
-            <option>English</option>
-            <option>Tamil</option>
-            <option>Sinhala</option>
+        <div className="mt-6">
+          <select
+            value={selectedLanguage}
+            onChange={handleLanguageChange}
+            className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm"
+          >
+            <option value="en">English</option>
+            <option value="ta">Tamil</option>
+            <option value="si">Sinhala</option>
           </select>
         </div>
       </div>
 
-      <div style={styles.rightSection}>
-        <div style={styles.overlay}>
-          <div style={styles.heroContent}>
-            <h2 style={styles.heroTitle}>Connect Skilled Workers with Real Opportunities</h2>
-            <p style={styles.heroText}>
-              A smarter platform for plumbing, electrical, painting, cleaning, and many more
-              service jobs across Sri Lanka.
-            </p>
+      <div
+        className="relative hidden min-h-[calc(100vh-72px)] bg-cover bg-center md:block"
+        style={{
+          backgroundImage:
+            "url('https://images.unsplash.com/photo-1581092918056-0c4c3acd3789?auto=format&fit=crop&w=1200&q=80')",
+        }}
+      >
+        <div className="absolute inset-0 flex items-end bg-gradient-to-b from-slate-900/20 to-slate-900/45 p-12">
+          <div className="max-w-xl text-white">
+            <h2 className="mb-4 text-4xl font-extrabold leading-tight">
+              {t("heroTitle")}
+            </h2>
+            <p className="text-lg leading-7 text-white/90">{t("heroDescription")}</p>
           </div>
         </div>
       </div>
     </div>
   );
 }
-
-const styles = {
-  page: {
-    minHeight: "calc(100vh - 72px)",
-    display: "grid",
-    gridTemplateColumns: "1fr 1fr",
-    backgroundColor: "#f8fafc",
-  },
-  leftSection: {
-    background: "linear-gradient(135deg, #dff3fb 0%, #f8fbfd 100%)",
-    display: "flex",
-    flexDirection: "column",
-    justifyContent: "space-between",
-    padding: "40px 50px",
-  },
-  card: {
-    maxWidth: "420px",
-    backgroundColor: "#ffffff",
-    borderRadius: "20px",
-    padding: "36px 30px",
-    boxShadow: "0 12px 30px rgba(0,0,0,0.08)",
-    marginTop: "20px",
-  },
-  logoWrap: {
-    textAlign: "center",
-    marginBottom: "28px",
-  },
-  logoCircle: {
-    width: "74px",
-    height: "74px",
-    borderRadius: "50%",
-    background: "linear-gradient(135deg, #1F6E8C 0%, #2E8A99 100%)",
-    color: "#fff",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    margin: "0 auto 14px auto",
-    fontWeight: "bold",
-    fontSize: "24px",
-    letterSpacing: "1px",
-  },
-  logoText: {
-    margin: 0,
-    fontSize: "34px",
-    color: "#1F6E8C",
-    fontWeight: "800",
-  },
-  subText: {
-    marginTop: "8px",
-    color: "#64748b",
-    fontSize: "14px",
-  },
-  form: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "14px",
-  },
-  input: {
-    padding: "14px 14px",
-    borderRadius: "10px",
-    border: "1px solid #cbd5e1",
-    fontSize: "15px",
-    outline: "none",
-  },
-  row: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    fontSize: "13px",
-  },
-  remember: {
-    color: "#475569",
-  },
-  forgot: {
-    color: "#1F6E8C",
-    textDecoration: "none",
-    fontWeight: "600",
-  },
-  loginBtn: {
-    padding: "14px",
-    borderRadius: "10px",
-    border: "none",
-    background: "linear-gradient(135deg, #2E8A99 0%, #1F6E8C 100%)",
-    color: "#fff",
-    fontSize: "15px",
-    fontWeight: "700",
-    cursor: "pointer",
-  },
-  divider: {
-    display: "flex",
-    alignItems: "center",
-    gap: "10px",
-    margin: "4px 0",
-  },
-  dividerLine: {
-    flex: 1,
-    height: "1px",
-    backgroundColor: "#e2e8f0",
-  },
-  dividerText: {
-    color: "#94a3b8",
-    fontSize: "13px",
-  },
-  googleBtn: {
-    padding: "13px",
-    borderRadius: "10px",
-    border: "1px solid #d1d5db",
-    backgroundColor: "#fff",
-    fontSize: "14px",
-    fontWeight: "600",
-    cursor: "pointer",
-  },
-  magicBtn: {
-    padding: "13px",
-    borderRadius: "10px",
-    border: "none",
-    backgroundColor: "#0f172a",
-    color: "#fff",
-    fontSize: "14px",
-    fontWeight: "600",
-    cursor: "pointer",
-  },
-  registerText: {
-    textAlign: "center",
-    color: "#475569",
-    fontSize: "14px",
-    marginTop: "8px",
-  },
-  registerLink: {
-    color: "#1F6E8C",
-    textDecoration: "none",
-    fontWeight: "700",
-  },
-  languageWrap: {
-    marginTop: "20px",
-  },
-  select: {
-    padding: "10px 14px",
-    borderRadius: "10px",
-    border: "1px solid #cbd5e1",
-    backgroundColor: "#fff",
-    fontSize: "14px",
-  },
-  rightSection: {
-    position: "relative",
-    backgroundImage:
-      "url('https://images.unsplash.com/photo-1581092918056-0c4c3acd3789?auto=format&fit=crop&w=1200&q=80')",
-    backgroundSize: "cover",
-    backgroundPosition: "center",
-    minHeight: "calc(100vh - 72px)",
-  },
-  overlay: {
-    position: "absolute",
-    inset: 0,
-    background: "linear-gradient(180deg, rgba(15,23,42,0.20), rgba(15,23,42,0.45))",
-    display: "flex",
-    alignItems: "flex-end",
-    padding: "50px",
-  },
-  heroContent: {
-    maxWidth: "520px",
-    color: "#fff",
-  },
-  heroTitle: {
-    fontSize: "40px",
-    lineHeight: 1.15,
-    marginBottom: "14px",
-    fontWeight: "800",
-  },
-  heroText: {
-    fontSize: "17px",
-    lineHeight: 1.6,
-    color: "rgba(255,255,255,0.92)",
-  },
-};

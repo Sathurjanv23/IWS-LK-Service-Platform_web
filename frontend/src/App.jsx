@@ -5,6 +5,23 @@ import TasksPage from "./pages/TasksPage";
 import PostTask from "./pages/PostTask";
 import MyJobs from "./pages/MyJobs";
 import Profile from "./pages/Profile";
+import ChatBot from "./components/ChatBot";
+import MagicLogin from "./pages/MagicLogin";
+import ClientDashboard from "./pages/ClientDashboard";
+import WorkerDashboard from "./pages/WorkerDashboard";
+import AdminDashboard from "./pages/AdminDashboard";
+
+function getDashboardPath(user) {
+  if (!user || !user.role) return "/tasks";
+
+  const role = String(user.role).trim().toUpperCase();
+
+  if (role === "ADMIN") return "/admin-dashboard";
+  if (role === "CLIENT") return "/client-dashboard";
+  if (role === "WORKER") return "/worker-dashboard";
+
+  return "/tasks";
+}
 
 function Navbar() {
   const navigate = useNavigate();
@@ -19,27 +36,75 @@ function Navbar() {
   };
 
   return (
-    <nav style={styles.nav}>
-      <div style={styles.logo}>IWS.LK</div>
+    <nav className="bg-[#1F6E8C] text-white shadow-md">
+      <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-4 md:flex-row md:items-center md:justify-between">
+        <button
+          onClick={() => navigate(token ? getDashboardPath(user) : "/login")}
+          className="w-fit text-2xl font-bold tracking-wide"
+        >
+          IWS.LK
+        </button>
 
-      <div style={styles.navLinks}>
-        <Link to="/tasks" style={styles.link}>Tasks</Link>
-        <Link to="/post-task" style={styles.link}>Post Task</Link>
-        <Link to="/my-jobs" style={styles.link}>My Jobs</Link>
-        <Link to="/profile" style={styles.link}>Profile</Link>
+        <div className="flex flex-wrap items-center gap-4 text-sm font-medium md:text-base">
+          {token ? (
+            <>
+              <Link to="/tasks" className="transition hover:opacity-80">
+                Tasks
+              </Link>
 
-        {token ? (
-          <>
-            <span style={styles.userText}>
-              {user?.first_name ? `Hi, ${user.first_name}` : "Logged In"}
-            </span>
-            <button onClick={handleLogout} style={styles.logoutBtn}>
-              Logout
-            </button>
-          </>
-        ) : (
-          <Link to="/login" style={styles.link}>Login</Link>
-        )}
+              <Link to="/post-task" className="transition hover:opacity-80">
+                Post Task
+              </Link>
+
+              <Link to="/my-jobs" className="transition hover:opacity-80">
+                My Jobs
+              </Link>
+
+              <Link to="/profile" className="transition hover:opacity-80">
+                Profile
+              </Link>
+
+              {user?.role === "ADMIN" && (
+                <Link to="/admin-dashboard" className="transition hover:opacity-80">
+                  Admin
+                </Link>
+              )}
+
+              {user?.role === "CLIENT" && (
+                <Link to="/client-dashboard" className="transition hover:opacity-80">
+                  Client
+                </Link>
+              )}
+
+              {user?.role === "WORKER" && (
+                <Link to="/worker-dashboard" className="transition hover:opacity-80">
+                  Worker
+                </Link>
+              )}
+
+              <span className="text-sm font-semibold">
+                {user?.first_name ? `Hi, ${user.first_name}` : "Logged In"}
+              </span>
+
+              <button
+                onClick={handleLogout}
+                className="rounded-lg bg-slate-900 px-4 py-2 font-semibold text-white transition hover:bg-slate-800"
+              >
+                Logout
+              </button>
+            </>
+          ) : (
+            <>
+              <Link to="/login" className="transition hover:opacity-80">
+                Login
+              </Link>
+
+              <Link to="/register" className="transition hover:opacity-80">
+                Register
+              </Link>
+            </>
+          )}
+        </div>
       </div>
     </nav>
   );
@@ -47,18 +112,27 @@ function Navbar() {
 
 function ProtectedRoute({ children }) {
   const token = localStorage.getItem("token");
-  return token ? children : <Navigate to="/login" />;
+  return token ? children : <Navigate to="/login" replace />;
 }
 
 export default function App() {
+  const token = localStorage.getItem("token");
+  const user = JSON.parse(localStorage.getItem("user") || "null");
+
   return (
-    <div style={styles.app}>
+    <div className="min-h-screen bg-slate-50 font-sans">
       <Navbar />
 
       <Routes>
-        <Route path="/" element={<Navigate to="/login" />} />
+        <Route
+          path="/"
+          element={<Navigate to={token ? getDashboardPath(user) : "/login"} replace />}
+        />
+
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/magic-login" element={<MagicLogin />} />
+
         <Route
           path="/tasks"
           element={
@@ -67,6 +141,7 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+
         <Route
           path="/post-task"
           element={
@@ -75,6 +150,7 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+
         <Route
           path="/my-jobs"
           element={
@@ -83,6 +159,7 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+
         <Route
           path="/profile"
           element={
@@ -91,55 +168,41 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+
+        <Route
+          path="/client-dashboard"
+          element={
+            <ProtectedRoute>
+              <ClientDashboard />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/worker-dashboard"
+          element={
+            <ProtectedRoute>
+              <WorkerDashboard />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/admin-dashboard"
+          element={
+            <ProtectedRoute>
+              <AdminDashboard />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="*"
+          element={<Navigate to={token ? getDashboardPath(user) : "/login"} replace />}
+        />
       </Routes>
+
+      {token && <ChatBot />}
     </div>
   );
 }
-
-const styles = {
-  app: {
-    fontFamily: "Arial, sans-serif",
-    backgroundColor: "#f8fafc",
-    minHeight: "100vh",
-    margin: 0,
-    padding: 0,
-  },
-  nav: {
-    backgroundColor: "#1F6E8C",
-    color: "white",
-    padding: "14px 24px",
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
-  },
-  logo: {
-    fontSize: "22px",
-    fontWeight: "bold",
-    letterSpacing: "1px",
-  },
-  navLinks: {
-    display: "flex",
-    gap: "18px",
-    alignItems: "center",
-  },
-  link: {
-    color: "white",
-    textDecoration: "none",
-    fontSize: "15px",
-    fontWeight: "500",
-  },
-  userText: {
-    fontSize: "14px",
-    fontWeight: "600",
-  },
-  logoutBtn: {
-    border: "none",
-    backgroundColor: "#0f172a",
-    color: "#fff",
-    padding: "8px 14px",
-    borderRadius: "8px",
-    cursor: "pointer",
-    fontWeight: "600",
-  },
-};

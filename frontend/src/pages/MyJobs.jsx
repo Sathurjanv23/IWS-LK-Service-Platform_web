@@ -75,128 +75,149 @@ export default function MyJobs() {
       : completedJobs;
 
   return (
-    <div style={styles.page}>
-      <div style={styles.container}>
-        <aside style={styles.sidebar}>
-          <div style={styles.profileCard}>
-            <div style={styles.avatar}></div>
-            <h3 style={styles.userName}>
+    <div className="min-h-[calc(100vh-72px)] bg-slate-50 p-4 md:p-8">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[280px_1fr]">
+        {/* Sidebar */}
+        <aside className="rounded-3xl bg-white p-6 shadow-lg">
+          <div className="mb-6 border-b border-slate-200 pb-5 text-center">
+            <div className="mx-auto mb-3 flex h-20 w-20 items-center justify-center rounded-full bg-sky-400 text-2xl font-bold text-white">
+              {user?.first_name?.[0] || "U"}
+            </div>
+            <h3 className="text-xl font-bold text-slate-900">
               {user ? `${user.first_name} ${user.last_name}` : "User"}
             </h3>
-            <p style={styles.userRole}>{user?.role || "Member"}</p>
+            <p className="mt-1 text-sm text-slate-500">{user?.role || "Member"}</p>
           </div>
 
-          <h3 style={styles.sideTitle}>My Jobs</h3>
+          <h3 className="mb-4 text-lg font-bold text-slate-900">My Jobs</h3>
 
-          <button
-            style={activeTab === "posted" ? styles.activeBtn : styles.sideBtn}
-            onClick={() => setActiveTab("posted")}
-          >
-            Posted by Me
-          </button>
+          <div className="space-y-3">
+            <button
+              onClick={() => setActiveTab("posted")}
+              className={`w-full rounded-xl px-4 py-3 text-left font-semibold transition ${
+                activeTab === "posted"
+                  ? "bg-[#1F6E8C] text-white"
+                  : "bg-slate-200 text-slate-700 hover:bg-slate-300"
+              }`}
+            >
+              Posted by Me
+            </button>
 
-          <button
-            style={activeTab === "applied" ? styles.activeBtn : styles.sideBtn}
-            onClick={() => setActiveTab("applied")}
-          >
-            Applied by Me
-          </button>
+            <button
+              onClick={() => setActiveTab("applied")}
+              className={`w-full rounded-xl px-4 py-3 text-left font-semibold transition ${
+                activeTab === "applied"
+                  ? "bg-[#1F6E8C] text-white"
+                  : "bg-slate-200 text-slate-700 hover:bg-slate-300"
+              }`}
+            >
+              Applied by Me
+            </button>
 
-          <button
-            style={activeTab === "completed" ? styles.activeBtn : styles.sideBtn}
-            onClick={() => setActiveTab("completed")}
-          >
-            Completed
-          </button>
+            <button
+              onClick={() => setActiveTab("completed")}
+              className={`w-full rounded-xl px-4 py-3 text-left font-semibold transition ${
+                activeTab === "completed"
+                  ? "bg-[#1F6E8C] text-white"
+                  : "bg-slate-200 text-slate-700 hover:bg-slate-300"
+              }`}
+            >
+              Completed
+            </button>
+          </div>
 
-          <div style={styles.summaryBox}>
-            <p style={styles.summaryTitle}>Quick Summary</p>
-            <div style={styles.summaryItem}>
-              <span>Posted</span>
-              <strong>{postedJobs.length}</strong>
-            </div>
-            <div style={styles.summaryItem}>
-              <span>Applied</span>
-              <strong>{appliedJobs.length}</strong>
-            </div>
-            <div style={styles.summaryItem}>
-              <span>Completed</span>
-              <strong>{completedJobs.length}</strong>
+          <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+            <p className="mb-3 font-bold text-slate-800">Quick Summary</p>
+            <div className="space-y-2 text-sm text-slate-600">
+              <div className="flex justify-between">
+                <span>Posted</span>
+                <strong>{postedJobs.length}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span>Applied</span>
+                <strong>{appliedJobs.length}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span>Completed</span>
+                <strong>{completedJobs.length}</strong>
+              </div>
             </div>
           </div>
         </aside>
 
-        <main style={styles.content}>
-          <div style={styles.headerRow}>
+        {/* Main content */}
+        <main className="rounded-3xl bg-white p-6 shadow-lg md:p-8">
+          <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
-              <h2 style={styles.heading}>
+              <h2 className="text-3xl font-extrabold text-slate-900">
                 {activeTab === "posted"
                   ? "Posted by Me"
                   : activeTab === "applied"
                   ? "Applied by Me"
                   : "Completed Jobs"}
               </h2>
-              <p style={styles.subText}>
+              <p className="mt-1 text-sm text-slate-500">
                 {currentJobs.length} job{currentJobs.length !== 1 ? "s" : ""} available
               </p>
             </div>
 
-            <select style={styles.filterSelect}>
+            <select className="rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none">
               <option>Newest First</option>
               <option>Oldest First</option>
               <option>Highest Budget</option>
             </select>
           </div>
 
-          <div style={styles.list}>
+          <div className="space-y-5">
             {currentJobs.map((job) => (
-              <div key={job.id} style={styles.card}>
-                <div style={styles.iconBox}></div>
+              <div
+                key={job.id}
+                className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-5 shadow-sm transition hover:shadow-md md:flex-row"
+              >
+                <div className="h-14 w-14 rounded-xl bg-sky-200"></div>
 
-                <div style={styles.cardBody}>
-                  <div style={styles.topLine}>
-                    <h3 style={styles.title}>{job.title}</h3>
+                <div className="flex-1">
+                  <div className="mb-2 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                    <h3 className="text-xl font-bold text-slate-900">{job.title}</h3>
+
                     <span
-                      style={{
-                        ...styles.statusBadge,
-                        backgroundColor:
-                          job.status === "Completed"
-                            ? "#dcfce7"
-                            : job.status === "Accepted"
-                            ? "#dbeafe"
-                            : job.status === "Applied"
-                            ? "#fef3c7"
-                            : job.status === "Pending"
-                            ? "#fee2e2"
-                            : "#e2e8f0",
-                        color:
-                          job.status === "Completed"
-                            ? "#166534"
-                            : job.status === "Accepted"
-                            ? "#1d4ed8"
-                            : job.status === "Applied"
-                            ? "#b45309"
-                            : job.status === "Pending"
-                            ? "#b91c1c"
-                            : "#334155",
-                      }}
+                      className={`w-fit rounded-full px-3 py-1 text-xs font-bold ${
+                        job.status === "Completed"
+                          ? "bg-green-100 text-green-700"
+                          : job.status === "Accepted"
+                          ? "bg-blue-100 text-blue-700"
+                          : job.status === "Applied"
+                          ? "bg-yellow-100 text-yellow-700"
+                          : job.status === "Pending"
+                          ? "bg-red-100 text-red-600"
+                          : "bg-slate-200 text-slate-700"
+                      }`}
                     >
                       {job.status}
                     </span>
                   </div>
 
-                  <p style={styles.budget}>{job.budget}</p>
-                  <p style={styles.desc}>{job.description}</p>
+                  <p className="mb-2 text-lg font-extrabold text-[#1F6E8C]">
+                    {job.budget}
+                  </p>
 
-                  <div style={styles.metaRow}>
-                    <span style={styles.metaText}>{job.category}</span>
-                    <span style={styles.metaDot}>•</span>
-                    <span style={styles.metaText}>{job.location}</span>
+                  <p className="mb-3 text-sm leading-6 text-slate-600">
+                    {job.description}
+                  </p>
+
+                  <div className="mb-4 flex flex-wrap items-center gap-2 text-sm text-slate-500">
+                    <span>{job.category}</span>
+                    <span>•</span>
+                    <span>{job.location}</span>
                   </div>
 
-                  <div style={styles.buttonRow}>
-                    <button style={styles.viewBtn}>View Details</button>
-                    <button style={styles.secondaryBtn}>More</button>
+                  <div className="flex flex-wrap gap-3">
+                    <button className="rounded-xl bg-gradient-to-r from-[#2E8A99] to-[#1F6E8C] px-4 py-3 font-bold text-white">
+                      View Details
+                    </button>
+                    <button className="rounded-xl border border-slate-300 bg-white px-4 py-3 font-semibold text-slate-700">
+                      More
+                    </button>
                   </div>
                 </div>
               </div>
@@ -207,210 +228,3 @@ export default function MyJobs() {
     </div>
   );
 }
-
-const styles = {
-  page: {
-    minHeight: "calc(100vh - 72px)",
-    backgroundColor: "#f8fafc",
-    padding: "30px",
-  },
-  container: {
-    display: "grid",
-    gridTemplateColumns: "280px 1fr",
-    gap: "24px",
-  },
-  sidebar: {
-    backgroundColor: "#ffffff",
-    borderRadius: "18px",
-    padding: "20px",
-    boxShadow: "0 8px 24px rgba(0,0,0,0.06)",
-  },
-  profileCard: {
-    textAlign: "center",
-    paddingBottom: "18px",
-    marginBottom: "18px",
-    borderBottom: "1px solid #e2e8f0",
-  },
-  avatar: {
-    width: "82px",
-    height: "82px",
-    borderRadius: "50%",
-    backgroundColor: "#38bdf8",
-    margin: "0 auto 12px auto",
-  },
-  userName: {
-    margin: "0 0 6px 0",
-    color: "#0f172a",
-  },
-  userRole: {
-    margin: 0,
-    fontSize: "14px",
-    color: "#64748b",
-  },
-  sideTitle: {
-    marginBottom: "14px",
-    color: "#0f172a",
-  },
-  sideBtn: {
-    width: "100%",
-    padding: "11px",
-    marginBottom: "10px",
-    border: "none",
-    borderRadius: "10px",
-    backgroundColor: "#e2e8f0",
-    cursor: "pointer",
-    fontWeight: "600",
-  },
-  activeBtn: {
-    width: "100%",
-    padding: "11px",
-    marginBottom: "10px",
-    border: "none",
-    borderRadius: "10px",
-    backgroundColor: "#1F6E8C",
-    color: "#fff",
-    cursor: "pointer",
-    fontWeight: "700",
-  },
-  summaryBox: {
-    marginTop: "20px",
-    backgroundColor: "#f8fafc",
-    borderRadius: "14px",
-    padding: "14px",
-    border: "1px solid #e2e8f0",
-  },
-  summaryTitle: {
-    margin: "0 0 10px 0",
-    fontWeight: "700",
-    color: "#1e293b",
-  },
-  summaryItem: {
-    display: "flex",
-    justifyContent: "space-between",
-    marginBottom: "8px",
-    fontSize: "14px",
-    color: "#475569",
-  },
-  content: {
-    backgroundColor: "#ffffff",
-    borderRadius: "18px",
-    padding: "24px",
-    boxShadow: "0 8px 24px rgba(0,0,0,0.06)",
-  },
-  headerRow: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: "16px",
-    marginBottom: "22px",
-  },
-  heading: {
-    margin: 0,
-    color: "#0f172a",
-    fontSize: "28px",
-  },
-  subText: {
-    margin: "6px 0 0 0",
-    fontSize: "14px",
-    color: "#64748b",
-  },
-  filterSelect: {
-    padding: "11px 14px",
-    borderRadius: "10px",
-    border: "1px solid #cbd5e1",
-    backgroundColor: "#fff",
-    fontSize: "14px",
-  },
-  list: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "18px",
-  },
-  card: {
-    display: "flex",
-    gap: "16px",
-    alignItems: "flex-start",
-    padding: "18px",
-    borderRadius: "16px",
-    backgroundColor: "#f8fbfd",
-    border: "1px solid #e2e8f0",
-    boxShadow: "0 4px 12px rgba(0,0,0,0.04)",
-  },
-  iconBox: {
-    width: "58px",
-    height: "58px",
-    borderRadius: "12px",
-    backgroundColor: "#bae6fd",
-    flexShrink: 0,
-  },
-  cardBody: {
-    flex: 1,
-  },
-  topLine: {
-    display: "flex",
-    justifyContent: "space-between",
-    gap: "16px",
-    alignItems: "center",
-    marginBottom: "6px",
-  },
-  title: {
-    margin: 0,
-    fontSize: "19px",
-    color: "#0f172a",
-  },
-  statusBadge: {
-    padding: "6px 10px",
-    borderRadius: "999px",
-    fontSize: "12px",
-    fontWeight: "700",
-    whiteSpace: "nowrap",
-  },
-  budget: {
-    margin: "0 0 8px 0",
-    color: "#1F6E8C",
-    fontWeight: "800",
-    fontSize: "16px",
-  },
-  desc: {
-    margin: "0 0 10px 0",
-    color: "#475569",
-    lineHeight: 1.6,
-    fontSize: "14px",
-  },
-  metaRow: {
-    display: "flex",
-    alignItems: "center",
-    gap: "8px",
-    marginBottom: "14px",
-    flexWrap: "wrap",
-  },
-  metaText: {
-    fontSize: "13px",
-    color: "#64748b",
-  },
-  metaDot: {
-    color: "#94a3b8",
-  },
-  buttonRow: {
-    display: "flex",
-    gap: "10px",
-  },
-  viewBtn: {
-    padding: "10px 14px",
-    border: "none",
-    borderRadius: "10px",
-    background: "linear-gradient(135deg, #2E8A99 0%, #1F6E8C 100%)",
-    color: "#fff",
-    fontWeight: "700",
-    cursor: "pointer",
-  },
-  secondaryBtn: {
-    padding: "10px 14px",
-    border: "1px solid #cbd5e1",
-    borderRadius: "10px",
-    backgroundColor: "#fff",
-    color: "#334155",
-    fontWeight: "600",
-    cursor: "pointer",
-  },
-};

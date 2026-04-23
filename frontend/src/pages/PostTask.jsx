@@ -47,62 +47,75 @@ export default function PostTask() {
   };
 
   return (
-    <div style={styles.page}>
-      <div style={styles.wrapper}>
-        <div style={styles.leftPanel}>
-          <h1 style={styles.heading}>Post a New Task</h1>
-          <p style={styles.subText}>
-            Describe the work clearly so skilled workers can find and apply for your task quickly.
+    <div className="min-h-[calc(100vh-72px)] bg-gradient-to-br from-sky-50 to-slate-50 p-4 md:p-8">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[360px_1fr]">
+        {/* Left panel */}
+        <div className="rounded-3xl bg-white p-7 shadow-lg lg:sticky lg:top-24 lg:h-fit">
+          <h1 className="text-3xl font-extrabold text-slate-900">
+            Post a New Task
+          </h1>
+          <p className="mt-3 text-sm leading-7 text-slate-500">
+            Describe the work clearly so skilled workers can quickly understand
+            your requirement and apply for the task.
           </p>
 
-          <div style={styles.tipBox}>
-            <h3 style={styles.tipTitle}>Tips for a better task post</h3>
-            <ul style={styles.tipList}>
-              <li>Add a clear task title</li>
-              <li>Explain the work in simple detail</li>
-              <li>Set budget and urgency properly</li>
-              <li>Choose correct location and category</li>
+          <div className="mt-7 rounded-2xl border border-sky-100 bg-slate-50 p-5">
+            <h3 className="mb-3 text-lg font-bold text-[#1F6E8C]">
+              Tips for a better task post
+            </h3>
+            <ul className="list-disc space-y-2 pl-5 text-sm leading-7 text-slate-600">
+              <li>Add a clear and simple task title</li>
+              <li>Explain the work in detail</li>
+              <li>Set budget and urgency correctly</li>
+              <li>Choose the correct category and location</li>
             </ul>
           </div>
         </div>
 
-        <div style={styles.formCard}>
-          <form onSubmit={handleSubmit} style={styles.form}>
-            <div style={styles.group}>
-              <label style={styles.label}>Task Title</label>
+        {/* Form */}
+        <div className="rounded-3xl bg-white p-6 shadow-lg md:p-8">
+          <form onSubmit={handleSubmit} className="space-y-5">
+            <div>
+              <label className="mb-2 block text-sm font-bold text-slate-700">
+                Task Title
+              </label>
               <input
                 type="text"
                 name="title"
                 placeholder="e.g. Install a new water tank"
                 value={formData.title}
                 onChange={handleChange}
-                style={styles.input}
                 required
+                className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-sky-600"
               />
             </div>
 
-            <div style={styles.group}>
-              <label style={styles.label}>Description</label>
+            <div>
+              <label className="mb-2 block text-sm font-bold text-slate-700">
+                Description
+              </label>
               <textarea
                 name="description"
-                placeholder="Explain what work you need, size, condition, materials, etc."
+                placeholder="Explain the work, condition, required materials, size, and more..."
                 value={formData.description}
                 onChange={handleChange}
-                style={styles.textarea}
-                rows="5"
                 required
+                rows="5"
+                className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-sky-600"
               />
             </div>
 
-            <div style={styles.row}>
-              <div style={styles.group}>
-                <label style={styles.label}>Category</label>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div>
+                <label className="mb-2 block text-sm font-bold text-slate-700">
+                  Category
+                </label>
                 <select
                   name="category"
                   value={formData.category}
                   onChange={handleChange}
-                  style={styles.input}
                   required
+                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm"
                 >
                   <option value="">Select Category</option>
                   <option value="Plumbing">Plumbing</option>
@@ -115,29 +128,33 @@ export default function PostTask() {
                 </select>
               </div>
 
-              <div style={styles.group}>
-                <label style={styles.label}>Budget (Rs.)</label>
+              <div>
+                <label className="mb-2 block text-sm font-bold text-slate-700">
+                  Budget (Rs.)
+                </label>
                 <input
                   type="number"
                   name="budget"
                   placeholder="e.g. 8000"
                   value={formData.budget}
                   onChange={handleChange}
-                  style={styles.input}
                   required
+                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-sky-600"
                 />
               </div>
             </div>
 
-            <div style={styles.row}>
-              <div style={styles.group}>
-                <label style={styles.label}>Urgency</label>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div>
+                <label className="mb-2 block text-sm font-bold text-slate-700">
+                  Urgency
+                </label>
                 <select
                   name="urgency"
                   value={formData.urgency}
                   onChange={handleChange}
-                  style={styles.input}
                   required
+                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm"
                 >
                   <option value="">Select Urgency</option>
                   <option value="Low">Low</option>
@@ -146,14 +163,16 @@ export default function PostTask() {
                 </select>
               </div>
 
-              <div style={styles.group}>
-                <label style={styles.label}>District</label>
+              <div>
+                <label className="mb-2 block text-sm font-bold text-slate-700">
+                  District
+                </label>
                 <select
                   name="district"
                   value={formData.district}
                   onChange={handleChange}
-                  style={styles.input}
                   required
+                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm"
                 >
                   <option value="">Select District</option>
                   <option value="Colombo">Colombo</option>
@@ -166,35 +185,42 @@ export default function PostTask() {
               </div>
             </div>
 
-            <div style={styles.row}>
-              <div style={styles.group}>
-                <label style={styles.label}>Town / City</label>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div>
+                <label className="mb-2 block text-sm font-bold text-slate-700">
+                  Town / City
+                </label>
                 <input
                   type="text"
                   name="town"
                   placeholder="e.g. Panadura"
                   value={formData.town}
                   onChange={handleChange}
-                  style={styles.input}
                   required
+                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-sky-600"
                 />
               </div>
 
-              <div style={styles.group}>
-                <label style={styles.label}>Contact Number</label>
+              <div>
+                <label className="mb-2 block text-sm font-bold text-slate-700">
+                  Contact Number
+                </label>
                 <input
                   type="text"
                   name="contact_number"
                   placeholder="e.g. 0712345678"
                   value={formData.contact_number}
                   onChange={handleChange}
-                  style={styles.input}
                   required
+                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-sky-600"
                 />
               </div>
             </div>
 
-            <button type="submit" style={styles.submitBtn}>
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-gradient-to-r from-[#2E8A99] to-[#1F6E8C] py-3 text-base font-extrabold text-white transition hover:opacity-95"
+            >
               {loading ? "Posting..." : "Post Task"}
             </button>
           </form>
@@ -203,112 +229,3 @@ export default function PostTask() {
     </div>
   );
 }
-
-const styles = {
-  page: {
-    minHeight: "calc(100vh - 72px)",
-    background: "linear-gradient(135deg, #eef8fc 0%, #f8fafc 100%)",
-    padding: "32px",
-  },
-  wrapper: {
-    display: "grid",
-    gridTemplateColumns: "360px 1fr",
-    gap: "24px",
-    alignItems: "start",
-  },
-  leftPanel: {
-    backgroundColor: "#ffffff",
-    borderRadius: "20px",
-    padding: "28px",
-    boxShadow: "0 10px 30px rgba(0,0,0,0.06)",
-    position: "sticky",
-    top: "90px",
-  },
-  heading: {
-    margin: 0,
-    fontSize: "34px",
-    lineHeight: 1.2,
-    color: "#0f172a",
-    fontWeight: "800",
-  },
-  subText: {
-    marginTop: "12px",
-    color: "#64748b",
-    fontSize: "15px",
-    lineHeight: 1.7,
-  },
-  tipBox: {
-    marginTop: "28px",
-    backgroundColor: "#f8fafc",
-    border: "1px solid #dbeafe",
-    borderRadius: "16px",
-    padding: "18px",
-  },
-  tipTitle: {
-    margin: "0 0 12px 0",
-    color: "#1F6E8C",
-    fontSize: "18px",
-  },
-  tipList: {
-    margin: 0,
-    paddingLeft: "18px",
-    color: "#475569",
-    lineHeight: 1.9,
-    fontSize: "14px",
-  },
-  formCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: "20px",
-    padding: "28px",
-    boxShadow: "0 10px 30px rgba(0,0,0,0.06)",
-  },
-  form: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "18px",
-  },
-  row: {
-    display: "grid",
-    gridTemplateColumns: "1fr 1fr",
-    gap: "16px",
-  },
-  group: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "8px",
-  },
-  label: {
-    fontSize: "14px",
-    fontWeight: "700",
-    color: "#334155",
-  },
-  input: {
-    padding: "14px 14px",
-    borderRadius: "12px",
-    border: "1px solid #cbd5e1",
-    fontSize: "15px",
-    outline: "none",
-    backgroundColor: "#fff",
-  },
-  textarea: {
-    padding: "14px 14px",
-    borderRadius: "12px",
-    border: "1px solid #cbd5e1",
-    fontSize: "15px",
-    outline: "none",
-    backgroundColor: "#fff",
-    resize: "vertical",
-    minHeight: "120px",
-  },
-  submitBtn: {
-    marginTop: "8px",
-    padding: "15px",
-    borderRadius: "12px",
-    border: "none",
-    background: "linear-gradient(135deg, #2E8A99 0%, #1F6E8C 100%)",
-    color: "#fff",
-    fontWeight: "800",
-    fontSize: "16px",
-    cursor: "pointer",
-  },
-};
