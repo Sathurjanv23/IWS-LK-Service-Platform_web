@@ -10,222 +10,173 @@ export default function PostTask() {
     description: "",
     category: "",
     budget: "",
-    urgency: "",
     district: "",
     town: "",
-    contact_number: "",
   });
 
   const [loading, setLoading] = useState(false);
 
   const handleChange = (e) => {
+    const { name, value } = e.target;
+
     setFormData((prev) => ({
       ...prev,
-      [e.target.name]: e.target.value,
+      [name]: value,
     }));
+  };
+
+  const getErrorMessage = (error) => {
+    if (!error) return "Failed to post task";
+
+    if (typeof error === "string") return error;
+    if (typeof error.message === "string") return error.message;
+    if (typeof error.detail === "string") return error.detail;
+
+    try {
+      return JSON.stringify(error);
+    } catch {
+      return "Failed to post task";
+    }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
+    const title = String(formData.title || "").trim();
+    const description = String(formData.description || "").trim();
+    const category = String(formData.category || "").trim();
+    const budget = String(formData.budget || "").trim();
+    const town = String(formData.town || "").trim();
+    const district = String(formData.district || "").trim();
+
+    if (!title || !description || !category || !budget || !town || !district) {
+      alert("Please fill all fields");
+      return;
+    }
+
+    if (Number(budget) <= 0) {
+      alert("Please enter a valid budget");
+      return;
+    }
+
     try {
       setLoading(true);
 
       const payload = {
-        ...formData,
-        budget: Number(formData.budget),
+        title: String(title),
+        description: String(description),
+        category: String(category),
+        budget: String(budget),
+        location: String(`${town}, ${district}`),
+        status: "Open",
       };
 
+      console.log("Create Task Payload:", payload);
+
       const res = await createTask(payload);
-      alert(res.message || "Task created successfully");
-      navigate("/tasks");
+
+      alert(
+        typeof res?.message === "string"
+          ? res.message
+          : "Task created successfully 🎉"
+      );
+
+      setFormData({
+        title: "",
+        description: "",
+        category: "",
+        budget: "",
+        district: "",
+        town: "",
+      });
+
+      navigate("/client-dashboard");
     } catch (error) {
-      alert(error.message);
+      console.error("Create task error:", error);
+      alert(getErrorMessage(error));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-[calc(100vh-72px)] bg-gradient-to-br from-sky-50 to-slate-50 p-4 md:p-8">
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[360px_1fr]">
-        {/* Left panel */}
-        <div className="rounded-3xl bg-white p-7 shadow-lg lg:sticky lg:top-24 lg:h-fit">
-          <h1 className="text-3xl font-extrabold text-slate-900">
-            Post a New Task
-          </h1>
-          <p className="mt-3 text-sm leading-7 text-slate-500">
-            Describe the work clearly so skilled workers can quickly understand
-            your requirement and apply for the task.
-          </p>
+    <div className="mx-auto max-w-3xl p-6">
+      <h1 className="mb-4 text-2xl font-bold">Post Task</h1>
 
-          <div className="mt-7 rounded-2xl border border-sky-100 bg-slate-50 p-5">
-            <h3 className="mb-3 text-lg font-bold text-[#1F6E8C]">
-              Tips for a better task post
-            </h3>
-            <ul className="list-disc space-y-2 pl-5 text-sm leading-7 text-slate-600">
-              <li>Add a clear and simple task title</li>
-              <li>Explain the work in detail</li>
-              <li>Set budget and urgency correctly</li>
-              <li>Choose the correct category and location</li>
-            </ul>
-          </div>
-        </div>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <input
+          name="title"
+          type="text"
+          placeholder="Task Title"
+          value={formData.title}
+          onChange={handleChange}
+          className="w-full rounded border p-3"
+          required
+        />
 
-        {/* Form */}
-        <div className="rounded-3xl bg-white p-6 shadow-lg md:p-8">
-          <form onSubmit={handleSubmit} className="space-y-5">
-            <div>
-              <label className="mb-2 block text-sm font-bold text-slate-700">
-                Task Title
-              </label>
-              <input
-                type="text"
-                name="title"
-                placeholder="e.g. Install a new water tank"
-                value={formData.title}
-                onChange={handleChange}
-                required
-                className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-sky-600"
-              />
-            </div>
+        <textarea
+          name="description"
+          placeholder="Task Description"
+          value={formData.description}
+          onChange={handleChange}
+          className="w-full rounded border p-3"
+          rows={5}
+          required
+        />
 
-            <div>
-              <label className="mb-2 block text-sm font-bold text-slate-700">
-                Description
-              </label>
-              <textarea
-                name="description"
-                placeholder="Explain the work, condition, required materials, size, and more..."
-                value={formData.description}
-                onChange={handleChange}
-                required
-                rows="5"
-                className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-sky-600"
-              />
-            </div>
+        <select
+          name="category"
+          value={formData.category}
+          onChange={handleChange}
+          className="w-full rounded border p-3"
+          required
+        >
+          <option value="">Select Category</option>
+          <option value="Plumbing">Plumbing</option>
+          <option value="Electrical">Electrical</option>
+          <option value="Cleaning">Cleaning</option>
+          <option value="House Painting">House Painting</option>
+        </select>
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div>
-                <label className="mb-2 block text-sm font-bold text-slate-700">
-                  Category
-                </label>
-                <select
-                  name="category"
-                  value={formData.category}
-                  onChange={handleChange}
-                  required
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm"
-                >
-                  <option value="">Select Category</option>
-                  <option value="Plumbing">Plumbing</option>
-                  <option value="Electrical">Electrical</option>
-                  <option value="Masonry">Masonry</option>
-                  <option value="House Painting">House Painting</option>
-                  <option value="Cleaning">Cleaning</option>
-                  <option value="Carpentry">Carpentry</option>
-                  <option value="Other">Other</option>
-                </select>
-              </div>
+        <input
+          name="budget"
+          type="number"
+          placeholder="Budget"
+          value={formData.budget}
+          onChange={handleChange}
+          className="w-full rounded border p-3"
+          min="1"
+          required
+        />
 
-              <div>
-                <label className="mb-2 block text-sm font-bold text-slate-700">
-                  Budget (Rs.)
-                </label>
-                <input
-                  type="number"
-                  name="budget"
-                  placeholder="e.g. 8000"
-                  value={formData.budget}
-                  onChange={handleChange}
-                  required
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-sky-600"
-                />
-              </div>
-            </div>
+        <input
+          name="town"
+          type="text"
+          placeholder="Town"
+          value={formData.town}
+          onChange={handleChange}
+          className="w-full rounded border p-3"
+          required
+        />
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div>
-                <label className="mb-2 block text-sm font-bold text-slate-700">
-                  Urgency
-                </label>
-                <select
-                  name="urgency"
-                  value={formData.urgency}
-                  onChange={handleChange}
-                  required
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm"
-                >
-                  <option value="">Select Urgency</option>
-                  <option value="Low">Low</option>
-                  <option value="Medium">Medium</option>
-                  <option value="High">High</option>
-                </select>
-              </div>
+        <input
+          name="district"
+          type="text"
+          placeholder="District"
+          value={formData.district}
+          onChange={handleChange}
+          className="w-full rounded border p-3"
+          required
+        />
 
-              <div>
-                <label className="mb-2 block text-sm font-bold text-slate-700">
-                  District
-                </label>
-                <select
-                  name="district"
-                  value={formData.district}
-                  onChange={handleChange}
-                  required
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm"
-                >
-                  <option value="">Select District</option>
-                  <option value="Colombo">Colombo</option>
-                  <option value="Gampaha">Gampaha</option>
-                  <option value="Kalutara">Kalutara</option>
-                  <option value="Kandy">Kandy</option>
-                  <option value="Jaffna">Jaffna</option>
-                  <option value="Kegalle">Kegalle</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div>
-                <label className="mb-2 block text-sm font-bold text-slate-700">
-                  Town / City
-                </label>
-                <input
-                  type="text"
-                  name="town"
-                  placeholder="e.g. Panadura"
-                  value={formData.town}
-                  onChange={handleChange}
-                  required
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-sky-600"
-                />
-              </div>
-
-              <div>
-                <label className="mb-2 block text-sm font-bold text-slate-700">
-                  Contact Number
-                </label>
-                <input
-                  type="text"
-                  name="contact_number"
-                  placeholder="e.g. 0712345678"
-                  value={formData.contact_number}
-                  onChange={handleChange}
-                  required
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-sky-600"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              className="w-full rounded-xl bg-gradient-to-r from-[#2E8A99] to-[#1F6E8C] py-3 text-base font-extrabold text-white transition hover:opacity-95"
-            >
-              {loading ? "Posting..." : "Post Task"}
-            </button>
-          </form>
-        </div>
-      </div>
+        <button
+          type="submit"
+          disabled={loading}
+          className="w-full rounded bg-blue-600 py-3 text-white disabled:cursor-not-allowed disabled:opacity-70"
+        >
+          {loading ? "Posting..." : "Post Task"}
+        </button>
+      </form>
     </div>
   );
 }

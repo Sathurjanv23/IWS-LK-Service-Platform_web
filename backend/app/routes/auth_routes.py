@@ -15,22 +15,24 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 # ---------------- REGISTER ----------------
 @router.post("/register")
 def register_user(user: RegisterSchema):
-    existing_user = users_collection.find_one({"email": str(user.email)})
+    existing_user = users_collection.find_one({"email": str(user.email).strip().lower()})
     if existing_user:
         raise HTTPException(status_code=400, detail="Email already exists")
 
     allowed_roles = ["ADMIN", "CLIENT", "WORKER"]
-    if user.role not in allowed_roles:
+    role = str(user.role).strip().upper()
+
+    if role not in allowed_roles:
         raise HTTPException(status_code=400, detail="Invalid role")
 
     user_data = {
-        "first_name": user.first_name,
-        "last_name": user.last_name,
-        "email": str(user.email),
-        "phone": user.phone,
-        "role": user.role,
-        "district": user.district,
-        "town": user.town,
+        "first_name": user.first_name.strip(),
+        "last_name": user.last_name.strip(),
+        "email": str(user.email).strip().lower(),
+        "phone": user.phone.strip(),
+        "role": role,
+        "district": user.district.strip(),
+        "town": user.town.strip(),
         "password": hash_password(user.password),
     }
 
@@ -45,7 +47,9 @@ def register_user(user: RegisterSchema):
 # ---------------- LOGIN ----------------
 @router.post("/login")
 def login_user(user: LoginSchema):
-    existing_user = users_collection.find_one({"email": str(user.email)})
+    email = str(user.email).strip().lower()
+    existing_user = users_collection.find_one({"email": email})
+
     if not existing_user:
         raise HTTPException(status_code=404, detail="User not found")
 
@@ -54,7 +58,7 @@ def login_user(user: LoginSchema):
 
     token = create_access_token(
         {
-            "email": existing_user["email"],
+            "sub": existing_user["email"],   # IMPORTANT
             "role": existing_user["role"],
         }
     )
@@ -69,6 +73,7 @@ def login_user(user: LoginSchema):
             "first_name": existing_user["first_name"],
             "last_name": existing_user["last_name"],
             "phone": existing_user.get("phone", ""),
+            "district": existing_user.get("district", ""),
             "town": existing_user.get("town", ""),
         },
     }
@@ -77,7 +82,7 @@ def login_user(user: LoginSchema):
 # ---------------- SEND MAGIC LINK ----------------
 @router.post("/send-magic-link")
 def send_magic_link(data: dict):
-    email = data.get("email", "").strip()
+    email = data.get("email", "").strip().lower()
 
     if not email:
         raise HTTPException(status_code=400, detail="Email is required")
@@ -138,7 +143,7 @@ def verify_magic_link(data: dict):
 
     jwt_token = create_access_token(
         {
-            "email": existing_user["email"],
+            "sub": existing_user["email"],   # IMPORTANT
             "role": existing_user["role"],
         }
     )
@@ -163,6 +168,7 @@ def verify_magic_link(data: dict):
             "first_name": existing_user["first_name"],
             "last_name": existing_user["last_name"],
             "phone": existing_user.get("phone", ""),
+            "district": existing_user.get("district", ""),
             "town": existing_user.get("town", ""),
         },
     }

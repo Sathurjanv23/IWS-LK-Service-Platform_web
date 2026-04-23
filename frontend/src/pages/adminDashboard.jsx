@@ -1,175 +1,151 @@
-import { useMemo } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { t } from "../services/api";
+import { useLanguage } from "../context/LanguageContext";
+import {
+  getAdminDashboard,
+  getAllUsers,
+  getAllTasks,
+} from "../services/api";
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
+  const { t } = useLanguage();
+
   const user = JSON.parse(localStorage.getItem("user") || "null");
 
-  const stats = useMemo(
-    () => [
-      { title: t("totalUsers"), value: 150, color: "bg-blue-500" },
-      { title: t("totalClients"), value: 70, color: "bg-cyan-500" },
-      { title: t("totalWorkers"), value: 65, color: "bg-green-500" },
-      { title: t("totalAdmins"), value: 3, color: "bg-purple-500" },
-      { title: t("totalTasks"), value: 84, color: "bg-amber-500" },
-      { title: t("openTasks"), value: 31, color: "bg-emerald-500" },
-      { title: t("pendingTasks"), value: 22, color: "bg-yellow-500" },
-      { title: t("completedTasks"), value: 31, color: "bg-rose-500" },
-    ],
-    []
-  );
+  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState({});
+  const [users, setUsers] = useState([]);
+  const [tasks, setTasks] = useState([]);
 
-  const recentUsers = useMemo(
-    () => [
-      {
-        id: 1,
-        name: "Kamal Perera",
-        role: "CLIENT",
-        email: "kamal@gmail.com",
-        status: "Active",
-      },
-      {
-        id: 2,
-        name: "Saman Silva",
-        role: "WORKER",
-        email: "saman@gmail.com",
-        status: "Active",
-      },
-      {
-        id: 3,
-        name: "Admin User",
-        role: "ADMIN",
-        email: "admin@gmail.com",
-        status: "Active",
-      },
-      {
-        id: 4,
-        name: "Nadeesha Fernando",
-        role: "CLIENT",
-        email: "nadeesha@gmail.com",
-        status: "Pending",
-      },
-    ],
-    []
-  );
+  useEffect(() => {
+    fetchData();
+  }, []);
 
-  const recentTasks = useMemo(
-    () => [
-      {
-        id: 1,
-        title: "Fix water leak",
-        category: "Plumbing",
-        budget: "Rs. 5000",
-        status: "Open",
-        owner: "Kamal Perera",
-      },
-      {
-        id: 2,
-        title: "Paint bedroom wall",
-        category: "House Painting",
-        budget: "Rs. 10000",
-        status: "Pending",
-        owner: "Nadeesha Fernando",
-      },
-      {
-        id: 3,
-        title: "Install ceiling fan",
-        category: "Electrical",
-        budget: "Rs. 4500",
-        status: "Completed",
-        owner: "Saman Silva",
-      },
-    ],
-    []
-  );
+  async function fetchData() {
+    try {
+      setLoading(true);
 
-  const translateRole = (role) => {
-    if (role === "ADMIN") return t("admin");
-    if (role === "CLIENT") return t("client");
-    return t("worker");
-  };
+      const dashboard = await getAdminDashboard();
+      const usersRes = await getAllUsers();
+      const tasksRes = await getAllTasks();
 
-  const translateStatus = (status) => {
-    if (status === "Active") return t("active");
-    if (status === "Pending") return t("pending");
-    if (status === "Open") return t("open");
-    if (status === "Completed") return t("completed");
-    return status;
-  };
+      setStats(dashboard.stats || {});
+      setUsers(usersRes || []);
+      setTasks(tasksRes || []);
+    } catch (error) {
+      console.error("Admin dashboard error:", error);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex h-[calc(100vh-72px)] items-center justify-center">
+        <p className="text-lg font-semibold text-slate-600">
+          Loading Admin Dashboard...
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-[calc(100vh-72px)] bg-slate-50 p-4 md:p-8">
       <div className="mx-auto max-w-7xl space-y-6">
 
-        {/* Header */}
-        <div className="rounded-3xl bg-white p-6 shadow-lg">
-          <h1 className="text-3xl font-extrabold text-slate-900">
+        {/* HEADER */}
+        <div className="bg-white p-6 rounded-3xl shadow-lg">
+          <h1 className="text-3xl font-extrabold">
             {t("adminDashboard")}
           </h1>
-          <p className="mt-2 text-slate-500">
-            {t("welcomeBack")} {user?.first_name || "Admin"} 👋
+          <p className="text-slate-500 mt-2">
+            {t("welcomeBack")} {user?.name || "Admin"} 👋
           </p>
         </div>
 
-        {/* Stats */}
+        {/* STATS */}
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {stats.map((item, index) => (
-            <div key={index} className="rounded-3xl bg-white p-5 shadow-lg">
-              <div className={`mb-4 h-3 w-20 rounded-full ${item.color}`}></div>
-              <p className="text-sm text-slate-500">{item.title}</p>
-              <h2 className="mt-2 text-3xl font-extrabold text-slate-900">
-                {item.value}
-              </h2>
-            </div>
-          ))}
+          <Card title={t("totalUsers")} value={stats.totalUsers} />
+          <Card title={t("totalClients")} value={stats.totalClients} />
+          <Card title={t("totalWorkers")} value={stats.totalWorkers} />
+          <Card title={t("totalAdmins")} value={stats.totalAdmins} />
+          <Card title={t("totalTasks")} value={stats.totalTasks} />
+          <Card title={t("openTasks")} value={stats.openTasks} />
+          <Card title={t("pendingTasks")} value={stats.pendingTasks} />
+          <Card title={t("completedTasks")} value={stats.completedTasks} />
         </div>
 
-        {/* Users */}
-        <div className="rounded-3xl bg-white p-6 shadow-lg">
+        {/* USERS */}
+        <div className="bg-white p-6 rounded-3xl shadow-lg">
           <h2 className="text-2xl font-bold">{t("recentUsers")}</h2>
 
-          {recentUsers.map((u) => (
-            <div key={u.id} className="mt-4 p-3 border rounded-xl">
-              <p>{u.name}</p>
-              <p>{u.email}</p>
-              <p>{translateRole(u.role)}</p>
-              <p>{translateStatus(u.status)}</p>
-            </div>
-          ))}
+          {users.length === 0 ? (
+            <p className="mt-3 text-slate-500">No users found</p>
+          ) : (
+            users.slice(0, 5).map((u) => (
+              <div key={u.id} className="p-4 border mt-3 rounded-xl">
+                <p className="font-bold">{u.name}</p>
+                <p className="text-sm">{u.email}</p>
+                <p className="text-sm">{u.role}</p>
+                <p className="text-sm">{u.status}</p>
+              </div>
+            ))
+          )}
         </div>
 
-        {/* Tasks */}
-        <div className="rounded-3xl bg-white p-6 shadow-lg">
+        {/* TASKS */}
+        <div className="bg-white p-6 rounded-3xl shadow-lg">
           <h2 className="text-2xl font-bold">{t("recentTasks")}</h2>
 
-          {recentTasks.map((task) => (
-            <div key={task.id} className="mt-4 p-3 border rounded-xl">
-              <p>{task.title}</p>
-              <p>{task.category}</p>
-              <p>{task.budget}</p>
-              <p>{translateStatus(task.status)}</p>
-              <p>{t("postedBy")} {task.owner}</p>
-            </div>
-          ))}
+          {tasks.length === 0 ? (
+            <p className="mt-3 text-slate-500">No tasks found</p>
+          ) : (
+            tasks.slice(0, 5).map((task) => (
+              <div key={task.id} className="p-4 border mt-3 rounded-xl">
+                <p className="font-bold">{task.title}</p>
+                <p className="text-sm">{task.category}</p>
+                <p className="text-[#1F6E8C] font-bold">
+                  Rs. {task.budget}
+                </p>
+                <p className="text-sm">{task.status}</p>
+                <p className="text-sm">
+                  {t("postedBy")} {task.ownerName}
+                </p>
+              </div>
+            ))
+          )}
         </div>
 
-        {/* Actions */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <button onClick={() => navigate("/profile")}>
-            {t("adminProfile")}
-          </button>
-
-          <button onClick={() => navigate("/tasks")}>
-            {t("monitorTasks")}
-          </button>
-
-          <button onClick={() => navigate("/my-jobs")}>
-            {t("systemJobs")}
-          </button>
+        {/* ACTIONS */}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <Action title={t("adminProfile")} onClick={() => navigate("/profile")} />
+          <Action title={t("monitorTasks")} onClick={() => navigate("/tasks")} />
+          <Action title={t("systemJobs")} onClick={() => navigate("/my-jobs")} />
         </div>
 
       </div>
     </div>
+  );
+}
+
+// COMPONENTS
+function Card({ title, value }) {
+  return (
+    <div className="bg-white p-5 rounded-3xl shadow-lg">
+      <p className="text-sm text-gray-500">{title}</p>
+      <h2 className="text-2xl font-bold">{value || 0}</h2>
+    </div>
+  );
+}
+
+function Action({ title, onClick }) {
+  return (
+    <button
+      onClick={onClick}
+      className="bg-white p-4 rounded-xl shadow text-left font-semibold"
+    >
+      {title}
+    </button>
   );
 }
