@@ -1,7 +1,3 @@
-இதோ final `README.md` ✅
-இதையே full replace பண்ணி paste பண்ணுங்க 🔥
-
-````md
 # IWS.LK Service Platform
 
 A full-stack service marketplace platform built to connect **clients**, **workers**, and **admins** in Sri Lanka.
