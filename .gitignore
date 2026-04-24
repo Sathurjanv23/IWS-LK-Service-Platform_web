@@ -1,6 +1,25 @@
+# Node
 node_modules/
+
+# Python
 venv/
 __pycache__/
+*.pyc
+
+# Env (VERY IMPORTANT 🔐)
 .env
+
+# Build files
 dist/
 build/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# IDE
+.vscode/
+.idea/
