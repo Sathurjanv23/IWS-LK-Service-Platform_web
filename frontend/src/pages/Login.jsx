@@ -20,7 +20,10 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [magicLoading, setMagicLoading] = useState(false);
 
-  // ---------------- HELPERS ----------------
+  const validateEmail = (email) => {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim().toLowerCase());
+  };
+
   const clearAuthStorage = () => {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
@@ -31,7 +34,6 @@ export default function Login() {
     localStorage.setItem("user", JSON.stringify(user));
   };
 
-  // ---------------- ROLE REDIRECT ----------------
   const redirectByRole = (user) => {
     if (!user || !user.role) {
       navigate("/tasks");
@@ -40,25 +42,17 @@ export default function Login() {
 
     const role = String(user.role).trim().toUpperCase();
 
-    if (role === "ADMIN") {
-      navigate("/admin-dashboard");
-      return;
-    }
-
-    if (role === "CLIENT") {
-      navigate("/client-dashboard");
-      return;
-    }
-
-    if (role === "WORKER") {
-      navigate("/worker-dashboard");
-      return;
-    }
+    if (role === "ADMIN") return navigate("/admin-dashboard");
+    if (role === "CLIENT") return navigate("/client-dashboard");
+    if (role === "WORKER") return navigate("/worker-dashboard");
 
     navigate("/tasks");
   };
 
-  // ---------------- INIT CHECK ----------------
+  const goToOtpPage = (email) => {
+    navigate(`/verify-otp?email=${encodeURIComponent(email)}`);
+  };
+
   useEffect(() => {
     const tokenFromUrl = new URLSearchParams(window.location.search).get("token");
 
@@ -66,11 +60,9 @@ export default function Login() {
       const token = localStorage.getItem("token");
       const storedUser = JSON.parse(localStorage.getItem("user") || "null");
 
-      // Magic login first
       if (tokenFromUrl) {
         try {
           setMagicLoading(true);
-
           clearAuthStorage();
 
           const res = await verifyMagicLink(tokenFromUrl);
@@ -83,26 +75,31 @@ export default function Login() {
           localStorage.setItem("token", tokenValue);
 
           const currentUser = await getCurrentUser();
-
           saveAuth(tokenValue, currentUser);
 
           alert(res.message || t("magicLoginSuccess"));
 
           window.history.replaceState({}, document.title, "/login");
-
           redirectByRole(currentUser);
           return;
         } catch (error) {
           console.error("Magic login error:", error);
           clearAuthStorage();
-          alert(error.message || t("failedVerifyMagicLink"));
+
+          const errorMessage = error.message || t("failedVerifyMagicLink");
+          alert(errorMessage);
+
+          if (errorMessage.toLowerCase().includes("verify your email")) {
+            const email = formData.email.trim().toLowerCase();
+            if (email) goToOtpPage(email);
+          }
+
           return;
         } finally {
           setMagicLoading(false);
         }
       }
 
-      // Already logged in -> validate token with backend
       if (token) {
         try {
           const currentUser = await getCurrentUser();
@@ -115,16 +112,15 @@ export default function Login() {
         }
       }
 
-      // If token இல்ல, but user மட்டும் இருந்தா அதையும் clear பண்ணிடு
       if (!token && storedUser) {
         clearAuthStorage();
       }
     }
 
     bootstrapLogin();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigate, t]);
 
-  // ---------------- INPUT CHANGE ----------------
   const handleChange = (e) => {
     setFormData((prev) => ({
       ...prev,
@@ -132,16 +128,32 @@ export default function Login() {
     }));
   };
 
-  // ---------------- LOGIN ----------------
   const handleLogin = async (e) => {
     e.preventDefault();
+
+    const email = formData.email.trim().toLowerCase();
+
+    if (!email) {
+      alert("Email is required");
+      return;
+    }
+
+    if (!validateEmail(email)) {
+      alert("Please enter a valid email address");
+      return;
+    }
+
+    if (!formData.password.trim()) {
+      alert("Password is required");
+      return;
+    }
 
     try {
       setLoading(true);
       clearAuthStorage();
 
       const payload = {
-        email: formData.email.trim().toLowerCase(),
+        email,
         password: formData.password,
       };
 
@@ -155,22 +167,25 @@ export default function Login() {
       localStorage.setItem("token", tokenValue);
 
       const currentUser = await getCurrentUser();
-
       saveAuth(tokenValue, currentUser);
 
       alert(res.message || t("loginSuccess"));
-
       redirectByRole(currentUser);
     } catch (error) {
       console.error("Login error:", error);
       clearAuthStorage();
-      alert(error.message || t("failedLogin"));
+
+      const errorMessage = error.message || t("failedLogin");
+      alert(errorMessage);
+
+      if (errorMessage.toLowerCase().includes("verify your email")) {
+        goToOtpPage(email);
+      }
     } finally {
       setLoading(false);
     }
   };
 
-  // ---------------- MAGIC LINK ----------------
   const handleMagicLink = async () => {
     try {
       const email = formData.email.trim().toLowerCase();
@@ -180,27 +195,36 @@ export default function Login() {
         return;
       }
 
+      if (!validateEmail(email)) {
+        alert("Please enter a valid email address");
+        return;
+      }
+
       setMagicLoading(true);
 
       const res = await sendMagicLink(email);
-
       alert(res.message || t("magicLinkSent"));
     } catch (error) {
       console.error("Magic link error:", error);
-      alert(error.message || t("failedMagicLink"));
+
+      const errorMessage = error.message || t("failedMagicLink");
+      alert(errorMessage);
+
+      if (errorMessage.toLowerCase().includes("verify your email")) {
+        const email = formData.email.trim().toLowerCase();
+        if (email) goToOtpPage(email);
+      }
     } finally {
       setMagicLoading(false);
     }
   };
 
-  // ---------------- GOOGLE LOGIN PLACEHOLDER ----------------
   const handleGoogleLogin = () => {
     alert(t("googleNotConnected"));
   };
 
   return (
     <div className="grid min-h-[calc(100vh-72px)] grid-cols-1 bg-slate-50 md:grid-cols-2">
-      {/* LEFT */}
       <div className="flex flex-col justify-between bg-gradient-to-br from-sky-100 to-slate-50 px-6 py-10 md:px-12">
         <div className="mx-auto mt-4 w-full max-w-md rounded-3xl bg-white p-8 shadow-xl">
           <div className="mb-7 text-center">
@@ -237,6 +261,31 @@ export default function Login() {
               required
               className="rounded-xl border px-4 py-3 text-sm outline-none focus:border-[#1F6E8C]"
             />
+
+            <div className="flex justify-between">
+              <button
+                type="button"
+                onClick={() => {
+                  const email = formData.email.trim().toLowerCase();
+                  if (email && validateEmail(email)) {
+                    goToOtpPage(email);
+                  } else {
+                    navigate("/verify-otp");
+                  }
+                }}
+                className="text-sm font-medium text-[#1F6E8C] hover:underline"
+              >
+                Verify Email
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate("/forgot-password")}
+                className="text-sm font-medium text-blue-600 hover:underline"
+              >
+                Forgot Password?
+              </button>
+            </div>
 
             <button
               type="submit"
@@ -283,9 +332,8 @@ export default function Login() {
         </select>
       </div>
 
-      {/* RIGHT */}
       <div
-        className="hidden bg-cover md:block"
+        className="hidden bg-cover bg-center md:block"
         style={{
           backgroundImage:
             "url('https://images.unsplash.com/photo-1581092918056-0c4c3acd3789')",

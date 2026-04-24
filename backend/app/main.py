@@ -1,5 +1,8 @@
 import os
 import secrets
+import random
+import smtplib
+from email.mime.text import MIMEText
 from datetime import datetime, timedelta
 from typing import Optional, List
 
@@ -26,6 +29,10 @@ SECRET_KEY = os.getenv("SECRET_KEY", "change_this_secret_key")
 ALGORITHM = os.getenv("ALGORITHM", "HS256")
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+
+MAIL_USERNAME = os.getenv("MAIL_USERNAME")
+MAIL_PASSWORD = os.getenv("MAIL_PASSWORD")
+MAIL_FROM = os.getenv("MAIL_FROM", MAIL_USERNAME)
 
 # ---------------- CORS ----------------
 app.add_middleware(
@@ -54,6 +61,29 @@ magic_tokens = {}
 
 
 # ---------------- Helpers ----------------
+def generate_otp():
+    return str(random.randint(100000, 999999))
+
+
+def send_email(to_email: str, subject: str, body: str):
+    if not MAIL_USERNAME or not MAIL_PASSWORD:
+        raise HTTPException(status_code=500, detail="Mail configuration missing")
+
+    msg = MIMEText(body)
+    msg["Subject"] = subject
+    msg["From"] = MAIL_FROM
+    msg["To"] = to_email
+
+    try:
+        server = smtplib.SMTP("smtp.gmail.com", 587)
+        server.starttls()
+        server.login(MAIL_USERNAME, MAIL_PASSWORD)
+        server.sendmail(MAIL_FROM, to_email, msg.as_string())
+        server.quit()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Email sending failed: {str(e)}")
+
+
 def serialize_user(user: dict):
     return {
         "id": str(user["_id"]),
@@ -65,6 +95,8 @@ def serialize_user(user: dict):
         "phone": user.get("phone", ""),
         "district": user.get("district", ""),
         "town": user.get("town", ""),
+        "status": user.get("status", "Pending"),
+        "email_verified": user.get("email_verified", False),
     }
 
 
@@ -226,6 +258,15 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class VerifyOtpRequest(BaseModel):
+    email: EmailStr
+    otp: str
+
+
+class ResendOtpRequest(BaseModel):
+    email: EmailStr
+
+
 class TaskRequest(BaseModel):
     title: str
     category: str
@@ -270,44 +311,150 @@ def home():
 # ---------------- Auth ----------------
 @app.post("/auth/register")
 def register_user(data: RegisterRequest):
-    existing_user = users_collection.find_one({"email": data.email.lower()})
+    email = data.email.lower().strip()
+
+    existing_user = users_collection.find_one({"email": email})
     if existing_user:
         raise HTTPException(status_code=400, detail="User already exists")
 
     hashed_password = bcrypt.hashpw(data.password.encode("utf-8"), bcrypt.gensalt())
 
+    otp = generate_otp()
+    otp_expiry = datetime.utcnow() + timedelta(minutes=10)
+
     new_user = {
         "first_name": data.first_name.strip(),
         "last_name": data.last_name.strip(),
-        "email": data.email.lower().strip(),
+        "email": email,
         "phone": data.phone.strip(),
         "role": data.role.upper().strip(),
         "district": data.district.strip(),
         "town": data.town.strip(),
         "password": hashed_password,
         "created_at": datetime.utcnow().isoformat(),
-        "status": "Active",
+        "status": "Pending",
+        "email_verified": False,
+        "otp": otp,
+        "otp_expiry": otp_expiry,
     }
 
-    users_collection.insert_one(new_user)
+    result = users_collection.insert_one(new_user)
+
+    send_email(
+        email,
+        "IWS.LK Email Verification OTP",
+        f"Hello {new_user['first_name']},\n\n"
+        f"Your IWS.LK verification OTP is: {otp}\n\n"
+        f"This OTP will expire in 10 minutes.\n\n"
+        f"Thank you,\nIWS.LK Team"
+    )
 
     notify_admins(
-        f"New user registered: {new_user['first_name']} {new_user['last_name']}",
+        f"New user registered and pending verification: {new_user['first_name']} {new_user['last_name']}",
         "USER"
     )
 
-    return {"message": "Account created successfully"}
+    return {
+        "message": "Account created successfully. OTP sent to your email.",
+        "user_id": str(result.inserted_id),
+        "email": email,
+        "requires_verification": True,
+    }
+
+
+@app.post("/auth/verify-otp")
+def verify_otp(data: VerifyOtpRequest):
+    email = data.email.lower().strip()
+    otp = data.otp.strip()
+
+    user = users_collection.find_one({"email": email})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if user.get("email_verified", False):
+        return {"message": "Email already verified"}
+
+    saved_otp = user.get("otp")
+    otp_expiry = user.get("otp_expiry")
+
+    if not saved_otp or not otp_expiry:
+        raise HTTPException(status_code=400, detail="OTP not found. Please resend OTP.")
+
+    if datetime.utcnow() > otp_expiry:
+        raise HTTPException(status_code=400, detail="OTP expired. Please resend OTP.")
+
+    if saved_otp != otp:
+        raise HTTPException(status_code=400, detail="Invalid OTP")
+
+    users_collection.update_one(
+        {"_id": user["_id"]},
+        {
+            "$set": {
+                "email_verified": True,
+                "status": "Active",
+                "verified_at": datetime.utcnow().isoformat(),
+            },
+            "$unset": {
+                "otp": "",
+                "otp_expiry": "",
+            },
+        },
+    )
+
+    return {"message": "Email verified successfully. You can now login."}
+
+
+@app.post("/auth/resend-otp")
+def resend_otp(data: ResendOtpRequest):
+    email = data.email.lower().strip()
+
+    user = users_collection.find_one({"email": email})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if user.get("email_verified", False):
+        return {"message": "Email already verified"}
+
+    otp = generate_otp()
+    otp_expiry = datetime.utcnow() + timedelta(minutes=10)
+
+    users_collection.update_one(
+        {"email": email},
+        {
+            "$set": {
+                "otp": otp,
+                "otp_expiry": otp_expiry,
+            }
+        },
+    )
+
+    send_email(
+        email,
+        "IWS.LK New Verification OTP",
+        f"Hello,\n\n"
+        f"Your new IWS.LK verification OTP is: {otp}\n\n"
+        f"This OTP will expire in 10 minutes.\n\n"
+        f"Thank you,\nIWS.LK Team"
+    )
+
+    return {"message": "New OTP sent successfully"}
 
 
 @app.post("/auth/login")
 def login_user(data: LoginRequest):
-    user = users_collection.find_one({"email": data.email.lower()})
+    user = users_collection.find_one({"email": data.email.lower().strip()})
 
     if not user:
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     if not bcrypt.checkpw(data.password.encode("utf-8"), user["password"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    if not user.get("email_verified", False):
+        raise HTTPException(
+            status_code=403,
+            detail="Please verify your email before login"
+        )
 
     token = create_token(user)
 
@@ -332,6 +479,9 @@ def send_magic_link(data: MagicLinkEmailRequest):
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    if not user.get("email_verified", False):
+        raise HTTPException(status_code=403, detail="Please verify your email before using magic login")
+
     token = secrets.token_urlsafe(32)
 
     magic_tokens[token] = {
@@ -340,9 +490,14 @@ def send_magic_link(data: MagicLinkEmailRequest):
     }
 
     magic_link = f"{FRONTEND_URL}/magic-login?token={token}"
-    print("MAGIC LOGIN LINK:", magic_link)
 
-    return {"message": "Magic link sent successfully. Check backend console."}
+    send_email(
+        email,
+        "IWS.LK Magic Login Link",
+        f"Hello,\n\nClick this link to login:\n{magic_link}\n\nThis link will expire in 10 minutes."
+    )
+
+    return {"message": "Magic link sent successfully. Check your email."}
 
 
 @app.post("/auth/verify-magic-link")
@@ -362,6 +517,10 @@ def verify_magic_link(data: MagicLinkVerifyRequest):
     if not user:
         del magic_tokens[token]
         raise HTTPException(status_code=404, detail="User not found")
+
+    if not user.get("email_verified", False):
+        del magic_tokens[token]
+        raise HTTPException(status_code=403, detail="Please verify your email before login")
 
     jwt_token = create_token(user)
     del magic_tokens[token]
@@ -465,10 +624,7 @@ def create_client_task(
 
     result = tasks_collection.insert_one(new_task)
 
-    notify_admins(
-        f"New task posted: {new_task['title']}",
-        "TASK"
-    )
+    notify_admins(f"New task posted: {new_task['title']}", "TASK")
 
     return {
         "message": "Task created successfully",
@@ -521,10 +677,7 @@ def accept_application(
     )
 
     applications_collection.update_many(
-        {
-            "task_id": task_id,
-            "_id": {"$ne": application_obj_id}
-        },
+        {"task_id": task_id, "_id": {"$ne": application_obj_id}},
         {"$set": {"status": "REJECTED"}}
     )
 
@@ -780,7 +933,8 @@ def get_all_users(current_user: dict = Depends(require_roles(["ADMIN"]))):
             "name": f"{user.get('first_name', '')} {user.get('last_name', '')}".strip(),
             "email": user.get("email"),
             "role": user.get("role"),
-            "status": user.get("status", "Active"),
+            "status": user.get("status", "Pending"),
+            "email_verified": user.get("email_verified", False),
         })
     return users
 
@@ -825,10 +979,7 @@ def create_task(
 
     result = tasks_collection.insert_one(new_task)
 
-    notify_admins(
-        f"New task posted: {new_task['title']}",
-        "TASK"
-    )
+    notify_admins(f"New task posted: {new_task['title']}", "TASK")
 
     return {
         "message": "Task created successfully",
@@ -961,6 +1112,7 @@ def send_message(
     messages_collection.insert_one(message_doc)
 
     sender_name = f"{current_user.get('first_name', '')} {current_user.get('last_name', '')}".strip()
+
     create_notification(
         data.receiver_id,
         f"New message from {sender_name or 'User'}",

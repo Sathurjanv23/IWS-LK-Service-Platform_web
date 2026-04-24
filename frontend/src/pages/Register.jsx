@@ -21,6 +21,42 @@ export default function Register() {
 
   const [loading, setLoading] = useState(false);
 
+  const validateEmail = (email) => {
+    const emailValue = email.trim().toLowerCase();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    const allowedDomains = [
+      "gmail.com",
+      "yahoo.com",
+      "outlook.com",
+      "hotmail.com",
+      "icloud.com",
+    ];
+
+    if (!emailRegex.test(emailValue)) {
+      return "Please enter a valid email address 📧";
+    }
+
+    const domain = emailValue.split("@")[1];
+
+    if (!allowedDomains.includes(domain)) {
+      return "Please use a valid email provider like Gmail, Yahoo, Outlook, Hotmail, or iCloud";
+    }
+
+    return "";
+  };
+
+  const validatePassword = (password) => {
+    if (password.length < 8) return "Password must be at least 8 characters long";
+    if (!/[A-Z]/.test(password)) return "Password must contain at least one uppercase letter";
+    if (!/[a-z]/.test(password)) return "Password must contain at least one lowercase letter";
+    if (!/\d/.test(password)) return "Password must contain at least one number";
+    if (!/[@$!%*?&]/.test(password)) {
+      return "Password must contain at least one special character (@ $ ! % * ? &)";
+    }
+    return "";
+  };
+
   const handleChange = (e) => {
     setFormData((prev) => ({
       ...prev,
@@ -29,57 +65,45 @@ export default function Register() {
   };
 
   const validateForm = () => {
-    if (!formData.first_name.trim()) {
-      alert("First name is required");
-      return false;
+    if (!formData.first_name.trim()) return alert("First name is required"), false;
+    if (!formData.last_name.trim()) return alert("Last name is required"), false;
+    if (!formData.email.trim()) return alert("Email is required"), false;
+
+    const emailError = validateEmail(formData.email);
+    if (emailError) return alert(emailError), false;
+
+    if (!formData.phone.trim()) return alert("Phone number is required"), false;
+    if (!/^[0-9]{9,12}$/.test(formData.phone.trim())) {
+      return alert("Please enter a valid phone number. Use 9 to 12 digits only."), false;
     }
 
-    if (!formData.last_name.trim()) {
-      alert("Last name is required");
-      return false;
-    }
+    if (!formData.role.trim()) return alert("Please select a role"), false;
+    if (!formData.district.trim()) return alert("District is required"), false;
+    if (!formData.town.trim()) return alert("Town is required"), false;
+    if (!formData.password.trim()) return alert("Password is required"), false;
 
-    if (!formData.email.trim()) {
-      alert("Email is required");
-      return false;
-    }
+    const passwordError = validatePassword(formData.password);
+    if (passwordError) return alert(passwordError), false;
 
-    if (!formData.phone.trim()) {
-      alert("Phone number is required");
-      return false;
-    }
-
-    if (!formData.role.trim()) {
-      alert("Please select a role");
-      return false;
-    }
-
-    if (!formData.district.trim()) {
-      alert("District is required");
-      return false;
-    }
-
-    if (!formData.town.trim()) {
-      alert("Town is required");
-      return false;
-    }
-
-    if (!formData.password.trim()) {
-      alert("Password is required");
-      return false;
-    }
-
-    if (formData.password.length < 6) {
-      alert("Password must be at least 6 characters");
-      return false;
-    }
-
+    if (!formData.confirm_password.trim()) return alert("Confirm password is required"), false;
     if (formData.password !== formData.confirm_password) {
-      alert("Passwords do not match");
-      return false;
+      return alert("Passwords do not match"), false;
     }
 
     return true;
+  };
+
+  const getErrorMessage = (error) => {
+    if (!error) return t("failedRegister");
+    if (typeof error === "string") return error;
+    if (typeof error.message === "string") return error.message;
+    if (typeof error.detail === "string") return error.detail;
+
+    try {
+      return JSON.stringify(error);
+    } catch {
+      return t("failedRegister");
+    }
   };
 
   const handleRegister = async (e) => {
@@ -90,10 +114,12 @@ export default function Register() {
     try {
       setLoading(true);
 
+      const email = formData.email.trim().toLowerCase();
+
       const payload = {
         first_name: formData.first_name.trim(),
         last_name: formData.last_name.trim(),
-        email: formData.email.trim().toLowerCase(),
+        email,
         phone: formData.phone.trim(),
         role: formData.role.trim().toUpperCase(),
         district: formData.district.trim(),
@@ -103,11 +129,17 @@ export default function Register() {
 
       const res = await registerUser(payload);
 
-      alert(res.message || t("registerSuccess"));
-      navigate("/login", { replace: true });
+      alert(
+        res.message ||
+          "Account created successfully. Please verify your email with OTP."
+      );
+
+      navigate(`/verify-otp?email=${encodeURIComponent(email)}`, {
+        replace: true,
+      });
     } catch (error) {
       console.error("Register error:", error);
-      alert(error.message || t("failedRegister"));
+      alert(getErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -201,6 +233,11 @@ export default function Register() {
             className="rounded-xl border border-slate-300 p-3 outline-none focus:border-[#1F6E8C]"
           />
 
+          <p className="text-xs text-slate-500">
+            Password must have 8+ characters, uppercase, lowercase, number, and
+            special character.
+          </p>
+
           <input
             type="password"
             name="confirm_password"
@@ -216,7 +253,7 @@ export default function Register() {
             disabled={loading}
             className="rounded-xl bg-[#1F6E8C] p-3 font-bold text-white transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-70"
           >
-            {loading ? t("creating") : t("createAccount")}
+            {loading ? "Creating..." : t("createAccount")}
           </button>
 
           <p className="text-center text-sm text-slate-600">

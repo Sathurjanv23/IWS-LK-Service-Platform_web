@@ -52,7 +52,6 @@ async function parseResponseBody(response) {
 // ---------------- ERROR MESSAGE HELPER ----------------
 function getErrorMessage(data, fallbackMessage) {
   if (!data) return fallbackMessage;
-
   if (typeof data === "string") return data;
 
   if (typeof data.detail === "string") return data.detail;
@@ -60,7 +59,18 @@ function getErrorMessage(data, fallbackMessage) {
   if (typeof data.error === "string") return data.error;
 
   if (Array.isArray(data.detail)) {
-    return data.detail.map((item) => item.msg || JSON.stringify(item)).join(", ");
+    return data.detail
+      .map((item) => {
+        if (typeof item?.msg === "string") return item.msg;
+        if (typeof item === "string") return item;
+
+        try {
+          return JSON.stringify(item);
+        } catch {
+          return fallbackMessage;
+        }
+      })
+      .join("\n");
   }
 
   try {
@@ -92,11 +102,16 @@ async function handleResponse(response, fallbackMessage = "Request failed") {
 // ---------------- GENERIC REQUEST ----------------
 async function request(url, options = {}, fallbackMessage = "Request failed") {
   const token = getToken();
+
   const isAuthRoute =
     url.includes("/auth/login") ||
     url.includes("/auth/register") ||
     url.includes("/auth/send-magic-link") ||
-    url.includes("/auth/verify-magic-link");
+    url.includes("/auth/verify-magic-link") ||
+    url.includes("/auth/forgot-password") ||
+    url.includes("/auth/reset-password") ||
+    url.includes("/auth/verify-otp") ||
+    url.includes("/auth/resend-otp");
 
   if (!token && !isAuthRoute) {
     throw new Error("Not authenticated. Please login first.");
@@ -112,9 +127,7 @@ async function request(url, options = {}, fallbackMessage = "Request failed") {
   return handleResponse(res, fallbackMessage);
 }
 
-////////////////////////////////////////////////////////////////////////////////
 //////////////////////////// AUTH //////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////
 
 export const registerUser = (data) =>
   request(
@@ -159,9 +172,47 @@ export const verifyMagicLink = (token) =>
     "Magic login failed"
   );
 
-////////////////////////////////////////////////////////////////////////////////
+export const sendResetLink = (email) =>
+  request(
+    `${API_BASE}/auth/forgot-password`,
+    {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    },
+    "Failed to send reset link"
+  );
+
+export const resetPassword = (token, password) =>
+  request(
+    `${API_BASE}/auth/reset-password`,
+    {
+      method: "POST",
+      body: JSON.stringify({ token, password }),
+    },
+    "Password reset failed"
+  );
+
+export const verifyOtp = (email, otp) =>
+  request(
+    `${API_BASE}/auth/verify-otp`,
+    {
+      method: "POST",
+      body: JSON.stringify({ email, otp }),
+    },
+    "OTP verification failed"
+  );
+
+export const resendOtp = (email) =>
+  request(
+    `${API_BASE}/auth/resend-otp`,
+    {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    },
+    "Resend OTP failed"
+  );
+
 //////////////////////////// CLIENT ////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////
 
 export const getClientDashboard = () =>
   request(`${API_BASE}/client/dashboard`, {}, "Fetch client dashboard failed");
@@ -207,9 +258,7 @@ export const rejectApplication = (id) =>
 export const getTopWorkers = () =>
   request(`${API_BASE}/client/top-workers`, {}, "Fetch top workers failed");
 
-////////////////////////////////////////////////////////////////////////////////
 //////////////////////////// WORKER ////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////
 
 export const getWorkerDashboard = () =>
   request(`${API_BASE}/worker/dashboard`, {}, "Fetch worker dashboard failed");
@@ -245,9 +294,7 @@ export const markJobComplete = (taskId) =>
     "Mark job complete failed"
   );
 
-////////////////////////////////////////////////////////////////////////////////
 //////////////////////////// ADMIN /////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////
 
 export const getAdminDashboard = () =>
   request(`${API_BASE}/admin/dashboard`, {}, "Fetch admin dashboard failed");
@@ -258,9 +305,7 @@ export const getAllUsers = () =>
 export const getAllTasks = () =>
   request(`${API_BASE}/admin/tasks`, {}, "Fetch tasks failed");
 
-////////////////////////////////////////////////////////////////////////////////
 //////////////////////////// PROFILE ///////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////
 
 export const getProfile = () =>
   request(`${API_BASE}/auth/me`, {}, "Fetch profile failed");
@@ -275,9 +320,7 @@ export const updateProfile = (data) =>
     "Update profile failed"
   );
 
-////////////////////////////////////////////////////////////////////////////////
 //////////////////////////// CHAT //////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////
 
 export const getChatResponse = (message) =>
   request(
@@ -289,9 +332,7 @@ export const getChatResponse = (message) =>
     "Chat failed"
   );
 
-////////////////////////////////////////////////////////////////////////////////
 //////////////////////////// NOTIFICATIONS /////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////
 
 export const getNotifications = () =>
   request(`${API_BASE}/notifications`, {}, "Fetch notifications failed");

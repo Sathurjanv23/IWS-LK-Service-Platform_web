@@ -10,7 +10,10 @@ import MagicLogin from "./pages/MagicLogin";
 import ClientDashboard from "./pages/ClientDashboard";
 import WorkerDashboard from "./pages/WorkerDashboard";
 import AdminDashboard from "./pages/AdminDashboard";
+import ForgotPassword from "./pages/ForgotPassword";
+import ResetPassword from "./pages/ResetPassword";
 import Navbar from "./components/Navbar";
+import VerifyOtp from "./pages/VerifyOtp";
 
 function getStoredUser() {
   try {
@@ -80,7 +83,10 @@ export default function App() {
         <Route
           path="/"
           element={
-            <Navigate to={token && user ? getDashboardPath(user) : "/login"} replace />
+            <Navigate
+              to={token && user ? getDashboardPath(user) : "/login"}
+              replace
+            />
           }
         />
 
@@ -98,6 +104,24 @@ export default function App() {
           element={
             <PublicOnlyRoute>
               <Register />
+            </PublicOnlyRoute>
+          }
+        />
+
+        <Route
+          path="/forgot-password"
+          element={
+            <PublicOnlyRoute>
+              <ForgotPassword />
+            </PublicOnlyRoute>
+          }
+        />
+
+        <Route
+          path="/reset-password"
+          element={
+            <PublicOnlyRoute>
+              <ResetPassword />
             </PublicOnlyRoute>
           }
         />
@@ -177,8 +201,19 @@ export default function App() {
         <Route
           path="*"
           element={
-            <Navigate to={token && user ? getDashboardPath(user) : "/login"} replace />
+            <Navigate
+              to={token && user ? getDashboardPath(user) : "/login"}
+              replace
+            />
           }
+        />
+        <Route
+          path="/verify-otp"
+          element={
+         <PublicOnlyRoute>
+          <VerifyOtp />
+          </PublicOnlyRoute>
+        }
         />
       </Routes>
 
