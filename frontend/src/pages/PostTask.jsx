@@ -10,51 +10,69 @@ export default function PostTask() {
     description: "",
     category: "",
     budget: "",
+    urgency: "MEDIUM",
     district: "",
     town: "",
+    address: "",
+    contact_number: "",
   });
 
   const [loading, setLoading] = useState(false);
 
   const handleChange = (e) => {
-    const { name, value } = e.target;
-
     setFormData((prev) => ({
       ...prev,
-      [name]: value,
+      [e.target.name]: e.target.value,
     }));
   };
 
   const getErrorMessage = (error) => {
     if (!error) return "Failed to post task";
-
     if (typeof error === "string") return error;
     if (typeof error.message === "string") return error.message;
-    if (typeof error.detail === "string") return error.detail;
-
-    try {
-      return JSON.stringify(error);
-    } catch {
-      return "Failed to post task";
-    }
+    return "Failed to post task";
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    const title = String(formData.title || "").trim();
-    const description = String(formData.description || "").trim();
-    const category = String(formData.category || "").trim();
-    const budget = String(formData.budget || "").trim();
     const town = String(formData.town || "").trim();
     const district = String(formData.district || "").trim();
+    const budget = String(formData.budget || "").trim();
 
-    if (!title || !description || !category || !budget || !town || !district) {
+    const payload = {
+      title: String(formData.title || "").trim(),
+      description: String(formData.description || "").trim(),
+      category: String(formData.category || "").trim(),
+      budget,
+      location: `${town}, ${district}`,
+      urgency: String(formData.urgency || "MEDIUM").trim().toUpperCase(),
+      district,
+      town,
+      address: String(formData.address || "").trim(),
+      contact_number: String(formData.contact_number || "").trim(),
+      status: "Open",
+    };
+
+    console.log("FINAL TASK PAYLOAD:", payload);
+
+    if (
+      !payload.title ||
+      !payload.description ||
+      !payload.category ||
+      !payload.budget ||
+      !payload.location ||
+      !payload.urgency ||
+      !payload.district ||
+      !payload.town ||
+      !payload.address ||
+      !payload.contact_number
+    ) {
       alert("Please fill all fields");
       return;
     }
 
-    if (Number(budget) <= 0) {
+    if (Number(payload.budget) <= 0) {
       alert("Please enter a valid budget");
       return;
     }
@@ -62,32 +80,20 @@ export default function PostTask() {
     try {
       setLoading(true);
 
-      const payload = {
-        title: String(title),
-        description: String(description),
-        category: String(category),
-        budget: String(budget),
-        location: String(`${town}, ${district}`),
-        status: "Open",
-      };
-
-      console.log("Create Task Payload:", payload);
-
       const res = await createTask(payload);
 
-      alert(
-        typeof res?.message === "string"
-          ? res.message
-          : "Task created successfully 🎉"
-      );
+      alert(res?.message || "Task created successfully 🎉");
 
       setFormData({
         title: "",
         description: "",
         category: "",
         budget: "",
+        urgency: "MEDIUM",
         district: "",
         town: "",
+        address: "",
+        contact_number: "",
       });
 
       navigate("/client-dashboard");
@@ -100,42 +106,50 @@ export default function PostTask() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl p-6">
-      <h1 className="mb-4 text-2xl font-bold">Post Task</h1>
+    <div className="mx-auto max-w-4xl p-6">
+      <div className="mb-6 rounded-2xl bg-white p-6 shadow">
+        <h1 className="text-3xl font-bold">Post New Work</h1>
+        <p className="mt-2 text-gray-500">
+          Add full work details so nearby workers can view and apply.
+        </p>
+      </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-4 rounded-2xl bg-white p-6 shadow"
+      >
         <input
           name="title"
           type="text"
-          placeholder="Task Title"
+          placeholder="Work Title"
           value={formData.title}
           onChange={handleChange}
-          className="w-full rounded border p-3"
-          required
+          className="w-full rounded-xl border p-3"
         />
 
         <textarea
           name="description"
-          placeholder="Task Description"
+          placeholder="Work Description"
           value={formData.description}
           onChange={handleChange}
-          className="w-full rounded border p-3"
+          className="w-full rounded-xl border p-3"
           rows={5}
-          required
         />
 
         <select
           name="category"
           value={formData.category}
           onChange={handleChange}
-          className="w-full rounded border p-3"
-          required
+          className="w-full rounded-xl border p-3"
         >
           <option value="">Select Category</option>
           <option value="Plumbing">Plumbing</option>
           <option value="Electrical">Electrical</option>
           <option value="Cleaning">Cleaning</option>
           <option value="House Painting">House Painting</option>
+          <option value="Carpentry">Carpentry</option>
+          <option value="Gardening">Gardening</option>
+          <option value="Other">Other</option>
         </select>
 
         <input
@@ -144,10 +158,21 @@ export default function PostTask() {
           placeholder="Budget"
           value={formData.budget}
           onChange={handleChange}
-          className="w-full rounded border p-3"
+          className="w-full rounded-xl border p-3"
           min="1"
-          required
         />
+
+        <select
+          name="urgency"
+          value={formData.urgency}
+          onChange={handleChange}
+          className="w-full rounded-xl border p-3"
+        >
+          <option value="LOW">Low</option>
+          <option value="MEDIUM">Medium</option>
+          <option value="HIGH">High</option>
+          <option value="URGENT">Urgent</option>
+        </select>
 
         <input
           name="town"
@@ -155,8 +180,7 @@ export default function PostTask() {
           placeholder="Town"
           value={formData.town}
           onChange={handleChange}
-          className="w-full rounded border p-3"
-          required
+          className="w-full rounded-xl border p-3"
         />
 
         <input
@@ -165,16 +189,33 @@ export default function PostTask() {
           placeholder="District"
           value={formData.district}
           onChange={handleChange}
-          className="w-full rounded border p-3"
-          required
+          className="w-full rounded-xl border p-3"
+        />
+
+        <textarea
+          name="address"
+          placeholder="Full Address"
+          value={formData.address}
+          onChange={handleChange}
+          className="w-full rounded-xl border p-3"
+          rows={3}
+        />
+
+        <input
+          name="contact_number"
+          type="text"
+          placeholder="Contact Number"
+          value={formData.contact_number}
+          onChange={handleChange}
+          className="w-full rounded-xl border p-3"
         />
 
         <button
           type="submit"
           disabled={loading}
-          className="w-full rounded bg-blue-600 py-3 text-white disabled:cursor-not-allowed disabled:opacity-70"
+          className="w-full rounded-xl bg-[#1F7895] py-3 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-70"
         >
-          {loading ? "Posting..." : "Post Task"}
+          {loading ? "Posting..." : "Post Work"}
         </button>
       </form>
     </div>

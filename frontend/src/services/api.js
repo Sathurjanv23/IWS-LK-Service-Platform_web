@@ -85,7 +85,6 @@ async function handleResponse(response, fallbackMessage = "Request failed") {
   const data = await parseResponseBody(response);
 
   if (response.status === 401) {
-    console.warn("Token invalid or expired -> logging out");
     clearAuth();
     window.location.href = "/login";
     throw new Error("Session expired. Please login again.");
@@ -152,46 +151,6 @@ export const loginUser = (data) =>
 export const getCurrentUser = () =>
   request(`${API_BASE}/auth/me`, {}, "Fetch user failed");
 
-export const sendMagicLink = (email) =>
-  request(
-    `${API_BASE}/auth/send-magic-link`,
-    {
-      method: "POST",
-      body: JSON.stringify({ email }),
-    },
-    "Magic link failed"
-  );
-
-export const verifyMagicLink = (token) =>
-  request(
-    `${API_BASE}/auth/verify-magic-link`,
-    {
-      method: "POST",
-      body: JSON.stringify({ token }),
-    },
-    "Magic login failed"
-  );
-
-export const sendResetLink = (email) =>
-  request(
-    `${API_BASE}/auth/forgot-password`,
-    {
-      method: "POST",
-      body: JSON.stringify({ email }),
-    },
-    "Failed to send reset link"
-  );
-
-export const resetPassword = (token, password) =>
-  request(
-    `${API_BASE}/auth/reset-password`,
-    {
-      method: "POST",
-      body: JSON.stringify({ token, password }),
-    },
-    "Password reset failed"
-  );
-
 export const verifyOtp = (email, otp) =>
   request(
     `${API_BASE}/auth/verify-otp`,
@@ -212,6 +171,47 @@ export const resendOtp = (email) =>
     "Resend OTP failed"
   );
 
+export const sendMagicLink = (email) =>
+  request(
+    `${API_BASE}/auth/send-magic-link`,
+    {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    },
+    "Magic link failed"
+  );
+
+export const verifyMagicLink = (token) =>
+  request(
+    `${API_BASE}/auth/verify-magic-link`,
+    {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    },
+    "Magic login failed"
+  );
+
+// Backend-la forgot/reset password route add pannina ithu work aagum
+export const sendResetLink = (email) =>
+  request(
+    `${API_BASE}/auth/forgot-password`,
+    {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    },
+    "Failed to send reset link"
+  );
+
+export const resetPassword = (token, password) =>
+  request(
+    `${API_BASE}/auth/reset-password`,
+    {
+      method: "POST",
+      body: JSON.stringify({ token, password }),
+    },
+    "Password reset failed"
+  );
+
 //////////////////////////// CLIENT ////////////////////////////////////////////
 
 export const getClientDashboard = () =>
@@ -219,6 +219,9 @@ export const getClientDashboard = () =>
 
 export const getClientTasks = () =>
   request(`${API_BASE}/client/tasks`, {}, "Fetch client tasks failed");
+
+export const getMyTasks = () =>
+  request(`${API_BASE}/tasks/my-tasks`, {}, "Fetch my tasks failed");
 
 export const createTask = (data) =>
   request(
@@ -237,18 +240,18 @@ export const getApplicationsForTask = (taskId) =>
     "Fetch task applications failed"
   );
 
-export const acceptApplication = (id) =>
+export const acceptApplication = (applicationId) =>
   request(
-    `${API_BASE}/client/applications/${id}/accept`,
+    `${API_BASE}/client/applications/${applicationId}/accept`,
     {
       method: "PUT",
     },
     "Accept application failed"
   );
 
-export const rejectApplication = (id) =>
+export const rejectApplication = (applicationId) =>
   request(
-    `${API_BASE}/client/applications/${id}/reject`,
+    `${API_BASE}/client/applications/${applicationId}/reject`,
     {
       method: "PUT",
     },
@@ -266,6 +269,9 @@ export const getWorkerDashboard = () =>
 export const getAvailableTasks = () =>
   request(`${API_BASE}/worker/tasks`, {}, "Fetch available tasks failed");
 
+export const getTasks = () =>
+  request(`${API_BASE}/worker/tasks`, {}, "Fetch tasks failed");
+
 export const applyForTask = (taskId) =>
   request(
     `${API_BASE}/worker/tasks/${taskId}/apply`,
@@ -280,6 +286,13 @@ export const getWorkerApplications = () =>
     `${API_BASE}/worker/applications`,
     {},
     "Fetch worker applications failed"
+  );
+
+export const getMyApplications = () =>
+  request(
+    `${API_BASE}/tasks/my-applications`,
+    {},
+    "Fetch my applications failed"
   );
 
 export const getAssignedJobs = () =>
@@ -303,7 +316,14 @@ export const getAllUsers = () =>
   request(`${API_BASE}/admin/users`, {}, "Fetch users failed");
 
 export const getAllTasks = () =>
-  request(`${API_BASE}/admin/tasks`, {}, "Fetch tasks failed");
+  request(`${API_BASE}/admin/tasks`, {}, "Fetch all tasks failed");
+
+export const getAllApplications = () =>
+  request(
+    `${API_BASE}/admin/applications`,
+    {},
+    "Fetch all applications failed"
+  );
 
 //////////////////////////// PROFILE ///////////////////////////////////////////
 
@@ -320,7 +340,7 @@ export const updateProfile = (data) =>
     "Update profile failed"
   );
 
-//////////////////////////// CHAT //////////////////////////////////////////////
+//////////////////////////// AI CHAT ///////////////////////////////////////////
 
 export const getChatResponse = (message) =>
   request(
@@ -331,6 +351,21 @@ export const getChatResponse = (message) =>
     },
     "Chat failed"
   );
+
+//////////////////////////// USER TO USER CHAT /////////////////////////////////
+
+export const sendMessage = (data) =>
+  request(
+    `${API_BASE}/chat/send`,
+    {
+      method: "POST",
+      body: JSON.stringify(data),
+    },
+    "Send message failed"
+  );
+
+export const getMessages = (taskId) =>
+  request(`${API_BASE}/chat/${taskId}`, {}, "Fetch messages failed");
 
 //////////////////////////// NOTIFICATIONS /////////////////////////////////////
 

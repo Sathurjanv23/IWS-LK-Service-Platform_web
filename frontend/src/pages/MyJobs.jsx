@@ -6,6 +6,7 @@ import {
   rejectApplication,
   getWorkerApplications,
   getAssignedJobs,
+  markJobComplete,
 } from "../services/api";
 
 export default function MyJobs() {
@@ -17,6 +18,7 @@ export default function MyJobs() {
   const [workerApps, setWorkerApps] = useState([]);
   const [assignedJobs, setAssignedJobs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [actionLoading, setActionLoading] = useState(false);
 
   useEffect(() => {
     fetchData();
@@ -28,14 +30,21 @@ export default function MyJobs() {
 
       if (role === "CLIENT") {
         const tasksRes = await getClientTasks();
-        setTasks(tasksRes || []);
+        const safeTasks = Array.isArray(tasksRes) ? tasksRes : [];
+        setTasks(safeTasks);
 
-        // fetch applications per task
         const appsMap = {};
-        for (let t of tasksRes) {
-          const apps = await getApplicationsForTask(t.id);
-          appsMap[t.id] = apps;
+
+        for (const task of safeTasks) {
+          try {
+            const apps = await getApplicationsForTask(task.id);
+            appsMap[task.id] = Array.isArray(apps) ? apps : [];
+          } catch (error) {
+            console.error("Applications fetch error:", error);
+            appsMap[task.id] = [];
+          }
         }
+
         setApplications(appsMap);
       }
 
@@ -43,111 +52,371 @@ export default function MyJobs() {
         const apps = await getWorkerApplications();
         const jobs = await getAssignedJobs();
 
-        setWorkerApps(apps || []);
-        setAssignedJobs(jobs || []);
+        setWorkerApps(Array.isArray(apps) ? apps : []);
+        setAssignedJobs(Array.isArray(jobs) ? jobs : []);
       }
     } catch (err) {
-      console.error(err);
+      console.error("MyJobs fetch error:", err);
+      alert(err.message || "Failed to load jobs");
     } finally {
       setLoading(false);
     }
   }
 
-  // -------- CLIENT ACTIONS --------
   const handleAccept = async (id) => {
-    await acceptApplication(id);
-    alert("Accepted");
-    fetchData();
+    const ok = window.confirm("Are you sure you want to accept this worker?");
+    if (!ok) return;
+
+    try {
+      setActionLoading(true);
+      await acceptApplication(id);
+      alert("Application accepted ✅");
+      fetchData();
+    } catch (error) {
+      console.error(error);
+      alert(error.message || "Accept failed");
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   const handleReject = async (id) => {
-    await rejectApplication(id);
-    alert("Rejected");
-    fetchData();
+    const ok = window.confirm("Are you sure you want to reject this worker?");
+    if (!ok) return;
+
+    try {
+      setActionLoading(true);
+      await rejectApplication(id);
+      alert("Application rejected ❌");
+      fetchData();
+    } catch (error) {
+      console.error(error);
+      alert(error.message || "Reject failed");
+    } finally {
+      setActionLoading(false);
+    }
   };
 
-  // -------- UI --------
-  if (loading) return <div className="p-10 text-center">Loading...</div>;
+  const handleComplete = async (taskId) => {
+    const ok = window.confirm("Mark this job as completed?");
+    if (!ok) return;
+
+    try {
+      setActionLoading(true);
+      await markJobComplete(taskId);
+      alert("Job marked as complete ✅");
+      fetchData();
+    } catch (error) {
+      console.error(error);
+      alert(error.message || "Complete job failed");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex min-h-[calc(100vh-72px)] items-center justify-center bg-slate-50">
+        <p className="text-lg font-semibold text-slate-600">Loading jobs...</p>
+      </div>
+    );
+  }
+
+  if (!role) {
+    return (
+      <div className="p-10 text-center">
+        <h1 className="text-2xl font-bold text-red-600">Not logged in</h1>
+        <p className="mt-2 text-gray-500">Please login again.</p>
+      </div>
+    );
+  }
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="min-h-[calc(100vh-72px)] bg-slate-50 p-4 md:p-8">
+      <div className="mx-auto max-w-7xl space-y-6">
+        <div className="rounded-3xl bg-gradient-to-r from-[#1F6E8C] to-[#2E8A99] p-6 text-white shadow-lg">
+          <h1 className="text-3xl font-extrabold">
+            {role === "CLIENT" ? "My Posted Tasks" : "My Jobs"}
+          </h1>
+          <p className="mt-2 text-white/90">
+            {role === "CLIENT"
+              ? "Manage your posted tasks and worker applications."
+              : "View your applications and assigned jobs."}
+          </p>
+        </div>
 
-      {/* CLIENT VIEW */}
-      {role === "CLIENT" && (
-        <>
-          <h1 className="text-2xl font-bold">My Posted Tasks</h1>
+        {role === "CLIENT" && (
+          <ClientView
+            tasks={tasks}
+            applications={applications}
+            onAccept={handleAccept}
+            onReject={handleReject}
+            actionLoading={actionLoading}
+          />
+        )}
 
-          {tasks.map((task) => (
-            <div key={task.id} className="border p-4 rounded-xl">
+        {role === "WORKER" && (
+          <WorkerView
+            workerApps={workerApps}
+            assignedJobs={assignedJobs}
+            onComplete={handleComplete}
+            actionLoading={actionLoading}
+          />
+        )}
 
-              <h2 className="font-bold">{task.title}</h2>
-              <p>{task.category}</p>
-              <p>Rs. {task.budget}</p>
-              <p>Status: {task.status}</p>
+        {role === "ADMIN" && (
+          <div className="rounded-3xl bg-white p-8 text-center shadow-lg">
+            <h2 className="text-xl font-bold">Admin View</h2>
+            <p className="mt-2 text-gray-500">
+              Please use the Admin Dashboard to manage all tasks and users.
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
-              <h3 className="mt-3 font-semibold">Applications</h3>
+function ClientView({
+  tasks,
+  applications,
+  onAccept,
+  onReject,
+  actionLoading,
+}) {
+  if (tasks.length === 0) {
+    return <EmptyBox text="You have not posted any tasks yet." />;
+  }
 
-              {applications[task.id]?.length === 0 ? (
-                <p>No applications</p>
+  return (
+    <div className="space-y-5">
+      {tasks.map((task) => {
+        const taskApps = applications[task.id] || [];
+
+        return (
+          <div key={task.id} className="rounded-3xl bg-white p-6 shadow-lg">
+            <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+              <div>
+                <h2 className="text-xl font-bold text-slate-900">
+                  {task.title || "Untitled Task"}
+                </h2>
+                <p className="mt-1 text-sm text-gray-500">
+                  {task.category || "General Service"}
+                </p>
+                <p className="mt-2 font-bold text-[#1F6E8C]">
+                  Rs. {task.budget || "0"}
+                </p>
+
+                <div className="mt-2 grid gap-1 text-sm text-gray-600 md:grid-cols-2">
+                  <p>Location: {task.location || "Not specified"}</p>
+                  <p>District: {task.district || "Not specified"}</p>
+                  <p>Town: {task.town || "Not specified"}</p>
+                  <p>Urgency: {task.urgency || "Not specified"}</p>
+                </div>
+              </div>
+
+              <StatusBadge status={task.status} />
+            </div>
+
+            <div className="mt-5 border-t pt-4">
+              <h3 className="font-bold text-slate-900">Applications</h3>
+
+              {taskApps.length === 0 ? (
+                <div className="mt-3">
+                  <EmptyBox text="No worker applications for this task yet." />
+                </div>
               ) : (
-                applications[task.id]?.map((app) => (
-                  <div key={app.id} className="border mt-2 p-3 rounded">
+                <div className="mt-3 grid gap-3">
+                  {taskApps.map((app) => (
+                    <div
+                      key={app.id}
+                      className="rounded-2xl border border-gray-100 bg-slate-50 p-4"
+                    >
+                      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                        <div>
+                          <h4 className="font-bold text-slate-900">
+                            {app.workerName || "Worker"}
+                          </h4>
+                          <p className="text-sm text-gray-600">
+                            Email: {app.workerEmail || "Not available"}
+                          </p>
+                          <p className="text-sm text-gray-600">
+                            Phone: {app.workerPhone || "Not available"}
+                          </p>
+                          <p className="text-sm text-gray-600">
+                            Applied for: {app.title || "Task"}
+                          </p>
+                        </div>
 
-                    <p>{app.workerName}</p>
-                    <p>{app.workerEmail}</p>
-                    <p>Status: {app.status}</p>
-
-                    {app.status === "APPLIED" && (
-                      <div className="flex gap-2 mt-2">
-                        <button
-                          onClick={() => handleAccept(app.id)}
-                          className="bg-green-600 text-white px-3 py-2 rounded"
-                        >
-                          Accept
-                        </button>
-
-                        <button
-                          onClick={() => handleReject(app.id)}
-                          className="bg-red-600 text-white px-3 py-2 rounded"
-                        >
-                          Reject
-                        </button>
+                        <StatusBadge status={app.status} />
                       </div>
-                    )}
 
-                  </div>
-                ))
+                      {app.status === "APPLIED" && (
+                        <div className="mt-4 flex flex-wrap gap-2">
+                          <button
+                            disabled={actionLoading}
+                            onClick={() => onAccept(app.id)}
+                            className="rounded-xl bg-green-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-green-700 disabled:opacity-60"
+                          >
+                            Accept
+                          </button>
+
+                          <button
+                            disabled={actionLoading}
+                            onClick={() => onReject(app.id)}
+                            className="rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-60"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
               )}
-
             </div>
-          ))}
-        </>
-      )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
-      {/* WORKER VIEW */}
-      {role === "WORKER" && (
-        <>
-          <h1 className="text-2xl font-bold">My Applications</h1>
+function WorkerView({
+  workerApps,
+  assignedJobs,
+  onComplete,
+  actionLoading,
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[0.9fr_1.1fr]">
+      <div className="rounded-3xl bg-white p-6 shadow-lg">
+        <h2 className="text-xl font-bold text-slate-900">My Applications</h2>
+        <p className="mt-1 text-sm text-gray-500">
+          Tasks you have applied for.
+        </p>
 
-          {workerApps.map((app) => (
-            <div key={app.id} className="border p-4 rounded-xl">
-              <h2>{app.title}</h2>
-              <p>Status: {app.status}</p>
+        <div className="mt-4">
+          {workerApps.length === 0 ? (
+            <EmptyBox text="No applications yet. Apply for available tasks first." />
+          ) : (
+            <div className="space-y-3">
+              {workerApps.map((app) => (
+                <div
+                  key={app.id}
+                  className="rounded-2xl border border-gray-100 bg-slate-50 p-4"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-bold text-slate-900">
+                        {app.title || "Untitled Task"}
+                      </h3>
+                      <p className="text-sm text-gray-500">
+                        {app.category || "General Service"}
+                      </p>
+                      <p className="mt-1 font-bold text-[#1F6E8C]">
+                        Rs. {app.budget || "0"}
+                      </p>
+                      <p className="mt-1 text-sm text-gray-600">
+                        Location: {app.location || "Not specified"}
+                      </p>
+                    </div>
+
+                    <StatusBadge status={app.status || "APPLIED"} />
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
+          )}
+        </div>
+      </div>
 
-          <h1 className="text-2xl font-bold mt-6">Assigned Jobs</h1>
+      <div className="rounded-3xl bg-white p-6 shadow-lg">
+        <h2 className="text-xl font-bold text-slate-900">Assigned Jobs</h2>
+        <p className="mt-1 text-sm text-gray-500">
+          Jobs accepted by clients and assigned to you.
+        </p>
 
-          {assignedJobs.map((job) => (
-            <div key={job.id} className="border p-4 rounded-xl">
-              <h2>{job.title}</h2>
-              <p>Client: {job.clientName}</p>
-              <p>Status: {job.status}</p>
+        <div className="mt-4">
+          {assignedJobs.length === 0 ? (
+            <EmptyBox text="No assigned jobs yet." />
+          ) : (
+            <div className="space-y-3">
+              {assignedJobs.map((job) => (
+                <div
+                  key={job.id}
+                  className="rounded-2xl border border-gray-100 bg-slate-50 p-4"
+                >
+                  <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                    <div>
+                      <h3 className="font-bold text-slate-900">
+                        {job.title || "Untitled Job"}
+                      </h3>
+                      <p className="text-sm text-gray-500">
+                        {job.category || "General Service"}
+                      </p>
+                      <p className="mt-1 font-bold text-[#1F6E8C]">
+                        Rs. {job.budget || "0"}
+                      </p>
+
+                      <div className="mt-2 space-y-1 text-sm text-gray-600">
+                        <p>Client: {job.clientName || job.ownerName || "Client"}</p>
+                        <p>Location: {job.location || "Not specified"}</p>
+                        <p>District: {job.district || "Not specified"}</p>
+                        <p>Town: {job.town || "Not specified"}</p>
+                        <p>Contact: {job.contact_number || job.clientPhone || "Hidden"}</p>
+                      </div>
+                    </div>
+
+                    <StatusBadge status={job.status} />
+                  </div>
+
+                  {job.status !== "Completed" && (
+                    <button
+                      disabled={actionLoading}
+                      onClick={() => onComplete(job.id)}
+                      className="mt-4 rounded-xl bg-green-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-green-700 disabled:opacity-60"
+                    >
+                      Mark Complete
+                    </button>
+                  )}
+                </div>
+              ))}
             </div>
-          ))}
-        </>
-      )}
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
+function StatusBadge({ status }) {
+  const cleanStatus = status || "Pending";
+
+  const color =
+    cleanStatus === "Completed"
+      ? "bg-green-100 text-green-700"
+      : cleanStatus === "Assigned" || cleanStatus === "ACCEPTED"
+      ? "bg-blue-100 text-blue-700"
+      : cleanStatus === "REJECTED"
+      ? "bg-red-100 text-red-700"
+      : cleanStatus === "Open"
+      ? "bg-emerald-100 text-emerald-700"
+      : "bg-yellow-100 text-yellow-700";
+
+  return (
+    <span
+      className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-bold ${color}`}
+    >
+      {cleanStatus}
+    </span>
+  );
+}
+
+function EmptyBox({ text }) {
+  return (
+    <div className="rounded-2xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500">
+      {text}
     </div>
   );
 }

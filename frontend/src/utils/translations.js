@@ -16,6 +16,7 @@ export const translations = {
     client: "Client",
     worker: "Worker",
     alreadyAccount: "Already have an account?",
+    noAccount: "Don't have an account?",
     registerSuccess: "Account created successfully",
     failedRegister: "Register failed",
     creating: "Creating...",
@@ -24,7 +25,15 @@ export const translations = {
     myJobs: "My Jobs",
     profile: "Profile",
     logout: "Logout",
+
+    platformTagline: "Your trusted service platform",
+    verifyEmail: "Verify Email",
+    forgotPassword: "Forgot Password?",
+    googleLogin: "Login with Google",
+    magicLink: "Magic Link",
+    selectLanguage: "Select Language",
   },
+
   ta: {
     login: "உள்நுழை",
     register: "பதிவு செய்",
@@ -42,6 +51,7 @@ export const translations = {
     client: "வாடிக்கையாளர்",
     worker: "தொழிலாளர்",
     alreadyAccount: "ஏற்கனவே கணக்கு உள்ளதா?",
+    noAccount: "கணக்கு இல்லையா?",
     registerSuccess: "கணக்கு வெற்றிகரமாக உருவாக்கப்பட்டது",
     failedRegister: "பதிவு தோல்வியடைந்தது",
     creating: "உருவாக்கப்படுகிறது...",
@@ -50,7 +60,15 @@ export const translations = {
     myJobs: "என் வேலைகள்",
     profile: "சுயவிவரம்",
     logout: "வெளியேறு",
+
+    platformTagline: "உங்கள் நம்பகமான சேவை தளம்",
+    verifyEmail: "மின்னஞ்சலை சரிபார்க்க",
+    forgotPassword: "கடவுச்சொல் மறந்துவிட்டதா?",
+    googleLogin: "கூகுள் மூலம் உள்நுழை",
+    magicLink: "மாஜிக் இணைப்பு",
+    selectLanguage: "மொழியை தேர்வு செய்",
   },
+
   si: {
     login: "පිවිසෙන්න",
     register: "ලියාපදිංචි වන්න",
@@ -68,6 +86,7 @@ export const translations = {
     client: "ගනුදෙනුකරු",
     worker: "කම්කරු",
     alreadyAccount: "ඔබට දැනටමත් ගිණුමක් තිබේද?",
+    noAccount: "ඔබට ගිණුමක් නැද්ද?",
     registerSuccess: "ගිණුම සාර්ථකව සාදන ලදී",
     failedRegister: "ලියාපදිංචිය අසාර්ථක විය",
     creating: "සෑදෙමින්...",
@@ -76,5 +95,12 @@ export const translations = {
     myJobs: "මගේ රැකියා",
     profile: "පැතිකඩ",
     logout: "පිටවෙන්න",
+
+    platformTagline: "ඔබේ විශ්වාසනීය සේවා වේදිකාව",
+    verifyEmail: "ඊමේල් තහවුරු කරන්න",
+    forgotPassword: "මුරපදය අමතකද?",
+    googleLogin: "Google සමඟ පිවිසෙන්න",
+    magicLink: "මැජික් ලින්ක්",
+    selectLanguage: "භාෂාව තෝරන්න",
   },
 };

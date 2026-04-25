@@ -20,24 +20,29 @@ from pymongo import MongoClient
 
 load_dotenv()
 
-app = FastAPI()
+app = FastAPI(title="IWS.LK Backend")
 
 # ---------------- Environment ----------------
 MONGODB_URL = os.getenv("MONGODB_URL", "mongodb://localhost:27017")
 DATABASE_NAME = os.getenv("DATABASE_NAME", "iws_db")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+
 SECRET_KEY = os.getenv("SECRET_KEY", "change_this_secret_key")
 ALGORITHM = os.getenv("ALGORITHM", "HS256")
-FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
 MAIL_USERNAME = os.getenv("MAIL_USERNAME")
 MAIL_PASSWORD = os.getenv("MAIL_PASSWORD")
 MAIL_FROM = os.getenv("MAIL_FROM", MAIL_USERNAME)
 
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
+
 # ---------------- CORS ----------------
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[FRONTEND_URL, "http://127.0.0.1:5173"],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -56,11 +61,15 @@ messages_collection = db["messages"]
 # ---------------- OpenAI ----------------
 openai_client = OpenAI(api_key=OPENAI_API_KEY) if OPENAI_API_KEY else None
 
-# ---------------- Magic Login Store ----------------
+# ---------------- Magic Login Temp Store ----------------
 magic_tokens = {}
 
 
 # ---------------- Helpers ----------------
+def now_iso():
+    return datetime.utcnow().isoformat()
+
+
 def generate_otp():
     return str(random.randint(100000, 999999))
 
@@ -84,26 +93,32 @@ def send_email(to_email: str, subject: str, body: str):
         raise HTTPException(status_code=500, detail=f"Email sending failed: {str(e)}")
 
 
+def parse_object_id(id_value: str):
+    try:
+        return ObjectId(id_value)
+    except InvalidId:
+        raise HTTPException(status_code=400, detail="Invalid ID")
+
+
 def serialize_user(user: dict):
     return {
         "id": str(user["_id"]),
         "first_name": user.get("first_name", ""),
         "last_name": user.get("last_name", ""),
         "name": f"{user.get('first_name', '')} {user.get('last_name', '')}".strip(),
-        "email": user.get("email"),
-        "role": user.get("role"),
+        "email": user.get("email", ""),
+        "role": user.get("role", ""),
         "phone": user.get("phone", ""),
         "district": user.get("district", ""),
         "town": user.get("town", ""),
         "status": user.get("status", "Pending"),
         "email_verified": user.get("email_verified", False),
+        "created_at": user.get("created_at", ""),
     }
 
 
-def serialize_task(task: dict):
-    owner_name = task.get("owner_name") or "Unknown"
-
-    return {
+def serialize_task(task: dict, include_private: bool = False):
+    data = {
         "id": str(task["_id"]),
         "title": task.get("title", ""),
         "category": task.get("category", ""),
@@ -111,12 +126,26 @@ def serialize_task(task: dict):
         "location": task.get("location", ""),
         "description": task.get("description", ""),
         "status": task.get("status", "Open"),
-        "clientId": task.get("client_id"),
-        "ownerName": owner_name,
+        "town": task.get("town", ""),
+        "district": task.get("district", ""),
+        "address": task.get("address", ""),
+        "urgency": task.get("urgency", "Not specified"),
+        "ownerName": task.get("owner_name", "Client"),
         "assignedWorkerId": task.get("assigned_worker_id"),
         "assignedWorkerName": task.get("assigned_worker_name"),
-        "createdAt": task.get("created_at"),
+        "createdAt": task.get("created_at", ""),
+        "completedAt": task.get("completed_at", ""),
     }
+
+    if include_private:
+        data.update({
+            "clientId": task.get("client_id"),
+            "clientEmail": task.get("client_email", ""),
+            "clientPhone": task.get("client_phone", ""),
+            "contact_number": task.get("contact_number", ""),
+        })
+
+    return data
 
 
 def serialize_application(application: dict):
@@ -124,15 +153,16 @@ def serialize_application(application: dict):
         "id": str(application["_id"]),
         "taskId": application.get("task_id"),
         "workerId": application.get("worker_id"),
-        "workerName": application.get("worker_name"),
-        "workerEmail": application.get("worker_email"),
+        "workerName": application.get("worker_name", ""),
+        "workerEmail": application.get("worker_email", ""),
+        "workerPhone": application.get("worker_phone", ""),
         "clientId": application.get("client_id"),
         "title": application.get("title", ""),
         "category": application.get("category", ""),
         "budget": application.get("budget", ""),
         "location": application.get("location", ""),
         "status": application.get("status", "APPLIED"),
-        "appliedAt": application.get("applied_at"),
+        "appliedAt": application.get("applied_at", ""),
     }
 
 
@@ -185,60 +215,41 @@ def require_roles(allowed_roles: List[str]):
     return role_checker
 
 
-def parse_object_id(id_value: str):
-    try:
-        return ObjectId(id_value)
-    except InvalidId:
-        raise HTTPException(status_code=400, detail="Invalid ID")
-
-
 def create_notification(user_id: str, message: str, type_: str = "GENERAL"):
+    if not user_id:
+        return
+
     notifications_collection.insert_one({
         "user_id": user_id,
         "message": message,
         "type": type_,
         "read": False,
-        "created_at": datetime.utcnow().isoformat()
+        "created_at": now_iso(),
     })
 
 
 def notify_admins(message: str, type_: str = "ADMIN"):
     admins = users_collection.find({"role": "ADMIN"})
     for admin in admins:
-        notifications_collection.insert_one({
-            "user_id": str(admin["_id"]),
-            "message": message,
-            "type": type_,
-            "read": False,
-            "created_at": datetime.utcnow().isoformat()
-        })
+        create_notification(str(admin["_id"]), message, type_)
 
 
 def get_chat_fallback_reply(message: str, user_role: str):
     text = message.lower()
 
     if "post task" in text or "create task" in text or "task post" in text:
-        return "To post a task, go to your dashboard, open Post Task, fill in the title, description, category, budget, town, and district, then submit."
+        return "To post a task, go to Client Dashboard > Post Task, fill the details, and submit."
 
-    if "apply" in text and "job" in text:
-        return "To apply for a job, open available tasks, choose a task you like, and click Apply."
+    if "apply" in text or "job" in text:
+        return "To apply for a job, open Available Tasks and click Apply."
 
     if "dashboard" in text:
-        return f"Your {user_role.lower()} dashboard shows your main stats, tasks, applications, and recent activity."
+        return f"Your {user_role.lower()} dashboard shows your stats, tasks, jobs, and activity."
 
     if "profile" in text:
-        return "You can update your profile from the Profile page. Edit your details and save the changes."
+        return "You can update your profile from the Profile page."
 
-    if "notification" in text:
-        return "Notifications appear in the bell icon. You can open them and mark them as read."
-
-    if "login" in text:
-        return "Use your email and password to login. You can also use the magic link option if enabled."
-
-    if "register" in text or "signup" in text:
-        return "Go to the register page, fill in your details, choose your role, and create your account."
-
-    return "AI is temporarily unavailable. I can still help with posting tasks, applying for jobs, dashboard navigation, profile updates, and notifications."
+    return "AI is temporarily unavailable. I can still help with posting tasks, applying jobs, dashboard, profile, and notifications."
 
 
 # ---------------- Models ----------------
@@ -272,8 +283,12 @@ class TaskRequest(BaseModel):
     category: str
     budget: str
     location: str
-    description: Optional[str] = None
-    status: str = "Open"
+    description: Optional[str] = ""
+    town: Optional[str] = ""
+    district: Optional[str] = ""
+    address: Optional[str] = ""
+    contact_number: Optional[str] = ""
+    urgency: Optional[str] = "Not specified"
 
 
 class UpdateProfileRequest(BaseModel):
@@ -305,13 +320,20 @@ class MessageRequest(BaseModel):
 # ---------------- Root ----------------
 @app.get("/")
 def home():
-    return {"message": "Backend running successfully"}
+    return {"message": "IWS.LK backend running successfully"}
 
 
 # ---------------- Auth ----------------
 @app.post("/auth/register")
 def register_user(data: RegisterRequest):
     email = data.email.lower().strip()
+    role = data.role.upper().strip()
+
+    if role == "ADMIN":
+        raise HTTPException(status_code=403, detail="Admin registration is not allowed")
+
+    if role not in ["CLIENT", "WORKER"]:
+        raise HTTPException(status_code=400, detail="Invalid role")
 
     existing_user = users_collection.find_one({"email": email})
     if existing_user:
@@ -327,11 +349,11 @@ def register_user(data: RegisterRequest):
         "last_name": data.last_name.strip(),
         "email": email,
         "phone": data.phone.strip(),
-        "role": data.role.upper().strip(),
+        "role": role,
         "district": data.district.strip(),
         "town": data.town.strip(),
         "password": hashed_password,
-        "created_at": datetime.utcnow().isoformat(),
+        "created_at": now_iso(),
         "status": "Pending",
         "email_verified": False,
         "otp": otp,
@@ -350,7 +372,7 @@ def register_user(data: RegisterRequest):
     )
 
     notify_admins(
-        f"New user registered and pending verification: {new_user['first_name']} {new_user['last_name']}",
+        f"New {role} registered: {new_user['first_name']} {new_user['last_name']}",
         "USER"
     )
 
@@ -392,7 +414,7 @@ def verify_otp(data: VerifyOtpRequest):
             "$set": {
                 "email_verified": True,
                 "status": "Active",
-                "verified_at": datetime.utcnow().isoformat(),
+                "verified_at": now_iso(),
             },
             "$unset": {
                 "otp": "",
@@ -420,21 +442,13 @@ def resend_otp(data: ResendOtpRequest):
 
     users_collection.update_one(
         {"email": email},
-        {
-            "$set": {
-                "otp": otp,
-                "otp_expiry": otp_expiry,
-            }
-        },
+        {"$set": {"otp": otp, "otp_expiry": otp_expiry}},
     )
 
     send_email(
         email,
         "IWS.LK New Verification OTP",
-        f"Hello,\n\n"
-        f"Your new IWS.LK verification OTP is: {otp}\n\n"
-        f"This OTP will expire in 10 minutes.\n\n"
-        f"Thank you,\nIWS.LK Team"
+        f"Hello,\n\nYour new OTP is: {otp}\n\nThis OTP will expire in 10 minutes."
     )
 
     return {"message": "New OTP sent successfully"}
@@ -447,14 +461,19 @@ def login_user(data: LoginRequest):
     if not user:
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
-    if not bcrypt.checkpw(data.password.encode("utf-8"), user["password"]):
+    stored_password = user.get("password")
+
+    if not stored_password:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    if isinstance(stored_password, str):
+        stored_password = stored_password.encode("utf-8")
+
+    if not bcrypt.checkpw(data.password.encode("utf-8"), stored_password):
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     if not user.get("email_verified", False):
-        raise HTTPException(
-            status_code=403,
-            detail="Please verify your email before login"
-        )
+        raise HTTPException(status_code=403, detail="Please verify your email before login")
 
     token = create_token(user)
 
@@ -480,13 +499,12 @@ def send_magic_link(data: MagicLinkEmailRequest):
         raise HTTPException(status_code=404, detail="User not found")
 
     if not user.get("email_verified", False):
-        raise HTTPException(status_code=403, detail="Please verify your email before using magic login")
+        raise HTTPException(status_code=403, detail="Please verify your email first")
 
     token = secrets.token_urlsafe(32)
-
     magic_tokens[token] = {
         "email": email,
-        "expires": datetime.utcnow() + timedelta(minutes=10)
+        "expires": datetime.utcnow() + timedelta(minutes=10),
     }
 
     magic_link = f"{FRONTEND_URL}/magic-login?token={token}"
@@ -494,7 +512,7 @@ def send_magic_link(data: MagicLinkEmailRequest):
     send_email(
         email,
         "IWS.LK Magic Login Link",
-        f"Hello,\n\nClick this link to login:\n{magic_link}\n\nThis link will expire in 10 minutes."
+        f"Hello,\n\nClick this link to login:\n{magic_link}\n\nThis link expires in 10 minutes."
     )
 
     return {"message": "Magic link sent successfully. Check your email."}
@@ -517,10 +535,6 @@ def verify_magic_link(data: MagicLinkVerifyRequest):
     if not user:
         del magic_tokens[token]
         raise HTTPException(status_code=404, detail="User not found")
-
-    if not user.get("email_verified", False):
-        del magic_tokens[token]
-        raise HTTPException(status_code=403, detail="Please verify your email before login")
 
     jwt_token = create_token(user)
     del magic_tokens[token]
@@ -555,16 +569,10 @@ def update_profile(
     if not update_data:
         raise HTTPException(status_code=400, detail="No profile data provided")
 
-    users_collection.update_one(
-        {"_id": current_user["_id"]},
-        {"$set": update_data}
-    )
+    users_collection.update_one({"_id": current_user["_id"]}, {"$set": update_data})
 
     updated_user = users_collection.find_one({"_id": current_user["_id"]})
-    return {
-        "message": "Profile updated successfully",
-        "user": serialize_user(updated_user)
-    }
+    return {"message": "Profile updated successfully", "user": serialize_user(updated_user)}
 
 
 # ---------------- Client Routes ----------------
@@ -572,54 +580,97 @@ def update_profile(
 def client_dashboard(current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"]))):
     client_id = str(current_user["_id"])
 
-    client_tasks = list(tasks_collection.find({"client_id": client_id}))
-    open_tasks = sum(1 for task in client_tasks if task.get("status") == "Open")
-    completed_tasks = sum(1 for task in client_tasks if task.get("status") == "Completed")
-    pending_applications = applications_collection.count_documents({
-        "client_id": client_id,
-        "status": "APPLIED"
-    })
+    query = {} if current_user.get("role") == "ADMIN" else {"client_id": client_id}
+    client_tasks = list(tasks_collection.find(query))
 
     return {
         "stats": {
             "tasksPosted": len(client_tasks),
-            "openTasks": open_tasks,
-            "pendingApplications": pending_applications,
-            "completedTasks": completed_tasks,
+            "openTasks": sum(1 for t in client_tasks if t.get("status") == "Open"),
+            "assignedTasks": sum(1 for t in client_tasks if t.get("status") == "Assigned"),
+            "completedTasks": sum(1 for t in client_tasks if t.get("status") == "Completed"),
+            "pendingApplications": applications_collection.count_documents(
+                {} if current_user.get("role") == "ADMIN" else {
+                    "client_id": client_id,
+                    "status": "APPLIED",
+                }
+            ),
         }
     }
 
 
 @app.get("/client/tasks")
 def get_client_tasks(current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"]))):
-    tasks = []
     client_id = str(current_user["_id"])
+    query = {} if current_user.get("role") == "ADMIN" else {"client_id": client_id}
 
-    for task in tasks_collection.find({"client_id": client_id}).sort("created_at", -1):
-        tasks.append(serialize_task(task))
+    tasks = []
+    for task in tasks_collection.find(query).sort("created_at", -1):
+        tasks.append(serialize_task(task, include_private=True))
 
     return tasks
 
 
+@app.get("/tasks/my-tasks")
+def get_my_tasks(current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"]))):
+    return get_client_tasks(current_user)
+
+
 @app.post("/client/tasks")
-def create_client_task(
+def create_task_client_route(
     data: TaskRequest,
     current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"]))
 ):
+    return create_task_common(data, current_user)
+
+
+@app.post("/tasks/")
+def create_task_general_route(
+    data: TaskRequest,
+    current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"]))
+):
+    return create_task_common(data, current_user)
+
+
+def create_task_common(data: TaskRequest, current_user: dict):
+    title = data.title.strip()
+    category = data.category.strip()
+    budget = str(data.budget).strip()
+    location = data.location.strip()
+    description = data.description.strip() if data.description else ""
+
+    if not title:
+        raise HTTPException(status_code=400, detail="Title is required")
+    if not category:
+        raise HTTPException(status_code=400, detail="Category is required")
+    if not budget:
+        raise HTTPException(status_code=400, detail="Budget is required")
+    if not description:
+        raise HTTPException(status_code=400, detail="Description is required")
+
     owner_name = f"{current_user.get('first_name', '')} {current_user.get('last_name', '')}".strip()
 
     new_task = {
-        "title": data.title.strip(),
-        "category": data.category.strip(),
-        "budget": str(data.budget).strip(),
-        "location": data.location.strip(),
-        "description": data.description.strip() if data.description else "",
+        "title": title,
+        "category": category,
+        "budget": budget,
+        "location": location,
+        "description": description,
+        "town": data.town.strip() if data.town else current_user.get("town", ""),
+        "district": data.district.strip() if data.district else current_user.get("district", ""),
+        "address": data.address.strip() if data.address else "",
+        "contact_number": data.contact_number.strip() if data.contact_number else current_user.get("phone", ""),
+        "urgency": data.urgency.strip() if data.urgency else "Not specified",
+
         "status": "Open",
         "client_id": str(current_user["_id"]),
-        "owner_name": owner_name,
+        "client_email": current_user.get("email", ""),
+        "client_phone": current_user.get("phone", ""),
+        "owner_name": owner_name or "Client",
+
         "assigned_worker_id": None,
         "assigned_worker_name": None,
-        "created_at": datetime.utcnow().isoformat(),
+        "created_at": now_iso(),
     }
 
     result = tasks_collection.insert_one(new_task)
@@ -629,6 +680,7 @@ def create_client_task(
     return {
         "message": "Task created successfully",
         "id": str(result.inserted_id),
+        "task": serialize_task({**new_task, "_id": result.inserted_id}, include_private=True),
     }
 
 
@@ -637,18 +689,16 @@ def get_applications_for_task(
     task_id: str,
     current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"]))
 ):
-    task_obj_id = parse_object_id(task_id)
-    task = tasks_collection.find_one({"_id": task_obj_id})
-
+    task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    if task.get("client_id") != str(current_user["_id"]) and str(current_user.get("role", "")).upper() != "ADMIN":
+    if current_user.get("role") != "ADMIN" and task.get("client_id") != str(current_user["_id"]):
         raise HTTPException(status_code=403, detail="Access denied")
 
     applications = []
-    for application in applications_collection.find({"task_id": task_id}).sort("applied_at", -1):
-        applications.append(serialize_application(application))
+    for app_item in applications_collection.find({"task_id": task_id}).sort("applied_at", -1):
+        applications.append(serialize_application(app_item))
 
     return applications
 
@@ -658,49 +708,42 @@ def accept_application(
     application_id: str,
     current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"]))
 ):
-    application_obj_id = parse_object_id(application_id)
-    application = applications_collection.find_one({"_id": application_obj_id})
-
+    application = applications_collection.find_one({"_id": parse_object_id(application_id)})
     if not application:
         raise HTTPException(status_code=404, detail="Application not found")
 
-    if application.get("client_id") != str(current_user["_id"]) and str(current_user.get("role", "")).upper() != "ADMIN":
+    if current_user.get("role") != "ADMIN" and application.get("client_id") != str(current_user["_id"]):
         raise HTTPException(status_code=403, detail="Access denied")
 
     task_id = application.get("task_id")
-    worker_id = application.get("worker_id")
-    worker_name = application.get("worker_name")
+    task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
 
     applications_collection.update_one(
-        {"_id": application_obj_id},
+        {"_id": application["_id"]},
         {"$set": {"status": "ACCEPTED"}}
     )
 
     applications_collection.update_many(
-        {"task_id": task_id, "_id": {"$ne": application_obj_id}},
+        {"task_id": task_id, "_id": {"$ne": application["_id"]}},
         {"$set": {"status": "REJECTED"}}
     )
 
-    task_obj_id = parse_object_id(task_id)
     tasks_collection.update_one(
-        {"_id": task_obj_id},
+        {"_id": task["_id"]},
         {
             "$set": {
                 "status": "Assigned",
-                "assigned_worker_id": worker_id,
-                "assigned_worker_name": worker_name
+                "assigned_worker_id": application.get("worker_id"),
+                "assigned_worker_name": application.get("worker_name"),
             }
         }
     )
 
     create_notification(
-        worker_id,
-        f"Your application for task '{application.get('title')}' was accepted.",
-        "APPLICATION"
-    )
-
-    notify_admins(
-        f"Application accepted for task '{application.get('title')}'.",
+        application.get("worker_id"),
+        f"Your application for '{application.get('title')}' was accepted.",
         "APPLICATION"
     )
 
@@ -712,28 +755,21 @@ def reject_application(
     application_id: str,
     current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"]))
 ):
-    application_obj_id = parse_object_id(application_id)
-    application = applications_collection.find_one({"_id": application_obj_id})
-
+    application = applications_collection.find_one({"_id": parse_object_id(application_id)})
     if not application:
         raise HTTPException(status_code=404, detail="Application not found")
 
-    if application.get("client_id") != str(current_user["_id"]) and str(current_user.get("role", "")).upper() != "ADMIN":
+    if current_user.get("role") != "ADMIN" and application.get("client_id") != str(current_user["_id"]):
         raise HTTPException(status_code=403, detail="Access denied")
 
     applications_collection.update_one(
-        {"_id": application_obj_id},
+        {"_id": application["_id"]},
         {"$set": {"status": "REJECTED"}}
     )
 
     create_notification(
         application.get("worker_id"),
-        f"Your application for task '{application.get('title')}' was rejected.",
-        "APPLICATION"
-    )
-
-    notify_admins(
-        f"Application rejected for task '{application.get('title')}'.",
+        f"Your application for '{application.get('title')}' was rejected.",
         "APPLICATION"
     )
 
@@ -743,13 +779,17 @@ def reject_application(
 @app.get("/client/top-workers")
 def get_top_workers(current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"]))):
     workers = []
+
     for worker in users_collection.find({"role": "WORKER"}).limit(5):
         workers.append({
             "id": str(worker["_id"]),
             "name": f"{worker.get('first_name', '')} {worker.get('last_name', '')}".strip(),
+            "district": worker.get("district", ""),
+            "town": worker.get("town", ""),
             "skill": "General Service",
-            "rating": 4.5
+            "rating": 4.5,
         })
+
     return workers
 
 
@@ -758,21 +798,18 @@ def get_top_workers(current_user: dict = Depends(require_roles(["CLIENT", "ADMIN
 def worker_dashboard(current_user: dict = Depends(require_roles(["WORKER", "ADMIN"]))):
     worker_id = str(current_user["_id"])
 
-    applied_jobs = applications_collection.count_documents({"worker_id": worker_id})
-    assigned_jobs = tasks_collection.count_documents({
-        "assigned_worker_id": worker_id,
-        "status": {"$in": ["Assigned", "Pending"]}
-    })
-    completed_jobs = tasks_collection.count_documents({
-        "assigned_worker_id": worker_id,
-        "status": "Completed"
-    })
-
     return {
         "stats": {
-            "appliedJobs": applied_jobs,
-            "assignedJobs": assigned_jobs,
-            "completedJobs": completed_jobs,
+            "availableJobs": tasks_collection.count_documents({"status": "Open"}),
+            "appliedJobs": applications_collection.count_documents({"worker_id": worker_id}),
+            "assignedJobs": tasks_collection.count_documents({
+                "assigned_worker_id": worker_id,
+                "status": "Assigned",
+            }),
+            "completedJobs": tasks_collection.count_documents({
+                "assigned_worker_id": worker_id,
+                "status": "Completed",
+            }),
             "averageRating": 4.8,
         }
     }
@@ -781,8 +818,20 @@ def worker_dashboard(current_user: dict = Depends(require_roles(["WORKER", "ADMI
 @app.get("/worker/tasks")
 def get_worker_tasks(current_user: dict = Depends(require_roles(["WORKER", "ADMIN"]))):
     tasks = []
+
     for task in tasks_collection.find({"status": "Open"}).sort("created_at", -1):
-        tasks.append(serialize_task(task))
+        tasks.append(serialize_task(task, include_private=False))
+
+    return tasks
+
+
+@app.get("/tasks/")
+def get_public_tasks(current_user: Optional[str] = Header(None)):
+    tasks = []
+
+    for task in tasks_collection.find({"status": "Open"}).sort("created_at", -1):
+        tasks.append(serialize_task(task, include_private=False))
+
     return tasks
 
 
@@ -791,9 +840,7 @@ def apply_for_task(
     task_id: str,
     current_user: dict = Depends(require_roles(["WORKER", "ADMIN"]))
 ):
-    task_obj_id = parse_object_id(task_id)
-    task = tasks_collection.find_one({"_id": task_obj_id})
-
+    task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
@@ -801,9 +848,13 @@ def apply_for_task(
         raise HTTPException(status_code=400, detail="Task is not open for applications")
 
     worker_id = str(current_user["_id"])
+
+    if task.get("client_id") == worker_id:
+        raise HTTPException(status_code=400, detail="You cannot apply for your own task")
+
     existing_application = applications_collection.find_one({
         "task_id": task_id,
-        "worker_id": worker_id
+        "worker_id": worker_id,
     })
 
     if existing_application:
@@ -815,14 +866,15 @@ def apply_for_task(
         "task_id": task_id,
         "worker_id": worker_id,
         "worker_name": worker_name,
-        "worker_email": current_user.get("email"),
+        "worker_email": current_user.get("email", ""),
+        "worker_phone": current_user.get("phone", ""),
         "client_id": task.get("client_id"),
-        "title": task.get("title"),
-        "category": task.get("category"),
-        "budget": task.get("budget"),
-        "location": task.get("location"),
+        "title": task.get("title", ""),
+        "category": task.get("category", ""),
+        "budget": task.get("budget", ""),
+        "location": task.get("location", ""),
         "status": "APPLIED",
-        "applied_at": datetime.utcnow().isoformat(),
+        "applied_at": now_iso(),
     }
 
     applications_collection.insert_one(new_application)
@@ -833,12 +885,17 @@ def apply_for_task(
         "APPLICATION"
     )
 
-    notify_admins(
-        f"{worker_name} applied for task '{task.get('title')}'.",
-        "APPLICATION"
-    )
+    notify_admins(f"{worker_name} applied for task '{task.get('title')}'.", "APPLICATION")
 
     return {"message": "Applied successfully"}
+
+
+@app.post("/tasks/{task_id}/apply")
+def apply_for_task_alias(
+    task_id: str,
+    current_user: dict = Depends(require_roles(["WORKER", "ADMIN"]))
+):
+    return apply_for_task(task_id, current_user)
 
 
 @app.get("/worker/applications")
@@ -846,10 +903,15 @@ def get_worker_applications(current_user: dict = Depends(require_roles(["WORKER"
     worker_id = str(current_user["_id"])
     applications = []
 
-    for application in applications_collection.find({"worker_id": worker_id}).sort("applied_at", -1):
-        applications.append(serialize_application(application))
+    for app_item in applications_collection.find({"worker_id": worker_id}).sort("applied_at", -1):
+        applications.append(serialize_application(app_item))
 
     return applications
+
+
+@app.get("/tasks/my-applications")
+def get_worker_applications_alias(current_user: dict = Depends(require_roles(["WORKER", "ADMIN"]))):
+    return get_worker_applications(current_user)
 
 
 @app.get("/worker/assigned-jobs")
@@ -858,8 +920,8 @@ def get_assigned_jobs(current_user: dict = Depends(require_roles(["WORKER", "ADM
     jobs = []
 
     for task in tasks_collection.find({"assigned_worker_id": worker_id}).sort("created_at", -1):
-        task_data = serialize_task(task)
-        task_data["clientName"] = task.get("owner_name", "Unknown")
+        task_data = serialize_task(task, include_private=True)
+        task_data["clientName"] = task.get("owner_name", "Client")
         jobs.append(task_data)
 
     return jobs
@@ -870,28 +932,21 @@ def mark_job_complete(
     task_id: str,
     current_user: dict = Depends(require_roles(["WORKER", "ADMIN"]))
 ):
-    task_obj_id = parse_object_id(task_id)
-    task = tasks_collection.find_one({"_id": task_obj_id})
-
+    task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    if task.get("assigned_worker_id") != str(current_user["_id"]) and str(current_user.get("role", "")).upper() != "ADMIN":
+    if current_user.get("role") != "ADMIN" and task.get("assigned_worker_id") != str(current_user["_id"]):
         raise HTTPException(status_code=403, detail="Access denied")
 
     tasks_collection.update_one(
-        {"_id": task_obj_id},
-        {"$set": {"status": "Completed"}}
+        {"_id": task["_id"]},
+        {"$set": {"status": "Completed", "completed_at": now_iso()}}
     )
 
     create_notification(
         task.get("client_id"),
         f"Task '{task.get('title')}' was marked as completed.",
-        "TASK"
-    )
-
-    notify_admins(
-        f"Task '{task.get('title')}' was completed.",
         "TASK"
     )
 
@@ -901,25 +956,17 @@ def mark_job_complete(
 # ---------------- Admin Routes ----------------
 @app.get("/admin/dashboard")
 def admin_dashboard(current_user: dict = Depends(require_roles(["ADMIN"]))):
-    total_users = users_collection.count_documents({})
-    total_clients = users_collection.count_documents({"role": "CLIENT"})
-    total_workers = users_collection.count_documents({"role": "WORKER"})
-    total_admins = users_collection.count_documents({"role": "ADMIN"})
-    total_tasks = tasks_collection.count_documents({})
-    open_tasks = tasks_collection.count_documents({"status": "Open"})
-    pending_tasks = tasks_collection.count_documents({"status": {"$in": ["Pending", "Assigned"]}})
-    completed_tasks = tasks_collection.count_documents({"status": "Completed"})
-
     return {
         "stats": {
-            "totalUsers": total_users,
-            "totalClients": total_clients,
-            "totalWorkers": total_workers,
-            "totalAdmins": total_admins,
-            "totalTasks": total_tasks,
-            "openTasks": open_tasks,
-            "pendingTasks": pending_tasks,
-            "completedTasks": completed_tasks,
+            "totalUsers": users_collection.count_documents({}),
+            "totalClients": users_collection.count_documents({"role": "CLIENT"}),
+            "totalWorkers": users_collection.count_documents({"role": "WORKER"}),
+            "totalAdmins": users_collection.count_documents({"role": "ADMIN"}),
+            "totalTasks": tasks_collection.count_documents({}),
+            "openTasks": tasks_collection.count_documents({"status": "Open"}),
+            "assignedTasks": tasks_collection.count_documents({"status": "Assigned"}),
+            "completedTasks": tasks_collection.count_documents({"status": "Completed"}),
+            "totalApplications": applications_collection.count_documents({}),
         }
     }
 
@@ -927,64 +974,31 @@ def admin_dashboard(current_user: dict = Depends(require_roles(["ADMIN"]))):
 @app.get("/admin/users")
 def get_all_users(current_user: dict = Depends(require_roles(["ADMIN"]))):
     users = []
+
     for user in users_collection.find().sort("created_at", -1):
-        users.append({
-            "id": str(user["_id"]),
-            "name": f"{user.get('first_name', '')} {user.get('last_name', '')}".strip(),
-            "email": user.get("email"),
-            "role": user.get("role"),
-            "status": user.get("status", "Pending"),
-            "email_verified": user.get("email_verified", False),
-        })
+        users.append(serialize_user(user))
+
     return users
 
 
 @app.get("/admin/tasks")
 def get_all_tasks(current_user: dict = Depends(require_roles(["ADMIN"]))):
     tasks = []
+
     for task in tasks_collection.find().sort("created_at", -1):
-        tasks.append(serialize_task(task))
+        tasks.append(serialize_task(task, include_private=True))
+
     return tasks
 
 
-# ---------------- General Tasks ----------------
-@app.get("/tasks/")
-def get_tasks():
-    tasks = []
-    for task in tasks_collection.find().sort("created_at", -1):
-        tasks.append(serialize_task(task))
-    return tasks
+@app.get("/admin/applications")
+def get_all_applications(current_user: dict = Depends(require_roles(["ADMIN"]))):
+    applications = []
 
+    for app_item in applications_collection.find().sort("applied_at", -1):
+        applications.append(serialize_application(app_item))
 
-@app.post("/tasks/")
-def create_task(
-    data: TaskRequest,
-    current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"]))
-):
-    owner_name = f"{current_user.get('first_name', '')} {current_user.get('last_name', '')}".strip()
-
-    new_task = {
-        "title": data.title.strip(),
-        "category": data.category.strip(),
-        "budget": str(data.budget).strip(),
-        "location": data.location.strip(),
-        "description": data.description.strip() if data.description else "",
-        "status": data.status,
-        "client_id": str(current_user["_id"]),
-        "owner_name": owner_name,
-        "assigned_worker_id": None,
-        "assigned_worker_name": None,
-        "created_at": datetime.utcnow().isoformat(),
-    }
-
-    result = tasks_collection.insert_one(new_task)
-
-    notify_admins(f"New task posted: {new_task['title']}", "TASK")
-
-    return {
-        "message": "Task created successfully",
-        "id": str(result.inserted_id),
-    }
+    return applications
 
 
 # ---------------- Notifications ----------------
@@ -996,10 +1010,10 @@ def get_notifications(current_user: dict = Depends(get_current_user)):
     for item in notifications_collection.find({"user_id": user_id}).sort("created_at", -1):
         notifications.append({
             "id": str(item["_id"]),
-            "message": item.get("message"),
-            "type": item.get("type"),
+            "message": item.get("message", ""),
+            "type": item.get("type", ""),
             "read": item.get("read", False),
-            "createdAt": item.get("created_at"),
+            "createdAt": item.get("created_at", ""),
         })
 
     return notifications
@@ -1010,9 +1024,7 @@ def mark_notification_read(
     notification_id: str,
     current_user: dict = Depends(get_current_user)
 ):
-    notification_obj_id = parse_object_id(notification_id)
-    notification = notifications_collection.find_one({"_id": notification_obj_id})
-
+    notification = notifications_collection.find_one({"_id": parse_object_id(notification_id)})
     if not notification:
         raise HTTPException(status_code=404, detail="Notification not found")
 
@@ -1020,14 +1032,14 @@ def mark_notification_read(
         raise HTTPException(status_code=403, detail="Access denied")
 
     notifications_collection.update_one(
-        {"_id": notification_obj_id},
+        {"_id": notification["_id"]},
         {"$set": {"read": True}}
     )
 
     return {"message": "Notification marked as read"}
 
 
-# ---------------- Real AI ChatBot ----------------
+# ---------------- AI ChatBot ----------------
 @app.post("/chat/")
 def chat_with_bot(data: ChatRequest, current_user: dict = Depends(get_current_user)):
     message = data.message.strip()
@@ -1048,12 +1060,9 @@ def chat_with_bot(data: ChatRequest, current_user: dict = Depends(get_current_us
                 {
                     "role": "system",
                     "content": (
-                        "You are IWS AI Assistant for a Sri Lankan service marketplace platform. "
-                        "Help users with posting tasks, applying for jobs, dashboards, my jobs, "
-                        "profile updates, notifications, and general navigation. "
-                        "Answer clearly, practically, and briefly. "
-                        "You may answer in English, Tamil, or Sinhala depending on the user message. "
-                        "If the user asks about the platform, give direct step-by-step guidance."
+                        "You are IWS.LK AI Assistant for a Sri Lankan service marketplace. "
+                        "Help clients post tasks, workers apply for jobs, and admins manage platform. "
+                        "Answer clearly in English, Tamil, or Sinhala based on user message."
                     ),
                 },
                 {
@@ -1061,7 +1070,7 @@ def chat_with_bot(data: ChatRequest, current_user: dict = Depends(get_current_us
                     "content": (
                         f"User name: {user_name or 'Unknown'}\n"
                         f"User role: {user_role}\n"
-                        f"User message: {message}"
+                        f"Message: {message}"
                     ),
                 },
             ],
@@ -1070,32 +1079,48 @@ def chat_with_bot(data: ChatRequest, current_user: dict = Depends(get_current_us
         )
 
         reply = response.choices[0].message.content
-        if not reply:
-            return {"reply": get_chat_fallback_reply(message, user_role)}
-
-        return {"reply": reply}
+        return {"reply": reply or get_chat_fallback_reply(message, user_role)}
 
     except Exception as e:
         print("OpenAI chat error:", str(e))
         return {"reply": get_chat_fallback_reply(message, user_role)}
 
 
-# ---------------- Real User-to-User Chat ----------------
+# ---------------- User-to-User Chat ----------------
 @app.post("/chat/send")
 def send_message(
     data: MessageRequest,
     current_user: dict = Depends(get_current_user)
 ):
-    receiver_obj_id = parse_object_id(data.receiver_id)
-
-    receiver = users_collection.find_one({"_id": receiver_obj_id})
+    receiver = users_collection.find_one({"_id": parse_object_id(data.receiver_id)})
     if not receiver:
         raise HTTPException(status_code=404, detail="Receiver not found")
 
-    task_obj_id = parse_object_id(data.task_id)
-    task = tasks_collection.find_one({"_id": task_obj_id})
+    task = tasks_collection.find_one({"_id": parse_object_id(data.task_id)})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
+
+    current_user_id = str(current_user["_id"])
+    role = current_user.get("role")
+
+    allowed = False
+
+    if role == "ADMIN":
+        allowed = True
+    elif task.get("client_id") == current_user_id:
+        allowed = True
+    elif task.get("assigned_worker_id") == current_user_id:
+        allowed = True
+    else:
+        application = applications_collection.find_one({
+            "task_id": data.task_id,
+            "worker_id": current_user_id,
+        })
+        if application:
+            allowed = True
+
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Access denied")
 
     text = data.text.strip()
     if not text:
@@ -1103,10 +1128,10 @@ def send_message(
 
     message_doc = {
         "task_id": data.task_id,
-        "sender_id": str(current_user["_id"]),
+        "sender_id": current_user_id,
         "receiver_id": data.receiver_id,
         "text": text,
-        "created_at": datetime.utcnow().isoformat()
+        "created_at": now_iso(),
     }
 
     messages_collection.insert_one(message_doc)
@@ -1119,11 +1144,6 @@ def send_message(
         "CHAT"
     )
 
-    notify_admins(
-        f"New chat message sent by {sender_name or 'User'}.",
-        "CHAT"
-    )
-
     return {"message": "Message sent successfully"}
 
 
@@ -1132,27 +1152,48 @@ def get_messages(
     task_id: str,
     current_user: dict = Depends(get_current_user)
 ):
-    task_obj_id = parse_object_id(task_id)
-    task = tasks_collection.find_one({"_id": task_obj_id})
+    task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
     user_id = str(current_user["_id"])
+    role = current_user.get("role")
+
+    allowed = False
+
+    if role == "ADMIN":
+        allowed = True
+    elif task.get("client_id") == user_id:
+        allowed = True
+    elif task.get("assigned_worker_id") == user_id:
+        allowed = True
+    else:
+        application = applications_collection.find_one({
+            "task_id": task_id,
+            "worker_id": user_id,
+        })
+        if application:
+            allowed = True
+
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Access denied")
+
     messages = []
 
-    for msg in messages_collection.find({
-        "task_id": task_id,
-        "$or": [
+    query = {"task_id": task_id}
+    if role != "ADMIN":
+        query["$or"] = [
             {"sender_id": user_id},
-            {"receiver_id": user_id}
+            {"receiver_id": user_id},
         ]
-    }).sort("created_at", 1):
+
+    for msg in messages_collection.find(query).sort("created_at", 1):
         messages.append({
             "id": str(msg["_id"]),
             "senderId": msg.get("sender_id"),
             "receiverId": msg.get("receiver_id"),
             "text": msg.get("text"),
-            "createdAt": msg.get("created_at")
+            "createdAt": msg.get("created_at"),
         })
 
     return messages

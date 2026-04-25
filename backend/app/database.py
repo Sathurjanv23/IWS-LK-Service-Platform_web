@@ -6,3 +6,4 @@ db = client[settings.DATABASE_NAME]
 
 users_collection = db["users"]
 tasks_collection = db["tasks"]
+applications_collection = db["applications"]

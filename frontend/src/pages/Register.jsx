@@ -40,7 +40,7 @@ export default function Register() {
     const domain = emailValue.split("@")[1];
 
     if (!allowedDomains.includes(domain)) {
-      return "Please use a valid email provider like Gmail, Yahoo, Outlook, Hotmail, or iCloud";
+      return "Please use Gmail, Yahoo, Outlook, Hotmail, or iCloud";
     }
 
     return "";
@@ -78,6 +78,11 @@ export default function Register() {
     }
 
     if (!formData.role.trim()) return alert("Please select a role"), false;
+
+    if (formData.role.trim().toUpperCase() === "ADMIN") {
+      return alert("Admin registration is not allowed"), false;
+    }
+
     if (!formData.district.trim()) return alert("District is required"), false;
     if (!formData.town.trim()) return alert("Town is required"), false;
     if (!formData.password.trim()) return alert("Password is required"), false;
@@ -94,7 +99,7 @@ export default function Register() {
   };
 
   const getErrorMessage = (error) => {
-    if (!error) return t("failedRegister");
+    if (!error) return t("failedRegister") || "Register failed";
     if (typeof error === "string") return error;
     if (typeof error.message === "string") return error.message;
     if (typeof error.detail === "string") return error.detail;
@@ -102,7 +107,7 @@ export default function Register() {
     try {
       return JSON.stringify(error);
     } catch {
-      return t("failedRegister");
+      return t("failedRegister") || "Register failed";
     }
   };
 
@@ -149,7 +154,7 @@ export default function Register() {
     <div className="flex min-h-[calc(100vh-72px)] items-center justify-center bg-slate-50 px-4 py-8">
       <div className="w-full max-w-lg rounded-3xl bg-white p-8 shadow-xl">
         <h1 className="mb-6 text-center text-3xl font-bold text-[#1F6E8C]">
-          {t("createAccount")}
+          {t("createAccount") || "Create Account"}
         </h1>
 
         <form onSubmit={handleRegister} className="flex flex-col gap-4">
@@ -157,7 +162,7 @@ export default function Register() {
             <input
               name="first_name"
               value={formData.first_name}
-              placeholder={t("firstName")}
+              placeholder={t("firstName") || "First Name"}
               onChange={handleChange}
               required
               className="w-full rounded-xl border border-slate-300 p-3 outline-none focus:border-[#1F6E8C]"
@@ -166,7 +171,7 @@ export default function Register() {
             <input
               name="last_name"
               value={formData.last_name}
-              placeholder={t("lastName")}
+              placeholder={t("lastName") || "Last Name"}
               onChange={handleChange}
               required
               className="w-full rounded-xl border border-slate-300 p-3 outline-none focus:border-[#1F6E8C]"
@@ -177,7 +182,7 @@ export default function Register() {
             name="email"
             type="email"
             value={formData.email}
-            placeholder={t("email")}
+            placeholder={t("email") || "Email"}
             onChange={handleChange}
             required
             className="rounded-xl border border-slate-300 p-3 outline-none focus:border-[#1F6E8C]"
@@ -186,7 +191,7 @@ export default function Register() {
           <input
             name="phone"
             value={formData.phone}
-            placeholder={t("phone")}
+            placeholder={t("phone") || "Phone"}
             onChange={handleChange}
             required
             className="rounded-xl border border-slate-300 p-3 outline-none focus:border-[#1F6E8C]"
@@ -199,16 +204,15 @@ export default function Register() {
             required
             className="rounded-xl border border-slate-300 p-3 outline-none focus:border-[#1F6E8C]"
           >
-            <option value="">{t("selectRole")}</option>
-            <option value="ADMIN">{t("admin")}</option>
-            <option value="CLIENT">{t("client")}</option>
-            <option value="WORKER">{t("worker")}</option>
+            <option value="">{t("selectRole") || "Select Role"}</option>
+            <option value="CLIENT">{t("client") || "Client"}</option>
+            <option value="WORKER">{t("worker") || "Worker"}</option>
           </select>
 
           <input
             name="district"
             value={formData.district}
-            placeholder={t("district")}
+            placeholder={t("district") || "District"}
             onChange={handleChange}
             required
             className="rounded-xl border border-slate-300 p-3 outline-none focus:border-[#1F6E8C]"
@@ -217,7 +221,7 @@ export default function Register() {
           <input
             name="town"
             value={formData.town}
-            placeholder={t("town")}
+            placeholder={t("town") || "Town"}
             onChange={handleChange}
             required
             className="rounded-xl border border-slate-300 p-3 outline-none focus:border-[#1F6E8C]"
@@ -227,7 +231,7 @@ export default function Register() {
             type="password"
             name="password"
             value={formData.password}
-            placeholder={t("password")}
+            placeholder={t("password") || "Password"}
             onChange={handleChange}
             required
             className="rounded-xl border border-slate-300 p-3 outline-none focus:border-[#1F6E8C]"
@@ -242,7 +246,7 @@ export default function Register() {
             type="password"
             name="confirm_password"
             value={formData.confirm_password}
-            placeholder={t("confirmPassword")}
+            placeholder={t("confirmPassword") || "Confirm Password"}
             onChange={handleChange}
             required
             className="rounded-xl border border-slate-300 p-3 outline-none focus:border-[#1F6E8C]"
@@ -253,13 +257,13 @@ export default function Register() {
             disabled={loading}
             className="rounded-xl bg-[#1F6E8C] p-3 font-bold text-white transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-70"
           >
-            {loading ? "Creating..." : t("createAccount")}
+            {loading ? "Creating..." : t("createAccount") || "Create Account"}
           </button>
 
           <p className="text-center text-sm text-slate-600">
-            {t("alreadyAccount")}{" "}
+            {t("alreadyAccount") || "Already have an account?"}{" "}
             <Link to="/login" className="font-semibold text-blue-600">
-              {t("login")}
+              {t("login") || "Login"}
             </Link>
           </p>
         </form>

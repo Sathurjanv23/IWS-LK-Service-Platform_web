@@ -281,7 +281,7 @@ export default function Login() {
               <button
                 type="button"
                 onClick={() => navigate("/forgot-password")}
-                className="text-sm font-medium text-blue-600 hover:underline"
+                 className="text-sm font-medium text-[#1F6E8C] hover:underline"
               >
                 Forgot Password?
               </button>
@@ -313,7 +313,7 @@ export default function Login() {
             </button>
 
             <p className="text-center text-sm">
-              {t("noAccount")}{" "}
+              {t("Don't have an account?")}{" "}
               <Link to="/register" className="font-bold text-[#1F6E8C]">
                 {t("register")}
               </Link>
@@ -324,7 +324,7 @@ export default function Login() {
         <select
           value={language}
           onChange={(e) => setLanguage(e.target.value)}
-          className="mt-6 rounded-xl border px-4 py-2"
+          className="mt-4 w-32 text-xs rounded-md border border-gray-300 px-2 py-1 bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-cyan-400"
         >
           <option value="en">English</option>
           <option value="ta">Tamil</option>

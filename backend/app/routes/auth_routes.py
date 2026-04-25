@@ -13,6 +13,9 @@ from datetime import datetime, timedelta
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
+# ✅ Only this email can register as Admin
+ALLOWED_ADMIN_EMAIL = "admin@gmail.com"   # <-- unga admin email ah inga podunga
+
 
 # ---------------- EMAIL HELPER ----------------
 def send_email(to_email: str, subject: str, body: str):
@@ -77,6 +80,21 @@ def register_user(user: RegisterSchema):
 
     if role not in allowed_roles:
         raise HTTPException(status_code=400, detail="Invalid role")
+
+    # ✅ Admin restriction
+    if role == "ADMIN":
+        if email != ALLOWED_ADMIN_EMAIL.lower():
+            raise HTTPException(
+                status_code=403,
+                detail="Only the authorized admin email can register as Admin"
+            )
+
+        existing_admin = users_collection.find_one({"role": "ADMIN"})
+        if existing_admin:
+            raise HTTPException(
+                status_code=400,
+                detail="Admin account already exists"
+            )
 
     validate_password(user.password)
 
