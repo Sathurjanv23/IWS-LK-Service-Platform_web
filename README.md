@@ -265,7 +265,3 @@ git commit -m "Final clean README"
 git push origin main
 ````
 
-
-
-If you want next level 😎
-👉 naan unakku **GitHub profile README + portfolio site** um build panni kudukren 🚀
