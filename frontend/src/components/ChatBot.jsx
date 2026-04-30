@@ -21,8 +21,17 @@ export default function ChatBot() {
   const getFriendlyErrorMessage = (error) => {
     const message = String(error?.message || "").toLowerCase();
 
-    if (message.includes("insufficient_quota") || message.includes("quota") || message.includes("429")) {
-      return "AI service is temporarily unavailable due to API quota limit. Please try again later.";
+    if (
+      message.includes("ollama") ||
+      message.includes("connection") ||
+      message.includes("failed to fetch") ||
+      message.includes("500")
+    ) {
+      return "Ollama is not running. Please open CMD and run: ollama serve";
+    }
+
+    if (message.includes("timeout")) {
+      return "Ollama took too long to reply. Please try again.";
     }
 
     if (message.includes("session expired")) {
@@ -77,6 +86,7 @@ export default function ChatBot() {
   return (
     <>
       <button
+        type="button"
         onClick={() => setOpen((prev) => !prev)}
         className="fixed bottom-5 right-5 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-[#1F6E8C] text-xl text-white shadow-lg transition hover:scale-105"
       >
@@ -87,7 +97,9 @@ export default function ChatBot() {
         <div className="fixed bottom-20 right-5 z-50 w-[340px] overflow-hidden rounded-2xl border bg-white shadow-xl">
           <div className="flex items-center justify-between bg-[#1F6E8C] px-4 py-3 text-white">
             <h3 className="font-bold">IWS AI Assistant</h3>
+
             <button
+              type="button"
               onClick={() => setOpen(false)}
               className="text-lg font-bold text-white"
             >
@@ -132,6 +144,7 @@ export default function ChatBot() {
             />
 
             <button
+              type="button"
               onClick={handleSend}
               disabled={loading || !input.trim()}
               className="bg-[#1F6E8C] px-4 font-semibold text-white disabled:opacity-70"

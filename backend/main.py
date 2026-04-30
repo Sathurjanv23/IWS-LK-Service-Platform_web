@@ -8,12 +8,12 @@ from typing import Optional, List
 
 import bcrypt
 import jwt
+import requests
 from bson import ObjectId
 from bson.errors import InvalidId
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Header, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from openai import OpenAI
 from pydantic import BaseModel, EmailStr
 from pymongo import MongoClient
 
@@ -25,7 +25,8 @@ app = FastAPI(title="IWS.LK Backend")
 # ---------------- Environment ----------------
 MONGODB_URL = os.getenv("MONGODB_URL", "mongodb://localhost:27017")
 DATABASE_NAME = os.getenv("DATABASE_NAME", "iws_db")
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/api/generate")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3")
 
 SECRET_KEY = os.getenv("SECRET_KEY", "change_this_secret_key")
 ALGORITHM = os.getenv("ALGORITHM", "HS256")
@@ -40,6 +41,7 @@ FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
+        FRONTEND_URL,
         "http://localhost:5173",
         "http://127.0.0.1:5173",
     ],
@@ -57,9 +59,6 @@ tasks_collection = db["tasks"]
 applications_collection = db["applications"]
 notifications_collection = db["notifications"]
 messages_collection = db["messages"]
-
-# ---------------- OpenAI ----------------
-openai_client = OpenAI(api_key=OPENAI_API_KEY) if OPENAI_API_KEY else None
 
 # ---------------- Magic Login Temp Store ----------------
 magic_tokens = {}
@@ -1039,7 +1038,7 @@ def mark_notification_read(
     return {"message": "Notification marked as read"}
 
 
-# ---------------- AI ChatBot ----------------
+# ---------------- AI ChatBot (OLLAMA + FALLBACK) ----------------
 @app.post("/chat/")
 def chat_with_bot(data: ChatRequest, current_user: dict = Depends(get_current_user)):
     message = data.message.strip()
@@ -1050,39 +1049,59 @@ def chat_with_bot(data: ChatRequest, current_user: dict = Depends(get_current_us
     user_name = f"{current_user.get('first_name', '')} {current_user.get('last_name', '')}".strip()
     user_role = current_user.get("role", "USER")
 
-    if not OPENAI_API_KEY or not openai_client:
-        return {"reply": get_chat_fallback_reply(message, user_role)}
+    # Get latest open tasks as context for the assistant
+    tasks = list(tasks_collection.find({"status": "Open"}).sort("created_at", -1).limit(5))
 
-    try:
-        response = openai_client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "You are IWS.LK AI Assistant for a Sri Lankan service marketplace. "
-                        "Help clients post tasks, workers apply for jobs, and admins manage platform. "
-                        "Answer clearly in English, Tamil, or Sinhala based on user message."
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": (
-                        f"User name: {user_name or 'Unknown'}\n"
-                        f"User role: {user_role}\n"
-                        f"Message: {message}"
-                    ),
-                },
-            ],
-            temperature=0.7,
-            max_tokens=300,
+    context = ""
+    for task in tasks:
+        context += (
+            f"Title: {task.get('title', '')}\n"
+            f"Category: {task.get('category', '')}\n"
+            f"Budget: Rs.{task.get('budget', '')}\n"
+            f"District: {task.get('district', '')}\n"
+            f"Town: {task.get('town', '')}\n\n"
         )
 
-        reply = response.choices[0].message.content
-        return {"reply": reply or get_chat_fallback_reply(message, user_role)}
+    prompt = f"""
+You are IWS.LK AI Assistant for a Sri Lankan service marketplace.
+
+User details:
+Name: {user_name or 'Unknown'}
+Role: {user_role}
+
+Available open jobs:
+{context or 'No open jobs available right now.'}
+
+User message:
+{message}
+
+Reply clearly and practically. You can reply in English, Tamil, or Sinhala based on the user's message.
+"""
+
+    try:
+        response = requests.post(
+            OLLAMA_URL,
+            json={
+                "model": OLLAMA_MODEL,
+                "prompt": prompt,
+                "stream": False,
+            },
+            timeout=30,
+        )
+
+        if response.status_code != 200:
+            return {"reply": get_chat_fallback_reply(message, user_role)}
+
+        result = response.json()
+        reply = result.get("response", "").strip()
+
+        if not reply:
+            return {"reply": get_chat_fallback_reply(message, user_role)}
+
+        return {"reply": reply}
 
     except Exception as e:
-        print("OpenAI chat error:", str(e))
+        print("Ollama chat error:", str(e))
         return {"reply": get_chat_fallback_reply(message, user_role)}
 
 

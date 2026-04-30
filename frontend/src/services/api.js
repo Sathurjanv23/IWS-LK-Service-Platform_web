@@ -191,7 +191,6 @@ export const verifyMagicLink = (token) =>
     "Magic login failed"
   );
 
-// Backend-la forgot/reset password route add pannina ithu work aagum
 export const sendResetLink = (email) =>
   request(
     `${API_BASE}/auth/forgot-password`,
@@ -351,6 +350,9 @@ export const getChatResponse = (message) =>
     },
     "Chat failed"
   );
+
+// React ChatBot component-ku easy name
+export const sendChatMessage = (message) => getChatResponse(message);
 
 //////////////////////////// USER TO USER CHAT /////////////////////////////////
 

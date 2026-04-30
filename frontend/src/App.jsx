@@ -18,7 +18,7 @@ import VerifyOtp from "./pages/VerifyOtp";
 function getStoredUser() {
   try {
     return JSON.parse(localStorage.getItem("user") || "null");
-  } catch (error) {
+  } catch {
     return null;
   }
 }
@@ -104,6 +104,15 @@ export default function App() {
           element={
             <PublicOnlyRoute>
               <Register />
+            </PublicOnlyRoute>
+          }
+        />
+
+        <Route
+          path="/verify-otp"
+          element={
+            <PublicOnlyRoute>
+              <VerifyOtp />
             </PublicOnlyRoute>
           }
         />
@@ -206,14 +215,6 @@ export default function App() {
               replace
             />
           }
-        />
-        <Route
-          path="/verify-otp"
-          element={
-         <PublicOnlyRoute>
-          <VerifyOtp />
-          </PublicOnlyRoute>
-        }
         />
       </Routes>
 
