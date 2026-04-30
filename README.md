@@ -1,48 +1,52 @@
-# IWS.LK Service Platform
+# 🚀 IWS.LK Service Platform
 
-A full-stack service marketplace platform built to connect **clients**, **workers**, and **admins** in Sri Lanka.
+A full-stack service marketplace platform built to connect **Clients**, **Workers**, and **Admins** in Sri Lanka 🇱🇰
 
-This system allows clients to post tasks, workers to apply for jobs, and admins to monitor activities with dashboards, notifications, chat, email OTP verification, and AI assistant support.
+This system allows:
+- Clients → Post tasks 📝
+- Workers → Apply for jobs 💼
+- Admins → Monitor system 📊
+
+Includes authentication, chat, notifications, AI assistant, and more.
 
 ---
 
-## 🚀 Features
+## 🔥 Features
 
 ### 🔐 Authentication
 - JWT Login & Register
 - Email OTP Verification
 - Resend OTP
 - Magic Link Login
-- Login blocked until email verification
-- Role-based access control (Client, Worker, Admin)
-
-### 👤 Roles
-
-#### Client
-- Post tasks
-- View own tasks
-- Accept / Reject worker applications
-- View top workers
-- Receive notifications
-
-#### Worker
-- Browse open tasks
-- Apply for jobs
-- View applied jobs
-- View assigned jobs
-- Complete assigned jobs
-- Receive job updates
-
-#### Admin
-- View all users
-- View all tasks
-- Dashboard analytics
-- Receive system-wide notifications
+- Role-based access (Client / Worker / Admin)
 
 ---
 
-## 📦 Core Modules
+## 👥 User Roles
 
+### 👤 Client
+- Post tasks
+- View own tasks
+- Accept / Reject applications
+- View top workers
+- Receive notifications
+
+### 🧑‍🔧 Worker
+- Browse tasks
+- Apply for jobs
+- View applied jobs
+- View assigned jobs
+- Mark jobs as completed
+
+### 🛡️ Admin
+- View all users
+- View all tasks
+- Dashboard analytics
+- System notifications
+
+---
+
+## 🧠 Core Modules
 - Authentication System
 - Email OTP Verification
 - Magic Link Login
@@ -50,45 +54,36 @@ This system allows clients to post tasks, workers to apply for jobs, and admins 
 - Job Applications
 - Notifications System
 - User-to-User Chat
-- AI Assistant
+- AI Assistant 🤖
 - Admin Dashboard
 
 ---
 
 ## 🤖 AI Assistant
-
-- Helps users with:
+- Helps users:
   - Posting tasks
-  - Applying for jobs
-  - Dashboard usage
-  - Profile updates
-  - Notifications
-- Works even if the OpenAI API is unavailable using a fallback response system.
+  - Applying jobs
+  - Using dashboard
+- Works even without OpenAI (fallback mode)
 
 ---
 
 ## 🛠️ Tech Stack
 
-### Frontend
+### 🎨 Frontend
 - React
 - Tailwind CSS
-- React Router
 - Vite
 
-### Backend
+### ⚙️ Backend
 - FastAPI
 - Python
 - JWT Authentication
-- Pydantic Validation
-- bcrypt Password Hashing
-- SMTP Email Service
+- bcrypt
+- SMTP Email
 
-### Database
+### 🗄️ Database
 - MongoDB
-
-### AI
-- OpenAI API
-- Fallback AI Assistant
 
 ---
 
@@ -98,30 +93,13 @@ This system allows clients to post tasks, workers to apply for jobs, and admins 
 IWS-LK-Service-Platform_web/
 │
 ├── backend/
-│   ├── app/
-│   │   ├── routes/
-│   │   ├── schemas/
-│   │   ├── services/
-│   │   ├── utils/
-│   │   ├── config.py
-│   │   └── database.py
-│   │
 │   ├── main.py
 │   ├── requirements.txt
 │   └── .env
 │
 ├── frontend/
-│   ├── public/
 │   ├── src/
-│   │   ├── components/
-│   │   ├── context/
-│   │   ├── pages/
-│   │   ├── services/
-│   │   ├── utils/
-│   │   ├── App.jsx
-│   │   ├── index.css
-│   │   └── main.jsx
-│   │
+│   ├── public/
 │   ├── package.json
 │   └── vite.config.js
 │
@@ -131,21 +109,18 @@ IWS-LK-Service-Platform_web/
 
 ---
 
-## ⚙️ Setup
+## ⚙️ Setup Guide
 
-### 1. Clone Repository
+### 1️⃣ Clone Repo
 
 ```bash
 git clone https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web.git
-```
-
-```bash
 cd IWS-LK-Service-Platform_web
 ```
 
 ---
 
-### 2. Backend Setup
+### 2️⃣ Backend Setup
 
 ```bash
 cd backend
@@ -153,21 +128,21 @@ pip install -r requirements.txt
 uvicorn main:app --reload
 ```
 
-Backend runs on:
+🔗 Backend:
 
-```txt
+```
 http://127.0.0.1:8000
 ```
 
-Swagger API Docs:
+📄 Swagger:
 
-```txt
+```
 http://127.0.0.1:8000/docs
 ```
 
 ---
 
-### 3. Frontend Setup
+### 3️⃣ Frontend Setup
 
 ```bash
 cd frontend
@@ -175,9 +150,9 @@ npm install
 npm run dev
 ```
 
-Frontend runs on:
+🌐 Frontend:
 
-```txt
+```
 http://localhost:5173
 ```
 
@@ -185,7 +160,7 @@ http://localhost:5173
 
 ## 🔐 Environment Variables
 
-Create a `.env` file inside the `backend` folder.
+Create `.env` inside backend:
 
 ```env
 MONGODB_URL=mongodb://localhost:27017
@@ -196,14 +171,12 @@ ALGORITHM=HS256
 
 FRONTEND_URL=http://localhost:5173
 
-OPENAI_API_KEY=your_openai_api_key
-
 MAIL_USERNAME=yourgmail@gmail.com
-MAIL_PASSWORD=your_google_app_password
+MAIL_PASSWORD=your_app_password
 MAIL_FROM=yourgmail@gmail.com
 ```
 
-> Do not push `.env` to GitHub.
+❌ Never push `.env` to GitHub
 
 ---
 
@@ -212,60 +185,33 @@ MAIL_FROM=yourgmail@gmail.com
 ### Auth
 
 * POST `/auth/register`
+* POST `/auth/login`
 * POST `/auth/verify-otp`
 * POST `/auth/resend-otp`
-* POST `/auth/login`
 * GET `/auth/me`
-* POST `/auth/send-magic-link`
-* POST `/auth/verify-magic-link`
 
 ### Client
 
 * GET `/client/dashboard`
 * POST `/client/tasks`
 * GET `/client/tasks`
-* GET `/client/tasks/{task_id}/applications`
-* PUT `/client/applications/{application_id}/accept`
-* PUT `/client/applications/{application_id}/reject`
-* GET `/client/top-workers`
 
 ### Worker
 
-* GET `/worker/dashboard`
 * GET `/worker/tasks`
-* POST `/worker/tasks/{task_id}/apply`
-* GET `/worker/applications`
-* GET `/worker/assigned-jobs`
-* PUT `/worker/jobs/{task_id}/complete`
+* POST `/worker/tasks/{id}/apply`
 
 ### Admin
 
 * GET `/admin/dashboard`
-* GET `/admin/users`
-* GET `/admin/tasks`
-
-### Notifications
-
-* GET `/notifications`
-* PUT `/notifications/{notification_id}/read`
-
-### AI Assistant
-
-* POST `/chat/`
-
-### User-to-User Chat
-
-* POST `/chat/send`
-* GET `/chat/{task_id}`
 
 ---
 
 ## 🔔 Notifications
 
-* Client receives alerts when workers apply for tasks
-* Worker receives application status updates
-* Admin receives system-wide activity notifications
-* Chat messages trigger notifications
+* Task updates
+* Application status
+* Chat alerts
 
 ---
 
@@ -274,24 +220,17 @@ MAIL_FROM=yourgmail@gmail.com
 * JWT Authentication
 * Role-based authorization
 * bcrypt password hashing
-* Email OTP verification
-* Login blocked until email is verified
-* Magic link login with expiry
-* Environment variables for sensitive data
-* `.env`, `venv`, and `node_modules` ignored from Git
+* OTP verification
+* Magic link login
 
 ---
 
-## 📈 Future Improvements
+## 🚀 Future Improvements
 
-* Real-time notifications
-* WebSocket chat
-* Payment system
-* Rating and review system
-* Worker skill management
-* AI smart task suggestions
-* Admin user approval system
-* Deployment with Render / Railway / Vercel
+* Real-time chat (WebSocket)
+* Payment integration 💳
+* Ratings ⭐
+* AI smart suggestions
 
 ---
 
@@ -301,28 +240,32 @@ MAIL_FROM=yourgmail@gmail.com
 
 ---
 
-## 📜 License
-
-This project is licensed under the **MIT License**.
-
-You are free to use, modify, and distribute this project.
-
----
-
 ## ⭐ Support
 
 If you like this project:
 
-* Star ⭐ the repository
-* Share with others
+* ⭐ Star the repo
+* Share with friends
+
+---
+
+## 📜 License
+
+MIT License
 
 ````
 
-Commit commands:
+---
+
+## 🚀 Final Git Commands
 
 ```bash
 git add README.md
-git commit -m "Update README with full project features"
-git pull origin main --rebase
+git commit -m "Final clean README"
 git push origin main
 ````
+
+
+
+If you want next level 😎
+👉 naan unakku **GitHub profile README + portfolio site** um build panni kudukren 🚀
