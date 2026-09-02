@@ -1954,20 +1954,19 @@ Until a license is added, all rights remain with the project owner.
 
 # Author
 
-## Januka Karunakaran
+## Vijithakumarasena Sathurjan
 
 **IWS.LK — AI-Powered Workforce Intelligence & Trusted Services Platform**
 
 GitHub:
 
 ```text
-https://github.com/YOUR_GITHUB_USERNAME
-```
+https://github.com/Sathurjanv23
 
 LinkedIn:
 
 ```text
-https://www.linkedin.com/in/YOUR_LINKEDIN_USERNAME
+[https://www.linkedin.com/in/YOUR_LINKEDIN_USERNAME](https://www.linkedin.com/in/vijithakumarasena-sathurjan/)
 ```
 
 Portfolio:
@@ -1989,5 +1988,5 @@ Replace all placeholder URLs with verified public profile links before publishin
 A smarter, safer, and more transparent digital ecosystem for local services and workforce growth.
 
 </div>
-```
+
 
