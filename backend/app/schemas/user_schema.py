@@ -1,5 +1,24 @@
+"""Pydantic schemas for User-related requests and responses."""
+
 import re
-from pydantic import BaseModel, EmailStr, field_validator
+from typing import Optional, List
+from pydantic import BaseModel, EmailStr, field_validator, model_validator
+
+
+PASSWORD_REGEX_RULES = [
+    (r".{8,}", "at least 8 characters"),
+    (r"[A-Z]", "at least one uppercase letter"),
+    (r"[a-z]", "at least one lowercase letter"),
+    (r"\d", "at least one number"),
+    (r"[@$!%*?&#^()_\-+=\[\]{}|]", "at least one special character"),
+]
+
+
+def validate_password_strength(password: str) -> str:
+    for pattern, message in PASSWORD_REGEX_RULES:
+        if not re.search(pattern, password):
+            raise ValueError(f"Password must contain {message}")
+    return password
 
 
 class RegisterSchema(BaseModel):
@@ -12,172 +31,146 @@ class RegisterSchema(BaseModel):
     town: str
     password: str
 
-    @field_validator(
-        "first_name",
-        "last_name",
-        "phone",
-        "role",
-        "district",
-        "town",
-        "password",
-    )
+    @field_validator("first_name", "last_name")
     @classmethod
-    def not_empty(cls, value):
-        if not str(value).strip():
-            raise ValueError("This field is required")
-        return value.strip() if isinstance(value, str) else value
-
-    @field_validator("email")
-    @classmethod
-    def validate_email_provider(cls, value):
-        email = str(value).lower().strip()
-
-        allowed_domains = (
-            "gmail.com",
-            "yahoo.com",
-            "outlook.com",
-            "hotmail.com",
-            "icloud.com",
-        )
-
-        domain = email.split("@")[-1]
-
-        if domain not in allowed_domains:
-            raise ValueError(
-                "Please use a valid email address like Gmail, Yahoo, Outlook, Hotmail, or iCloud"
-            )
-
-        return email
+    def name_not_empty(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Name fields cannot be empty")
+        if len(v) > 50:
+            raise ValueError("Name must not exceed 50 characters")
+        return v
 
     @field_validator("phone")
     @classmethod
-    def validate_phone(cls, value):
-        phone = value.strip()
-
-        if not re.fullmatch(r"[0-9]{9,12}", phone):
-            raise ValueError("Phone number must contain 9 to 12 digits only")
-
-        return phone
+    def phone_valid(cls, v: str) -> str:
+        v = v.strip()
+        if not re.match(r"^[\d\s\+\-\(\)]{7,20}$", v):
+            raise ValueError("Invalid phone number format")
+        return v
 
     @field_validator("role")
     @classmethod
-    def validate_role(cls, value):
-        role = value.strip().upper()
-
-        allowed_roles = ("ADMIN", "CLIENT", "WORKER")
-
-        if role not in allowed_roles:
-            raise ValueError("Invalid role")
-
-        return role
+    def role_valid(cls, v: str) -> str:
+        v = v.strip().upper()
+        if v not in ("CLIENT", "WORKER"):
+            raise ValueError("Role must be CLIENT or WORKER (ADMIN registration is not permitted)")
+        return v
 
     @field_validator("password")
     @classmethod
-    def validate_password(cls, value):
-        password = value.strip()
+    def password_strong(cls, v: str) -> str:
+        return validate_password_strength(v.strip())
 
-        if len(password) < 8:
-            raise ValueError("Password must be at least 8 characters long")
-
-        if not re.search(r"[A-Z]", password):
-            raise ValueError("Password must contain at least one uppercase letter")
-
-        if not re.search(r"[a-z]", password):
-            raise ValueError("Password must contain at least one lowercase letter")
-
-        if not re.search(r"\d", password):
-            raise ValueError("Password must contain at least one number")
-
-        if not re.search(r"[@$!%*?&]", password):
-            raise ValueError("Password must contain at least one special character")
-
-        return password
+    @field_validator("district", "town")
+    @classmethod
+    def location_not_empty(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Location fields cannot be empty")
+        return v
 
 
 class LoginSchema(BaseModel):
     email: EmailStr
     password: str
 
-    @field_validator("email")
-    @classmethod
-    def normalize_email(cls, value):
-        return str(value).lower().strip()
-
-    @field_validator("password")
-    @classmethod
-    def password_not_empty(cls, value):
-        if not value.strip():
-            raise ValueError("Password is required")
-        return value
-
 
 class VerifyOtpSchema(BaseModel):
     email: EmailStr
     otp: str
 
-    @field_validator("email")
-    @classmethod
-    def normalize_email(cls, value):
-        return str(value).lower().strip()
-
     @field_validator("otp")
     @classmethod
-    def validate_otp(cls, value):
-        otp = value.strip()
-
-        if not re.fullmatch(r"[0-9]{6}", otp):
+    def otp_digits(cls, v: str) -> str:
+        v = v.strip()
+        if not v.isdigit() or len(v) != 6:
             raise ValueError("OTP must be exactly 6 digits")
-
-        return otp
+        return v
 
 
 class ResendOtpSchema(BaseModel):
     email: EmailStr
 
-    @field_validator("email")
-    @classmethod
-    def normalize_email(cls, value):
-        return str(value).lower().strip()
+
+class MagicLinkRequestSchema(BaseModel):
+    email: EmailStr
+
+
+class MagicLinkVerifySchema(BaseModel):
+    token: str
 
 
 class ForgotPasswordSchema(BaseModel):
     email: EmailStr
-
-    @field_validator("email")
-    @classmethod
-    def normalize_email(cls, value):
-        return str(value).lower().strip()
 
 
 class ResetPasswordSchema(BaseModel):
     token: str
     password: str
 
-    @field_validator("token")
+    @field_validator("password")
     @classmethod
-    def token_not_empty(cls, value):
-        if not value.strip():
-            raise ValueError("Token is required")
-        return value.strip()
+    def password_strong(cls, v: str) -> str:
+        return validate_password_strength(v.strip())
+
+
+class UpdateProfileSchema(BaseModel):
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    phone: Optional[str] = None
+    district: Optional[str] = None
+    town: Optional[str] = None
+    bio: Optional[str] = None
+    skills: Optional[List[str]] = None
+    experience: Optional[str] = None
+    preferred_categories: Optional[List[str]] = None
+    availability: Optional[bool] = None
+
+    @field_validator("bio")
+    @classmethod
+    def bio_length(cls, v: Optional[str]) -> Optional[str]:
+        if v and len(v) > 500:
+            raise ValueError("Bio must not exceed 500 characters")
+        return v
+
+
+class ChangePasswordSchema(BaseModel):
+    current_password: str
+    new_password: str
+
+    @field_validator("new_password")
+    @classmethod
+    def password_strong(cls, v: str) -> str:
+        return validate_password_strength(v.strip())
+
+
+class AdminLoginSchema(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class AdminInviteSchema(BaseModel):
+    email: EmailStr
+    first_name: str
+    last_name: str
+    admin_role: str = "ADMIN"
+
+    @field_validator("admin_role")
+    @classmethod
+    def valid_admin_role(cls, v: str) -> str:
+        v = v.strip().upper()
+        if v not in ("SUPER_ADMIN", "ADMIN", "SUPPORT_ADMIN", "VERIFICATION_ADMIN"):
+            raise ValueError("Invalid admin role specified")
+        return v
+
+
+class AcceptAdminInviteSchema(BaseModel):
+    token: str
+    password: str
+    phone: Optional[str] = "0770000000"
 
     @field_validator("password")
     @classmethod
-    def validate_password(cls, value):
-        password = value.strip()
-
-        if len(password) < 8:
-            raise ValueError("Password must be at least 8 characters long")
-
-        if not re.search(r"[A-Z]", password):
-            raise ValueError("Password must contain at least one uppercase letter")
-
-        if not re.search(r"[a-z]", password):
-            raise ValueError("Password must contain at least one lowercase letter")
-
-        if not re.search(r"\d", password):
-            raise ValueError("Password must contain at least one number")
-
-        if not re.search(r"[@$!%*?&]", password):
-            raise ValueError("Password must contain at least one special character")
-
-        return password
+    def password_strong(cls, v: str) -> str:
+        return validate_password_strength(v.strip())

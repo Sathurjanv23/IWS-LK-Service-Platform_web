@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import TasksPage from "./pages/TasksPage";
@@ -14,6 +14,9 @@ import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import Navbar from "./components/Navbar";
 import VerifyOtp from "./pages/VerifyOtp";
+import EmergencyHelp from "./pages/EmergencyHelp";
+import AdminLogin from "./pages/AdminLogin";
+import AdminAcceptInvite from "./pages/AdminAcceptInvite";
 
 function getStoredUser() {
   try {
@@ -72,12 +75,19 @@ function PublicOnlyRoute({ children }) {
 }
 
 export default function App() {
+  const location = useLocation();
   const token = localStorage.getItem("token");
   const user = getStoredUser();
 
+  const isAuthPage = [
+    "/login",
+    "/admin/login",
+    "/admin/accept-invite",
+  ].includes(location.pathname);
+
   return (
     <div className="min-h-screen bg-slate-50 font-sans">
-      <Navbar />
+      {!isAuthPage && <Navbar />}
 
       <Routes>
         <Route
@@ -163,6 +173,15 @@ export default function App() {
         />
 
         <Route
+          path="/emergency-help"
+          element={
+            <ProtectedRoute allowedRoles={["CLIENT", "ADMIN"]}>
+              <EmergencyHelp />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
           path="/my-jobs"
           element={
             <ProtectedRoute allowedRoles={["CLIENT", "WORKER", "ADMIN"]}>
@@ -196,6 +215,25 @@ export default function App() {
               <WorkerDashboard />
             </ProtectedRoute>
           }
+        />
+
+        <Route
+          path="/admin/login"
+          element={
+            <PublicOnlyRoute>
+              <AdminLogin />
+            </PublicOnlyRoute>
+          }
+        />
+
+        <Route
+          path="/admin/accept-invite"
+          element={<AdminAcceptInvite />}
+        />
+
+        <Route
+          path="/admin"
+          element={<Navigate to="/admin-dashboard" replace />}
         />
 
         <Route

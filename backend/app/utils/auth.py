@@ -1,67 +1,118 @@
-from datetime import datetime, timedelta
-from jose import jwt, JWTError
-from passlib.context import CryptContext
-from fastapi import HTTPException, Header
-from app.config import settings
+"""
+Authentication utilities: password hashing, JWT creation/verification,
+FastAPI dependency for the current user.
+Uses python-jose exclusively — PyJWT is not installed.
+"""
 
+import logging
+from datetime import datetime, timedelta, timezone
+from typing import Optional, List
+
+from fastapi import Depends, HTTPException, Header
+from jose import JWTError, jwt
+from passlib.context import CryptContext
+
+from app.config import settings
+from app.database import users_collection
+
+logger = logging.getLogger(__name__)
+
+# ── Password hashing ──────────────────────────────────────────────────────────
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
-# ---------------- PASSWORD ----------------
-def hash_password(password: str):
+def hash_password(password: str) -> str:
     password = password.strip()
-
+    # bcrypt silently truncates at 72 bytes — enforce limit explicitly
     if len(password.encode("utf-8")) > 72:
         password = password[:72]
-
     return pwd_context.hash(password)
 
 
-def verify_password(plain_password: str, hashed_password: str):
-    plain_password = plain_password.strip()
-
-    if len(plain_password.encode("utf-8")) > 72:
-        plain_password = plain_password[:72]
-
-    return pwd_context.verify(plain_password, hashed_password)
+def verify_password(plain: str, hashed: str) -> bool:
+    plain = plain.strip()
+    if len(plain.encode("utf-8")) > 72:
+        plain = plain[:72]
+    return pwd_context.verify(plain, hashed)
 
 
-# ---------------- TOKEN CREATE ----------------
-def create_access_token(data: dict, expires_delta: int = 60 * 24):
-    to_encode = data.copy()
-    expire = datetime.utcnow() + timedelta(minutes=expires_delta)
-    to_encode.update({"exp": expire})
+# ── Token creation ────────────────────────────────────────────────────────────
 
-    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+def create_access_token(
+    user_id: str,
+    email: str,
+    role: str,
+    expires_minutes: Optional[int] = None,
+) -> str:
+    """Create a signed JWT that embeds user_id, email, and role."""
+    expires = datetime.now(timezone.utc) + timedelta(
+        minutes=expires_minutes or settings.ACCESS_TOKEN_EXPIRE_MINUTES
+    )
+    payload = {
+        "sub": user_id,          # subject = user _id string
+        "email": email,
+        "role": role,
+        "exp": expires,
+    }
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
-# ---------------- TOKEN VERIFY ----------------
-def get_current_user(authorization: str = Header(None)):
+# ── Current-user dependency ───────────────────────────────────────────────────
+
+def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
+    """
+    FastAPI dependency that:
+    1. Extracts and verifies the Bearer JWT.
+    2. Looks up the full user document from MongoDB.
+    3. Raises 401 for any auth failure.
+    """
     if not authorization:
         raise HTTPException(status_code=401, detail="Authorization header missing")
 
     if not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Invalid token format")
+        raise HTTPException(status_code=401, detail="Invalid authorization format")
 
-    token = authorization.split(" ")[1]
+    token = authorization.split(" ", 1)[1]
 
     try:
         payload = jwt.decode(
             token,
             settings.SECRET_KEY,
-            algorithms=[settings.ALGORITHM]
+            algorithms=[settings.ALGORITHM],
         )
-
-        email = payload.get("sub")
-        role = payload.get("role")
-
-        if not email:
-            raise HTTPException(status_code=401, detail="Invalid token")
-
-        return {
-            "email": email,
-            "role": role,
-        }
-
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
     except JWTError:
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+    user_id = payload.get("sub")
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Invalid token payload")
+
+    from bson import ObjectId
+    from bson.errors import InvalidId
+    try:
+        user = users_collection.find_one({"_id": ObjectId(user_id)})
+    except InvalidId:
+        raise HTTPException(status_code=401, detail="Invalid token payload")
+
+    if not user:
+        raise HTTPException(status_code=401, detail="User not found")
+
+    if user.get("status") == "Suspended":
+        raise HTTPException(status_code=403, detail="Your account has been suspended")
+
+    return user
+
+
+def require_roles(allowed_roles: List[str]):
+    """Dependency factory — restricts an endpoint to specific roles."""
+    allowed_upper = [r.upper() for r in allowed_roles]
+
+    def _checker(current_user: dict = Depends(get_current_user)) -> dict:
+        role = str(current_user.get("role", "")).upper()
+        if role not in allowed_upper:
+            raise HTTPException(status_code=403, detail="Access denied")
+        return current_user
+
+    return _checker

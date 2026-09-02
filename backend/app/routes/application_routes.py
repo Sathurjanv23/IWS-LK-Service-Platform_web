@@ -1,7 +1,204 @@
-from fastapi import APIRouter
+"""
+Application routes: workers apply, clients accept/reject.
+Atomic accept prevents race conditions (only one worker accepted per task).
+"""
 
+import logging
+from datetime import datetime
+
+from bson.errors import InvalidId
+from fastapi import APIRouter, Depends, HTTPException
+from pymongo import ReturnDocument
+
+from app.database import tasks_collection, applications_collection
+from app.schemas.application_schema import ApplicationCreateSchema
+from app.utils.auth import get_current_user, require_roles
+from app.utils.helpers import (
+    serialize_application, parse_object_id,
+    create_notification, notify_admins, TASK_STATUS,
+)
+
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/applications", tags=["Applications"])
 
-@router.get("/")
-def get_applications():
-    return {"message": "Applications route working"}
+
+# ── Apply for a Task ──────────────────────────────────────────────────────────
+@router.post("/")
+def apply_for_task(
+    data: ApplicationCreateSchema,
+    current_user: dict = Depends(require_roles(["WORKER"])),
+):
+    task = tasks_collection.find_one({"_id": parse_object_id(data.task_id)})
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    if task.get("status") != TASK_STATUS["OPEN"]:
+        raise HTTPException(status_code=400, detail="This task is not accepting applications")
+
+    worker_id = str(current_user["_id"])
+
+    # Workers cannot apply for tasks they own (shouldn't happen but safety check)
+    if task.get("client_id") == worker_id:
+        raise HTTPException(status_code=400, detail="You cannot apply for your own task")
+
+    # Duplicate check (also enforced by unique index)
+    existing = applications_collection.find_one({"task_id": data.task_id, "worker_id": worker_id})
+    if existing:
+        raise HTTPException(status_code=400, detail="You have already applied for this task")
+
+    worker_name = f"{current_user.get('first_name', '')} {current_user.get('last_name', '')}".strip()
+
+    app_doc = {
+        "task_id": data.task_id,
+        "task_title": task.get("title", ""),
+        "task_category": task.get("category", ""),
+        "task_budget": task.get("budget", 0),
+        "worker_id": worker_id,
+        "worker_name": worker_name,
+        "worker_email": current_user.get("email", ""),
+        "worker_phone": current_user.get("phone", ""),
+        "worker_district": current_user.get("district", ""),
+        "worker_skills": current_user.get("skills", []),
+        "worker_rating": current_user.get("average_rating", 0.0),
+        "client_id": task.get("client_id", ""),
+        "proposal_message": data.proposal_message or "",
+        "proposed_price": data.proposed_price,
+        "status": "APPLIED",
+        "applied_at": datetime.utcnow(),
+    }
+
+    try:
+        result = applications_collection.insert_one(app_doc)
+    except Exception:
+        raise HTTPException(status_code=400, detail="You have already applied for this task")
+
+    # Increment application_count on task
+    tasks_collection.update_one(
+        {"_id": task["_id"]},
+        {"$inc": {"application_count": 1}},
+    )
+
+    create_notification(
+        task.get("client_id"),
+        f"{worker_name} applied for your task '{task.get('title')}'.",
+        "APPLICATION",
+    )
+    notify_admins(f"{worker_name} applied for task '{task.get('title')}'.", "APPLICATION")
+
+    app_doc["_id"] = result.inserted_id
+    return {"message": "Applied successfully", "application": serialize_application(app_doc)}
+
+
+# ── My Applications (Worker) ──────────────────────────────────────────────────
+@router.get("/my-applications")
+def get_my_applications(
+    current_user: dict = Depends(require_roles(["WORKER"])),
+    page: int = 1,
+    limit: int = 20,
+):
+    worker_id = str(current_user["_id"])
+    skip = (page - 1) * limit
+    total = applications_collection.count_documents({"worker_id": worker_id})
+    apps = [
+        serialize_application(a)
+        for a in applications_collection.find({"worker_id": worker_id})
+        .sort("applied_at", -1).skip(skip).limit(limit)
+    ]
+    return {"applications": apps, "total": total, "page": page, "limit": limit}
+
+
+# ── Accept Application ────────────────────────────────────────────────────────
+@router.put("/{application_id}/accept")
+def accept_application(
+    application_id: str,
+    current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"])),
+):
+    application = applications_collection.find_one({"_id": parse_object_id(application_id)})
+    if not application:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    role = str(current_user.get("role", "")).upper()
+    if role != "ADMIN" and application.get("client_id") != str(current_user["_id"]):
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    if application.get("status") != "APPLIED":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Application status is already {application.get('status')}",
+        )
+
+    task_id = application.get("task_id")
+    task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    if task.get("status") != TASK_STATUS["OPEN"]:
+        raise HTTPException(status_code=400, detail="This task already has an accepted worker")
+
+    # ── Atomic accept — prevents two simultaneous accepts ─────────────────────
+    updated_task = tasks_collection.find_one_and_update(
+        {"_id": task["_id"], "status": TASK_STATUS["OPEN"]},
+        {
+            "$set": {
+                "status": TASK_STATUS["ASSIGNED"],
+                "assigned_worker_id": application.get("worker_id"),
+                "assigned_worker_name": application.get("worker_name"),
+                "assigned_at": datetime.utcnow(),
+            }
+        },
+        return_document=ReturnDocument.AFTER,
+    )
+
+    if not updated_task:
+        raise HTTPException(status_code=409, detail="Task was already assigned. Refresh and try again.")
+
+    # Accept this application
+    applications_collection.update_one(
+        {"_id": application["_id"]},
+        {"$set": {"status": "ACCEPTED"}},
+    )
+
+    # Reject all other applications for this task
+    applications_collection.update_many(
+        {"task_id": task_id, "_id": {"$ne": application["_id"]}},
+        {"$set": {"status": "REJECTED"}},
+    )
+
+    create_notification(
+        application.get("worker_id"),
+        f"Your application for '{application.get('task_title')}' was accepted! You have been assigned to this job.",
+        "APPLICATION",
+    )
+
+    return {"message": "Application accepted. Worker assigned to task."}
+
+
+# ── Reject Application ────────────────────────────────────────────────────────
+@router.put("/{application_id}/reject")
+def reject_application(
+    application_id: str,
+    current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"])),
+):
+    application = applications_collection.find_one({"_id": parse_object_id(application_id)})
+    if not application:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    role = str(current_user.get("role", "")).upper()
+    if role != "ADMIN" and application.get("client_id") != str(current_user["_id"]):
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    if application.get("status") not in ("APPLIED",):
+        raise HTTPException(status_code=400, detail="Only APPLIED applications can be rejected")
+
+    applications_collection.update_one(
+        {"_id": application["_id"]},
+        {"$set": {"status": "REJECTED"}},
+    )
+
+    create_notification(
+        application.get("worker_id"),
+        f"Your application for '{application.get('task_title')}' was not accepted this time.",
+        "APPLICATION",
+    )
+
+    return {"message": "Application rejected"}

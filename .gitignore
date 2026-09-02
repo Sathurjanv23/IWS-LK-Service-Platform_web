@@ -1,32 +1,53 @@
-# Node
+# Node.js & Frontend
 node_modules/
+frontend/node_modules/
+dist/
+frontend/dist/
+dist-ssr/
+*.local
 
-# Python
+# Python & Backend
 venv/
+.venv/
+env/
+backend/venv/
+backend/.venv/
 __pycache__/
-*.pyc
-*.pyo
-*.pyd
+*/__pycache__/
+*/*/__pycache__/
+*/*/*/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
 
-# Env (VERY IMPORTANT 🔐)
+# Environment Variables & Secrets (CRITICAL 🔐)
 .env
 .env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
 
-# Build files
-dist/
-build/
-
-# OS files
-.DS_Store
-Thumbs.db
+# Database & SQLite files
+*.sqlite3
+*.db
 
 # Logs
 *.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
 
-# IDE
+# OS & Editor files
+.DS_Store
+Thumbs.db
 .vscode/
 .idea/
-
-# Misc
-*.sqlite3
-*.db
+*.swp
+*.swo

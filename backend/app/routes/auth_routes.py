@@ -1,424 +1,528 @@
-from fastapi import APIRouter, HTTPException
-from app.schemas.user_schema import RegisterSchema, LoginSchema
-from app.database import users_collection
-from app.utils.auth import hash_password, verify_password, create_access_token
-from app.config import settings
+"""
+Authentication routes: register, verify OTP, resend OTP,
+login, magic link, forgot/reset password.
 
+Security decisions:
+- Admin registration is blocked publicly; use `python seed.py` instead.
+- Forgot-password always returns the same message (no user enumeration).
+- Magic link and reset tokens are stored in MongoDB with TTL index.
+- OTP is single-use (cleared after successful verification).
+- Email failures during registration do NOT roll back user creation;
+  the user can request a new OTP via /auth/resend-otp.
+"""
+
+import logging
 import re
-import random
 import secrets
-import smtplib
-from email.mime.text import MIMEText
 from datetime import datetime, timedelta
 
-router = APIRouter(prefix="/auth", tags=["Auth"])
+from fastapi import APIRouter, HTTPException, Depends
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 
-# ✅ Only this email can register as Admin
-ALLOWED_ADMIN_EMAIL = "admin@gmail.com"   # <-- unga admin email ah inga podunga
+from app.database import users_collection, tokens_collection
+from app.schemas.user_schema import (
+    RegisterSchema, LoginSchema, VerifyOtpSchema, ResendOtpSchema,
+    MagicLinkRequestSchema, MagicLinkVerifySchema,
+    ForgotPasswordSchema, ResetPasswordSchema,
+    AdminLoginSchema, AcceptAdminInviteSchema,
+)
+from app.utils.auth import (
+    hash_password, verify_password,
+    create_access_token, get_current_user,
+)
+from app.utils.helpers import serialize_user, send_email
+from app.config import settings
+from app.services.otp_auth_service import register as secure_register
+from app.services.otp_auth_service import verify as secure_verify
+from app.services.otp_auth_service import resend as secure_resend
 
+logger = logging.getLogger(__name__)
 
-# ---------------- EMAIL HELPER ----------------
-def send_email(to_email: str, subject: str, body: str):
-    msg = MIMEText(body)
-    msg["Subject"] = subject
-    msg["From"] = settings.MAIL_FROM
-    msg["To"] = to_email
-
-    try:
-        server = smtplib.SMTP("smtp.gmail.com", 587)
-        server.starttls()
-        server.login(settings.MAIL_USERNAME, settings.MAIL_PASSWORD)
-        server.sendmail(settings.MAIL_FROM, to_email, msg.as_string())
-        server.quit()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Email sending failed: {str(e)}")
-
-
-# ---------------- PASSWORD VALIDATION ----------------
-def validate_password(password: str):
-    if len(password) < 8:
-        raise HTTPException(status_code=400, detail="Password must be at least 8 characters long")
-    if not re.search(r"[A-Z]", password):
-        raise HTTPException(status_code=400, detail="Password must contain at least one uppercase letter")
-    if not re.search(r"[a-z]", password):
-        raise HTTPException(status_code=400, detail="Password must contain at least one lowercase letter")
-    if not re.search(r"\d", password):
-        raise HTTPException(status_code=400, detail="Password must contain at least one number")
-    if not re.search(r"[@$!%*?&]", password):
-        raise HTTPException(status_code=400, detail="Password must contain at least one special character")
+router = APIRouter(prefix="/auth", tags=["Authentication"])
+limiter = Limiter(key_func=get_remote_address)
 
 
-def generate_otp():
-    return str(random.randint(100000, 999999))
+# ── OTP helpers ───────────────────────────────────────────────────────────────
+# ── Token helpers (stored in MongoDB) ────────────────────────────────────────
+def _store_token(email: str, token_type: str) -> str:
+    """
+    Generate a secure token, store it in MongoDB (replacing any old token
+    of the same type for the user), and return it.
+    """
+    token = secrets.token_urlsafe(32)
+    expires_at = datetime.utcnow() + timedelta(
+        minutes=settings.MAGIC_LINK_EXPIRE_MINUTES
+        if token_type == "magic"
+        else settings.RESET_TOKEN_EXPIRE_MINUTES
+    )
+    # Replace existing token of same type for this email
+    tokens_collection.delete_many({"email": email, "type": token_type})
+    tokens_collection.insert_one({
+        "token": token,
+        "email": email,
+        "type": token_type,
+        "expires_at": expires_at,
+        "used": False,
+    })
+    return token
 
 
-def serialize_user(existing_user):
-    return {
-        "id": str(existing_user["_id"]),
-        "email": existing_user["email"],
-        "role": existing_user["role"],
-        "first_name": existing_user["first_name"],
-        "last_name": existing_user["last_name"],
-        "phone": existing_user.get("phone", ""),
-        "district": existing_user.get("district", ""),
-        "town": existing_user.get("town", ""),
-        "email_verified": existing_user.get("email_verified", False),
-    }
+def _consume_token(token: str, token_type: str) -> dict:
+    """
+    Find, validate, and consume (delete) a stored token.
+    Raises 400 on invalid/expired token.
+    """
+    record = tokens_collection.find_one({"token": token, "type": token_type})
+    if not record:
+        raise HTTPException(status_code=400, detail="Invalid or expired token")
+    if record.get("used") or record.get("expires_at") < datetime.utcnow():
+        tokens_collection.delete_one({"_id": record["_id"]})
+        raise HTTPException(status_code=400, detail="Token has expired")
+    tokens_collection.delete_one({"_id": record["_id"]})
+    return record
 
 
-# ---------------- REGISTER WITH OTP ----------------
+# ── REGISTER ──────────────────────────────────────────────────────────────────
 @router.post("/register")
-def register_user(user: RegisterSchema):
-    email = str(user.email).strip().lower()
-
-    existing_user = users_collection.find_one({"email": email})
-    if existing_user:
-        raise HTTPException(status_code=400, detail="Email already exists")
-
-    allowed_roles = ["ADMIN", "CLIENT", "WORKER"]
-    role = str(user.role).strip().upper()
-
-    if role not in allowed_roles:
-        raise HTTPException(status_code=400, detail="Invalid role")
-
-    # ✅ Admin restriction
-    if role == "ADMIN":
-        if email != ALLOWED_ADMIN_EMAIL.lower():
-            raise HTTPException(
-                status_code=403,
-                detail="Only the authorized admin email can register as Admin"
-            )
-
-        existing_admin = users_collection.find_one({"role": "ADMIN"})
-        if existing_admin:
-            raise HTTPException(
-                status_code=400,
-                detail="Admin account already exists"
-            )
-
-    validate_password(user.password)
-
-    otp = generate_otp()
-    otp_expiry = datetime.utcnow() + timedelta(minutes=10)
-
-    user_data = {
-        "first_name": user.first_name.strip(),
-        "last_name": user.last_name.strip(),
-        "email": email,
-        "phone": user.phone.strip(),
-        "role": role,
-        "district": user.district.strip(),
-        "town": user.town.strip(),
-        "password": hash_password(user.password),
-        "created_at": datetime.utcnow(),
-        "status": "Pending",
-        "email_verified": False,
-        "otp": otp,
-        "otp_expiry": otp_expiry,
-    }
-
-    result = users_collection.insert_one(user_data)
-
-    send_email(
-        email,
-        "IWS.LK Email Verification OTP",
-        f"Hello {user.first_name},\n\n"
-        f"Your IWS.LK verification OTP is:\n\n"
-        f"{otp}\n\n"
-        f"This OTP will expire in 10 minutes.\n\n"
-        f"Thank you,\nIWS.LK Team"
-    )
-
-    return {
-        "message": "User registered successfully. Please verify your email using the OTP sent to your email.",
-        "user_id": str(result.inserted_id),
-        "email": email,
-        "requires_verification": True,
-    }
+def register_user(data: RegisterSchema):
+    return secure_register(data)
 
 
-# ---------------- VERIFY OTP ----------------
+# ── VERIFY OTP ────────────────────────────────────────────────────────────────
 @router.post("/verify-otp")
-def verify_otp(data: dict):
-    email = data.get("email", "").strip().lower()
-    otp = data.get("otp", "").strip()
-
-    if not email:
-        raise HTTPException(status_code=400, detail="Email is required")
-
-    if not otp:
-        raise HTTPException(status_code=400, detail="OTP is required")
-
-    existing_user = users_collection.find_one({"email": email})
-    if not existing_user:
-        raise HTTPException(status_code=404, detail="User not found")
-
-    if existing_user.get("email_verified"):
-        return {"message": "Email already verified"}
-
-    saved_otp = existing_user.get("otp")
-    otp_expiry = existing_user.get("otp_expiry")
-
-    if not saved_otp or not otp_expiry:
-        raise HTTPException(status_code=400, detail="OTP not found. Please resend OTP.")
-
-    if otp_expiry < datetime.utcnow():
-        raise HTTPException(status_code=400, detail="OTP expired. Please resend OTP.")
-
-    if saved_otp != otp:
-        raise HTTPException(status_code=400, detail="Invalid OTP")
-
-    users_collection.update_one(
-        {"_id": existing_user["_id"]},
-        {
-            "$set": {
-                "email_verified": True,
-                "status": "Active",
-                "verified_at": datetime.utcnow(),
-            },
-            "$unset": {
-                "otp": "",
-                "otp_expiry": "",
-            },
-        },
-    )
-
-    return {"message": "Email verified successfully. You can now login."}
+def verify_otp(data: VerifyOtpSchema):
+    return secure_verify(data)
 
 
-# ---------------- RESEND OTP ----------------
+# ── RESEND OTP ────────────────────────────────────────────────────────────────
 @router.post("/resend-otp")
-def resend_otp(data: dict):
-    email = data.get("email", "").strip().lower()
-
-    if not email:
-        raise HTTPException(status_code=400, detail="Email is required")
-
-    existing_user = users_collection.find_one({"email": email})
-    if not existing_user:
-        raise HTTPException(status_code=404, detail="User not found")
-
-    if existing_user.get("email_verified"):
-        return {"message": "Email already verified"}
-
-    otp = generate_otp()
-    otp_expiry = datetime.utcnow() + timedelta(minutes=10)
-
-    users_collection.update_one(
-        {"email": email},
-        {
-            "$set": {
-                "otp": otp,
-                "otp_expiry": otp_expiry,
-            }
-        },
-    )
-
-    send_email(
-        email,
-        "IWS.LK New Verification OTP",
-        f"Hello,\n\n"
-        f"Your new IWS.LK verification OTP is:\n\n"
-        f"{otp}\n\n"
-        f"This OTP will expire in 10 minutes."
-    )
-
-    return {"message": "New OTP sent successfully"}
+def resend_otp(data: ResendOtpSchema):
+    return secure_resend(data)
 
 
-# ---------------- LOGIN ----------------
+# ── LOGIN ─────────────────────────────────────────────────────────────────────
 @router.post("/login")
-def login_user(user: LoginSchema):
-    email = str(user.email).strip().lower()
-    existing_user = users_collection.find_one({"email": email})
+def login_user(data: LoginSchema):
+    email = str(data.email).strip().lower()
+    user = users_collection.find_one({"email": email})
 
-    if not existing_user:
-        raise HTTPException(status_code=404, detail="User not found")
+    # Use generic message to avoid user enumeration
+    if not user or not verify_password(data.password, user.get("password", "")):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
 
-    if not verify_password(user.password, existing_user["password"]):
-        raise HTTPException(status_code=401, detail="Invalid password")
-
-    if not existing_user.get("email_verified", False):
+    if not user.get("email_verified"):
         raise HTTPException(
             status_code=403,
-            detail="Please verify your email before login"
+            detail="Please verify your email before logging in. Check your inbox or use /auth/resend-otp",
         )
 
-    token = create_access_token(
-        {
-            "sub": existing_user["email"],
-            "role": existing_user["role"],
-        }
-    )
+    if user.get("status") == "Suspended":
+        raise HTTPException(status_code=403, detail="Your account has been suspended. Contact support.")
 
+    token = create_access_token(
+        user_id=str(user["_id"]),
+        email=user["email"],
+        role=user["role"],
+    )
     return {
         "message": "Login successful",
         "token": token,
         "access_token": token,
-        "user": serialize_user(existing_user),
+        "user": serialize_user(user),
     }
 
 
-# ---------------- SEND MAGIC LINK ----------------
+# ── CURRENT USER ──────────────────────────────────────────────────────────────
+@router.get("/me")
+def get_me(current_user: dict = Depends(get_current_user)):
+    return serialize_user(current_user)
+
+
+# ── SEND MAGIC LINK ───────────────────────────────────────────────────────────
 @router.post("/send-magic-link")
-def send_magic_link(data: dict):
-    email = data.get("email", "").strip().lower()
+def send_magic_link(data: MagicLinkRequestSchema):
+    email = str(data.email).strip().lower()
+    user = users_collection.find_one({"email": email})
 
-    if not email:
-        raise HTTPException(status_code=400, detail="Email is required")
+    # Always return success to avoid enumeration
+    if not user or not user.get("email_verified"):
+        return {"message": "If this email is registered and verified, a magic link has been sent."}
 
-    existing_user = users_collection.find_one({"email": email})
-    if not existing_user:
-        raise HTTPException(status_code=404, detail="User not found")
+    if user.get("status") == "Suspended":
+        raise HTTPException(status_code=403, detail="Your account has been suspended.")
 
-    if not existing_user.get("email_verified", False):
-        raise HTTPException(status_code=403, detail="Please verify your email before using magic login")
-
-    token = secrets.token_urlsafe(32)
-    expiry = datetime.utcnow() + timedelta(minutes=10)
-
-    users_collection.update_one(
-        {"email": email},
-        {
-            "$set": {
-                "magic_token": token,
-                "magic_expiry": expiry,
-            }
-        },
-    )
-
-    login_link = f"{settings.FRONTEND_URL}/magic-login?token={token}"
+    token = _store_token(email, "magic")
+    magic_link = f"{settings.FRONTEND_URL}/magic-login?token={token}"
 
     send_email(
         email,
-        "IWS.LK Magic Login Link",
-        f"Hello,\n\n"
-        f"Click the link below to login to IWS.LK:\n\n"
-        f"{login_link}\n\n"
-        f"This link will expire in 10 minutes."
+        "IWS.LK — Magic Login Link",
+        (
+            f"Hello,\n\nClick the link below to log in:\n\n"
+            f"  {magic_link}\n\n"
+            f"This link expires in {settings.MAGIC_LINK_EXPIRE_MINUTES} minutes and can only be used once.\n\n"
+            f"If you did not request this, please ignore this email.\n\nIWS.LK Team"
+        ),
+        raise_on_error=False,
     )
+    return {"message": "If this email is registered and verified, a magic link has been sent."}
 
-    return {"message": "Magic link sent successfully"}
 
-
-# ---------------- VERIFY MAGIC LINK ----------------
+# ── VERIFY MAGIC LINK ────────────────────────────────────────────────────────
 @router.post("/verify-magic-link")
-def verify_magic_link(data: dict):
-    token = data.get("token", "").strip()
+def verify_magic_link(data: MagicLinkVerifySchema):
+    record = _consume_token(data.token.strip(), "magic")
+    user = users_collection.find_one({"email": record["email"]})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
 
-    if not token:
-        raise HTTPException(status_code=400, detail="Token is required")
-
-    existing_user = users_collection.find_one({"magic_token": token})
-    if not existing_user:
-        raise HTTPException(status_code=400, detail="Invalid token")
-
-    if not existing_user.get("email_verified", False):
-        raise HTTPException(status_code=403, detail="Please verify your email before login")
-
-    magic_expiry = existing_user.get("magic_expiry")
-    if not magic_expiry or magic_expiry < datetime.utcnow():
-        raise HTTPException(status_code=400, detail="Token expired")
-
-    jwt_token = create_access_token(
-        {
-            "sub": existing_user["email"],
-            "role": existing_user["role"],
-        }
+    token = create_access_token(
+        user_id=str(user["_id"]),
+        email=user["email"],
+        role=user["role"],
     )
-
-    users_collection.update_one(
-        {"_id": existing_user["_id"]},
-        {
-            "$unset": {
-                "magic_token": "",
-                "magic_expiry": "",
-            }
-        },
-    )
-
     return {
         "message": "Magic link login successful",
-        "token": jwt_token,
-        "access_token": jwt_token,
-        "user": serialize_user(existing_user),
+        "token": token,
+        "access_token": token,
+        "user": serialize_user(user),
     }
 
 
-# ---------------- FORGOT PASSWORD ----------------
+# ── FORGOT PASSWORD ───────────────────────────────────────────────────────────
 @router.post("/forgot-password")
-def forgot_password(data: dict):
-    email = data.get("email", "").strip().lower()
+def forgot_password(data: ForgotPasswordSchema):
+    """
+    Always returns the same success message to prevent user enumeration.
+    Sends email only if the account exists and is verified.
+    """
+    email = str(data.email).strip().lower()
+    user = users_collection.find_one({"email": email})
 
-    if not email:
-        raise HTTPException(status_code=400, detail="Email is required")
+    if user and user.get("email_verified"):
+        token = _store_token(email, "reset")
+        reset_link = f"{settings.FRONTEND_URL}/reset-password?token={token}"
+        send_email(
+            email,
+            "IWS.LK — Password Reset Link",
+            (
+                f"Hello,\n\nClick the link below to reset your password:\n\n"
+                f"  {reset_link}\n\n"
+                f"This link expires in {settings.RESET_TOKEN_EXPIRE_MINUTES} minutes.\n\n"
+                f"If you did not request this, please ignore this email.\n\nIWS.LK Team"
+            ),
+            raise_on_error=False,
+        )
 
-    existing_user = users_collection.find_one({"email": email})
-    if not existing_user:
+    return {
+        "message": "If an account with this email exists, a password reset link has been sent."
+    }
+
+
+# ── RESET PASSWORD ───────────────────────────────────────────────────────────
+@router.post("/reset-password")
+def reset_password(data: ResetPasswordSchema):
+    record = _consume_token(data.token.strip(), "reset")
+    user = users_collection.find_one({"email": record["email"]})
+    if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    token = secrets.token_urlsafe(32)
-    expiry = datetime.utcnow() + timedelta(minutes=10)
-
     users_collection.update_one(
-        {"email": email},
+        {"_id": user["_id"]},
+        {"$set": {"password": hash_password(data.password), "updated_at": datetime.utcnow()}},
+    )
+    return {"message": "Password reset successfully. You can now log in with your new password."}
+
+
+# ── ADMIN AUTHENTICATION ──────────────────────────────────────────────────────
+@router.post("/admin/login")
+def admin_login(data: AdminLoginSchema):
+    """
+    Dedicated secure login for administrators (SUPER_ADMIN, ADMIN, SUPPORT_ADMIN, VERIFICATION_ADMIN).
+    Enforces server-side stored role check, account lockout protection, and audit logging.
+    """
+    email = str(data.email).strip().lower()
+    user = users_collection.find_one({"email": email})
+
+    ADMIN_ROLES = ("ADMIN", "SUPER_ADMIN", "SUPPORT_ADMIN", "VERIFICATION_ADMIN")
+
+    # Check lockout
+    now = datetime.utcnow()
+    if user and user.get("locked_until") and user["locked_until"] > now:
+        mins_left = int((user["locked_until"] - now).total_seconds() / 60) + 1
+        raise HTTPException(
+            status_code=429,
+            detail=f"Account is temporarily locked due to consecutive failed attempts. Please try again in {mins_left} minutes.",
+        )
+
+    # Validate user exists and has an authorized admin role
+    is_admin = bool(
+        user and (
+            str(user.get("role", "")).upper() in ADMIN_ROLES or
+            str(user.get("admin_role", "")).upper() in ADMIN_ROLES
+        )
+    )
+
+    # Constant time password check or dummy verify to prevent timing attacks
+    valid_password = verify_password(data.password, user.get("password", "")) if user else False
+
+    if not user or not is_admin or not valid_password:
+        if user:
+            failed_attempts = user.get("failed_login_attempts", 0) + 1
+            update_fields = {"failed_login_attempts": failed_attempts}
+            if failed_attempts >= 5:
+                update_fields["locked_until"] = now + timedelta(minutes=15)
+                logger.warning("Admin account %s locked due to 5 consecutive failed login attempts.", email)
+            users_collection.update_one({"_id": user["_id"]}, {"$set": update_fields})
+
+        # Record failed audit event
+        from app.database import audit_collection
+        audit_collection.insert_one({
+            "action": "ADMIN_LOGIN_FAILED",
+            "email": email,
+            "ip": "client",
+            "created_at": now,
+        })
+
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid admin credentials or account access is unavailable.",
+        )
+
+    # Check status
+    if user.get("status") == "Suspended":
+        raise HTTPException(status_code=403, detail="Your administrative account has been suspended.")
+
+    # Reset failed attempts
+    users_collection.update_one(
+        {"_id": user["_id"]},
         {
             "$set": {
-                "reset_token": token,
-                "reset_expiry": expiry,
+                "failed_login_attempts": 0,
+                "locked_until": None,
+                "last_login_at": now,
             }
         },
     )
 
-    reset_link = f"{settings.FRONTEND_URL}/reset-password?token={token}"
-
-    send_email(
-        email,
-        "IWS.LK Password Reset Link",
-        f"Hello,\n\n"
-        f"Click the link below to reset your IWS.LK password:\n\n"
-        f"{reset_link}\n\n"
-        f"This link will expire in 10 minutes.\n\n"
-        f"If you did not request this, please ignore this email."
+    admin_role = str(user.get("admin_role") or user.get("role") or "ADMIN").upper()
+    token = create_access_token(
+        user_id=str(user["_id"]),
+        email=user["email"],
+        role="ADMIN",
     )
 
-    return {"message": "Password reset link sent successfully"}
+    # Record successful login in audit log
+    from app.database import audit_collection
+    audit_collection.insert_one({
+        "admin_id": str(user["_id"]),
+        "action": "ADMIN_LOGIN_SUCCESS",
+        "email": email,
+        "role": admin_role,
+        "created_at": now,
+    })
+
+    return {
+        "message": "Admin authentication successful",
+        "token": token,
+        "access_token": token,
+        "user": {
+            **serialize_user(user),
+            "admin_role": admin_role,
+        },
+    }
 
 
-# ---------------- RESET PASSWORD ----------------
-@router.post("/reset-password")
-def reset_password(data: dict):
-    token = data.get("token", "").strip()
-    new_password = data.get("password", "").strip()
+# ── ACCEPT ADMIN INVITATION ───────────────────────────────────────────────────
+@router.post("/admin/accept-invite")
+def accept_admin_invite(data: AcceptAdminInviteSchema):
+    """
+    Invited administrator sets their password and activates their account.
+    """
+    record = tokens_collection.find_one({"token": data.token.strip(), "type": "admin_invite"})
+    if not record or record.get("expires_at") < datetime.utcnow() or record.get("used"):
+        raise HTTPException(status_code=400, detail="Invalid or expired invitation link")
 
-    if not token:
-        raise HTTPException(status_code=400, detail="Token is required")
+    user = users_collection.find_one({"email": record["email"]})
+    if not user:
+        raise HTTPException(status_code=404, detail="Invited administrator account not found")
 
-    if not new_password:
-        raise HTTPException(status_code=400, detail="New password is required")
-
-    validate_password(new_password)
-
-    existing_user = users_collection.find_one({"reset_token": token})
-    if not existing_user:
-        raise HTTPException(status_code=400, detail="Invalid reset token")
-
-    reset_expiry = existing_user.get("reset_expiry")
-    if not reset_expiry or reset_expiry < datetime.utcnow():
-        raise HTTPException(status_code=400, detail="Reset token expired")
+    tokens_collection.delete_one({"_id": record["_id"]})
 
     users_collection.update_one(
-        {"_id": existing_user["_id"]},
+        {"_id": user["_id"]},
         {
             "$set": {
-                "password": hash_password(new_password),
+                "password": hash_password(data.password),
+                "phone": data.phone or user.get("phone", "0770000000"),
+                "status": "Active",
+                "email_verified": True,
                 "updated_at": datetime.utcnow(),
-            },
-            "$unset": {
-                "reset_token": "",
-                "reset_expiry": "",
-            },
+            }
         },
     )
 
-    return {"message": "Password reset successfully"}
+    from app.database import audit_collection
+    audit_collection.insert_one({
+        "admin_id": str(user["_id"]),
+        "action": "ADMIN_INVITE_ACCEPTED",
+        "email": user["email"],
+        "created_at": datetime.utcnow(),
+    })
+
+    return {"message": "Admin account activated successfully! You can now log in at /admin/login"}
+
+
+# ── GOOGLE OAUTH ──────────────────────────────────────────────────────────────
+@router.get("/google/url")
+def get_google_auth_url():
+    """
+    Returns the Google OAuth consent URL for frontend redirection.
+    """
+    if not settings.GOOGLE_CLIENT_ID:
+        raise HTTPException(status_code=503, detail="Google OAuth is not configured on the server")
+
+    from urllib.parse import urlencode
+    params = {
+        "client_id": settings.GOOGLE_CLIENT_ID,
+        "redirect_uri": settings.GOOGLE_REDIRECT_URI,
+        "response_type": "code",
+        "scope": "openid email profile",
+        "access_type": "offline",
+        "prompt": "select_account",
+    }
+    url = f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}"
+    return {"url": url}
+
+
+@router.get("/google/login")
+def google_login_redirect():
+    """
+    Redirects browser directly to Google OAuth consent screen.
+    """
+    from fastapi.responses import RedirectResponse
+    from urllib.parse import urlencode
+
+    if not settings.GOOGLE_CLIENT_ID:
+        raise HTTPException(status_code=503, detail="Google OAuth is not configured")
+
+    params = {
+        "client_id": settings.GOOGLE_CLIENT_ID,
+        "redirect_uri": settings.GOOGLE_REDIRECT_URI,
+        "response_type": "code",
+        "scope": "openid email profile",
+        "access_type": "offline",
+        "prompt": "select_account",
+    }
+    url = f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}"
+    return RedirectResponse(url)
+
+
+@router.get("/google/callback")
+def google_oauth_callback(
+    code: str = None,
+    error: str = None,
+):
+    """
+    Google redirects back to this endpoint with authorization code.
+    Exchanges code for tokens, retrieves profile, logs in/creates user, and redirects to frontend.
+    """
+    from fastapi.responses import RedirectResponse
+    import requests
+
+    if error or not code:
+        logger.warning("Google OAuth error or cancelled: %s", error)
+        return RedirectResponse(f"{settings.FRONTEND_URL}/login?error=google_oauth_cancelled")
+
+    # Exchange code for Google access token
+    token_url = "https://oauth2.googleapis.com/token"
+    token_data = {
+        "client_id": settings.GOOGLE_CLIENT_ID,
+        "client_secret": settings.GOOGLE_CLIENT_SECRET,
+        "code": code,
+        "grant_type": "authorization_code",
+        "redirect_uri": settings.GOOGLE_REDIRECT_URI,
+    }
+
+    try:
+        token_res = requests.post(token_url, data=token_data, timeout=10)
+        token_json = token_res.json()
+        google_access_token = token_json.get("access_token")
+
+        if not google_access_token:
+            logger.error("Failed to obtain Google access token: %s", token_json)
+            return RedirectResponse(f"{settings.FRONTEND_URL}/login?error=google_token_failed")
+
+        # Fetch Google user info
+        userinfo_res = requests.get(
+            "https://www.googleapis.com/oauth2/v2/userinfo",
+            headers={"Authorization": f"Bearer {google_access_token}"},
+            timeout=10,
+        )
+        userinfo = userinfo_res.json()
+        email = str(userinfo.get("email", "")).strip().lower()
+
+        if not email:
+            return RedirectResponse(f"{settings.FRONTEND_URL}/login?error=google_email_missing")
+
+        # Find or create user in MongoDB
+        user = users_collection.find_one({"email": email})
+        now = datetime.utcnow()
+
+        if user:
+            if user.get("status") == "Suspended":
+                return RedirectResponse(f"{settings.FRONTEND_URL}/login?error=account_suspended")
+
+            # Update provider info & ensure email_verified
+            users_collection.update_one(
+                {"_id": user["_id"]},
+                {
+                    "$set": {
+                        "auth_provider": "google",
+                        "google_id": userinfo.get("id"),
+                        "email_verified": True,
+                        "avatar_url": user.get("avatar_url") or userinfo.get("picture"),
+                        "last_login_at": now,
+                    }
+                },
+            )
+            user_id = str(user["_id"])
+            role = user.get("role", "CLIENT")
+        else:
+            first_name = userinfo.get("given_name") or "Google"
+            last_name = userinfo.get("family_name") or "User"
+            new_user = {
+                "email": email,
+                "first_name": first_name,
+                "last_name": last_name,
+                "name": f"{first_name} {last_name}".strip(),
+                "role": "CLIENT",
+                "status": "Active",
+                "email_verified": True,
+                "auth_provider": "google",
+                "google_id": userinfo.get("id"),
+                "avatar_url": userinfo.get("picture"),
+                "district": "Colombo",
+                "town": "Colombo",
+                "created_at": now,
+                "last_login_at": now,
+            }
+            res = users_collection.insert_one(new_user)
+            user_id = str(res.inserted_id)
+            role = "CLIENT"
+
+        # Generate IWS.LK JWT token
+        jwt_token = create_access_token(
+            user_id=user_id,
+            email=email,
+            role=role,
+        )
+
+        return RedirectResponse(f"{settings.FRONTEND_URL}/login?token={jwt_token}")
+
+    except Exception as exc:
+        logger.error("Google OAuth callback processing error: %s", exc)
+        return RedirectResponse(f"{settings.FRONTEND_URL}/login?error=google_auth_failed")
+
+

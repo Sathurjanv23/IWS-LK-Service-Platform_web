@@ -1,9 +1,36 @@
-fastapi
-uvicorn
-pymongo
-python-dotenv
-email-validator
+# ─── Web Framework ────────────────────────────────────────────────────────────
+fastapi==0.115.12
+uvicorn[standard]==0.34.3
+python-multipart==0.0.20
+
+# ─── Database ─────────────────────────────────────────────────────────────────
+pymongo==4.12.1
+
+# ─── Auth ─────────────────────────────────────────────────────────────────────
+python-jose[cryptography]==3.5.0
 passlib[bcrypt]==1.7.4
 bcrypt==4.0.1
-python-multipart
-python-jose[cryptography]
+
+# ─── Config ───────────────────────────────────────────────────────────────────
+python-dotenv==1.1.0
+
+# ─── Validation ───────────────────────────────────────────────────────────────
+pydantic[email]==2.11.7
+email-validator==2.2.0
+
+# ─── HTTP (for Ollama AI assistant) ──────────────────────────────────────────
+requests==2.32.3
+
+# ─── Rate Limiting ────────────────────────────────────────────────────────────
+slowapi==0.1.9
+
+# ─── ML Recommendation Engine ────────────────────────────────────────────────
+scikit-learn==1.6.1
+pandas==2.2.3
+numpy==1.26.4
+
+# ─── Testing ──────────────────────────────────────────────────────────────────
+pytest==8.3.5
+pytest-asyncio==0.24.0
+httpx==0.28.1
+mongomock==4.3.0

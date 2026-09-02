@@ -1,0 +1,72 @@
+name: IWS.LK CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  # ─── BACKEND TEST & LINT JOB ───────────────────────────────────────────────
+  backend-ci:
+    name: Backend CI (FastAPI & Pytest)
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install Backend Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Pytest Test Suite
+        env:
+          SECRET_KEY: test-secret-key-that-is-at-least-64-characters-long-for-ci-testing-purposes
+          OTP_PEPPER: test-pepper-key-that-is-at-least-64-characters-long-for-ci-testing
+          MONGODB_URL: mongodb://localhost:27017
+          DATABASE_NAME: test_iws_db
+          GOOGLE_CLIENT_ID: "22541357609-0f76tdq0dqt6198j22ft5fm78j3hqhss.apps.googleusercontent.com"
+          GOOGLE_CLIENT_SECRET: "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"
+          GOOGLE_REDIRECT_URI: "http://127.0.0.1:8000/auth/google/callback"
+        run: |
+          pytest -p no:cacheprovider -v
+
+  # ─── FRONTEND BUILD & TEST JOB ─────────────────────────────────────────────
+  frontend-ci:
+    name: Frontend CI (React, Vite & Build)
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Frontend Dependencies
+        run: npm ci
+
+      - name: Build Production Frontend
+        env:
+          VITE_API_BASE_URL: http://127.0.0.1:8000
+        run: npm run build

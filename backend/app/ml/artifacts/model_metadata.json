@@ -1,0 +1,123 @@
+{
+  "model_version": "2.1.0-prod",
+  "dataset_version": "2.0.0-synthetic-lk",
+  "dataset_origin": "IWS.LK Sri Lanka Workforce Benchmark (Synthetic/Demo)",
+  "trained_at": "2026-09-02T09:11:38.073811Z",
+  "models": {
+    "task_classifier": {
+      "type": "Multilingual Character N-Gram + Calibrated Logistic Regression",
+      "metrics": {
+        "category_accuracy": 1.0,
+        "category_macro_f1": 1.0,
+        "urgency_macro_f1": 0.2429,
+        "classification_report": {
+          "AC Repair": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 54.0
+          },
+          "Carpentry": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 54.0
+          },
+          "Cleaning": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 54.0
+          },
+          "Electrical": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 54.0
+          },
+          "IT Support": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 54.0
+          },
+          "Painting": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 54.0
+          },
+          "Plumbing": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 54.0
+          },
+          "accuracy": 1.0,
+          "macro avg": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 378.0
+          },
+          "weighted avg": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 378.0
+          }
+        }
+      },
+      "supported_languages": [
+        "en",
+        "ta",
+        "si",
+        "transliterated"
+      ],
+      "classes": [
+        "Plumbing",
+        "Electrical",
+        "AC Repair",
+        "Carpentry",
+        "Painting",
+        "Cleaning",
+        "IT Support"
+      ]
+    },
+    "price_estimator": {
+      "type": "Gradient Boosting Regressor (LKR)",
+      "metrics": {
+        "mae_lkr": 1135.09,
+        "rmse_lkr": 1406.16,
+        "mape_percentage": 10.38
+      },
+      "currency": "LKR (Sri Lankan Rupee)"
+    },
+    "worker_recommender": {
+      "type": "Hybrid Multi-Factor Ranking Engine with Explainability",
+      "factors": [
+        "semantic_skill_match",
+        "geo_distance",
+        "rating_confidence",
+        "completion_rate",
+        "on_time_rate",
+        "verification"
+      ]
+    },
+    "trust_and_fraud_engine": {
+      "type": "Multi-Signal Trust Scorer (0-100) & Anomaly Flagging",
+      "factors": [
+        "identity_verification",
+        "task_completion_history",
+        "ratings",
+        "dispute_rate",
+        "device_sharing_flags"
+      ]
+    }
+  },
+  "limitations": [
+    "Trained on Sri Lankan localized synthetic baseline benchmark.",
+    "Predictions are augmented with confidence ranges and user override controls.",
+    "Requires active MongoDB Atlas transaction data for ongoing continuous learning."
+  ]
+}

@@ -1,0 +1,393 @@
+"""
+Admin routes: dashboard stats, user management, task moderation, audit log.
+All endpoints require ADMIN role.
+"""
+
+import logging
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from app.database import (
+    users_collection, tasks_collection, applications_collection,
+    reviews_collection, audit_collection,
+)
+from app.utils.auth import require_roles
+from app.utils.helpers import serialize_user, serialize_task, serialize_application, parse_object_id
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/admin", tags=["Admin"])
+
+ADMIN_ONLY = require_roles(["ADMIN"])
+
+
+def _audit(admin_id: str, action: str, target: str, detail: str = ""):
+    audit_collection.insert_one({
+        "admin_id": admin_id,
+        "action": action,
+        "target": target,
+        "detail": detail,
+        "created_at": datetime.utcnow(),
+    })
+
+
+# ── Dashboard ─────────────────────────────────────────────────────────────────
+@router.get("/dashboard")
+def admin_dashboard(current_user: dict = Depends(ADMIN_ONLY)):
+    return {
+        "stats": {
+            "totalUsers": users_collection.count_documents({}),
+            "totalClients": users_collection.count_documents({"role": "CLIENT"}),
+            "totalWorkers": users_collection.count_documents({"role": "WORKER"}),
+            "totalAdmins": users_collection.count_documents({"role": "ADMIN"}),
+            "activeUsers": users_collection.count_documents({"status": "Active"}),
+            "pendingUsers": users_collection.count_documents({"status": "Pending"}),
+            "suspendedUsers": users_collection.count_documents({"status": "Suspended"}),
+            "totalTasks": tasks_collection.count_documents({}),
+            "openTasks": tasks_collection.count_documents({"status": "OPEN"}),
+            "assignedTasks": tasks_collection.count_documents({"status": "ASSIGNED"}),
+            "workerCompletedTasks": tasks_collection.count_documents({"status": "WORKER_COMPLETED"}),
+            "completedTasks": tasks_collection.count_documents({"status": "COMPLETED"}),
+            "cancelledTasks": tasks_collection.count_documents({"status": "CANCELLED"}),
+            "totalApplications": applications_collection.count_documents({}),
+            "pendingApplications": applications_collection.count_documents({"status": "APPLIED"}),
+            "totalReviews": reviews_collection.count_documents({}),
+        }
+    }
+
+
+# ── Users ─────────────────────────────────────────────────────────────────────
+@router.get("/users")
+def get_all_users(
+    current_user: dict = Depends(ADMIN_ONLY),
+    search: str = Query(""),
+    role: str = Query(""),
+    status: str = Query(""),
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=100),
+):
+    query: dict = {}
+    if search:
+        query["$or"] = [
+            {"email": {"$regex": search, "$options": "i"}},
+            {"first_name": {"$regex": search, "$options": "i"}},
+            {"last_name": {"$regex": search, "$options": "i"}},
+        ]
+    if role:
+        query["role"] = role.upper()
+    if status:
+        query["status"] = status
+
+    skip = (page - 1) * limit
+    total = users_collection.count_documents(query)
+    users = [
+        serialize_user(u)
+        for u in users_collection.find(query).sort("created_at", -1).skip(skip).limit(limit)
+    ]
+    return {"users": users, "total": total, "page": page, "limit": limit}
+
+
+@router.put("/users/{user_id}/suspend")
+def suspend_user(user_id: str, current_user: dict = Depends(ADMIN_ONLY)):
+    user = users_collection.find_one({"_id": parse_object_id(user_id)})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if str(user["_id"]) == str(current_user["_id"]):
+        raise HTTPException(status_code=400, detail="Admins cannot suspend themselves")
+
+    users_collection.update_one({"_id": user["_id"]}, {"$set": {"status": "Suspended"}})
+    _audit(str(current_user["_id"]), "SUSPEND_USER", user_id, f"Suspended {user.get('email')}")
+    return {"message": "User suspended"}
+
+
+@router.put("/users/{user_id}/activate")
+def activate_user(user_id: str, current_user: dict = Depends(ADMIN_ONLY)):
+    user = users_collection.find_one({"_id": parse_object_id(user_id)})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    users_collection.update_one({"_id": user["_id"]}, {"$set": {"status": "Active"}})
+    _audit(str(current_user["_id"]), "ACTIVATE_USER", user_id, f"Activated {user.get('email')}")
+    return {"message": "User activated"}
+
+
+# ── Tasks ─────────────────────────────────────────────────────────────────────
+@router.get("/tasks")
+def get_all_tasks(
+    current_user: dict = Depends(ADMIN_ONLY),
+    status: str = Query(""),
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=100),
+):
+    query: dict = {}
+    if status:
+        query["status"] = status.upper()
+
+    skip = (page - 1) * limit
+    total = tasks_collection.count_documents(query)
+    tasks = [
+        serialize_task(t, include_private=True)
+        for t in tasks_collection.find(query).sort("created_at", -1).skip(skip).limit(limit)
+    ]
+    return {"tasks": tasks, "total": total, "page": page, "limit": limit}
+
+
+@router.put("/tasks/{task_id}/cancel")
+def admin_cancel_task(task_id: str, current_user: dict = Depends(ADMIN_ONLY)):
+    from app.utils.helpers import TASK_STATUS
+    task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    tasks_collection.update_one(
+        {"_id": task["_id"]},
+        {"$set": {"status": TASK_STATUS["CANCELLED"], "cancelled_by_admin": True, "cancelled_at": datetime.utcnow()}},
+    )
+    _audit(str(current_user["_id"]), "CANCEL_TASK", task_id, f"Cancelled task: {task.get('title')}")
+    return {"message": "Task cancelled by admin"}
+
+
+# ── Applications ──────────────────────────────────────────────────────────────
+@router.get("/applications")
+def get_all_applications(
+    current_user: dict = Depends(ADMIN_ONLY),
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=100),
+):
+    skip = (page - 1) * limit
+    total = applications_collection.count_documents({})
+    apps = [
+        serialize_application(a)
+        for a in applications_collection.find({}).sort("applied_at", -1).skip(skip).limit(limit)
+    ]
+    return {"applications": apps, "total": total, "page": page, "limit": limit}
+
+
+# ── Reviews ───────────────────────────────────────────────────────────────────
+@router.get("/reviews")
+def get_all_reviews(
+    current_user: dict = Depends(ADMIN_ONLY),
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=100),
+):
+    from app.utils.helpers import serialize_review
+    skip = (page - 1) * limit
+    total = reviews_collection.count_documents({})
+    reviews = [
+        serialize_review(r)
+        for r in reviews_collection.find({}).sort("created_at", -1).skip(skip).limit(limit)
+    ]
+    return {"reviews": reviews, "total": total, "page": page, "limit": limit}
+
+
+# ── Audit Log ─────────────────────────────────────────────────────────────────
+@router.get("/audit-log")
+def get_audit_log(
+    current_user: dict = Depends(ADMIN_ONLY),
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=100),
+):
+    skip = (page - 1) * limit
+    total = audit_collection.count_documents({})
+    logs = [
+        {
+            "id": str(l["_id"]),
+            "adminId": l.get("admin_id"),
+            "action": l.get("action"),
+            "target": l.get("target"),
+            "detail": l.get("detail"),
+            "createdAt": str(l.get("created_at", "")),
+        }
+        for l in audit_collection.find({}).sort("created_at", -1).skip(skip).limit(limit)
+    ]
+    return {"logs": logs, "total": total, "page": page, "limit": limit}
+
+
+# ── Top Workers ───────────────────────────────────────────────────────────────
+@router.get("/top-workers")
+def get_top_workers(
+    current_user: dict = Depends(ADMIN_ONLY),
+    limit: int = Query(10, ge=1, le=50),
+):
+    workers = [
+        serialize_user(w)
+        for w in users_collection.find({"role": "WORKER", "status": "Active"})
+        .sort([("average_rating", -1), ("review_count", -1)])
+        .limit(limit)
+    ]
+    return workers
+
+
+# ── Admin Management (Super Admin only) ───────────────────────────────────────
+@router.get("/admins")
+def get_all_admins(current_user: dict = Depends(ADMIN_ONLY)):
+    """
+    Returns list of all administrators with roles and status.
+    """
+    admins = [
+        {
+            "id": str(a["_id"]),
+            "first_name": a.get("first_name", ""),
+            "last_name": a.get("last_name", ""),
+            "name": a.get("name") or f"{a.get('first_name', '')} {a.get('last_name', '')}".strip() or "Admin",
+            "email": a.get("email", ""),
+            "role": a.get("role", "ADMIN"),
+            "admin_role": a.get("admin_role") or "ADMIN",
+            "status": a.get("status", "Active"),
+            "email_verified": a.get("email_verified", True),
+            "last_login_at": str(a.get("last_login_at", "")) if a.get("last_login_at") else None,
+            "created_at": str(a.get("created_at", "")),
+        }
+        for a in users_collection.find({"role": "ADMIN"}).sort("created_at", -1)
+    ]
+    return {"admins": admins, "total": len(admins)}
+
+
+@router.post("/invite")
+def invite_admin(
+    payload: dict,
+    current_user: dict = Depends(ADMIN_ONLY),
+):
+    """
+    Super Admin invites another administrator via single-use email invitation token.
+    """
+    import secrets
+    from datetime import timedelta
+    from app.database import tokens_collection
+    from app.config import settings
+    from app.utils.helpers import send_email
+
+    email = str(payload.get("email", "")).strip().lower()
+    first_name = str(payload.get("first_name", "")).strip() or "Admin"
+    last_name = str(payload.get("last_name", "")).strip()
+    admin_role = str(payload.get("admin_role", "ADMIN")).strip().upper()
+
+    if not email:
+        raise HTTPException(status_code=400, detail="Email is required")
+
+    existing = users_collection.find_one({"email": email})
+    if existing:
+        raise HTTPException(status_code=400, detail="A user with this email address already exists.")
+
+    # Create pending admin user
+    new_admin = {
+        "email": email,
+        "first_name": first_name,
+        "last_name": last_name,
+        "name": f"{first_name} {last_name}".strip(),
+        "role": "ADMIN",
+        "admin_role": admin_role,
+        "status": "Pending_Invite",
+        "email_verified": False,
+        "created_by": str(current_user["_id"]),
+        "created_at": datetime.utcnow(),
+    }
+    users_collection.insert_one(new_admin)
+
+    # Generate single-use invitation token
+    token = secrets.token_urlsafe(32)
+    expires_at = datetime.utcnow() + timedelta(hours=48)
+    tokens_collection.insert_one({
+        "token": token,
+        "email": email,
+        "type": "admin_invite",
+        "admin_role": admin_role,
+        "expires_at": expires_at,
+        "used": False,
+    })
+
+    invite_link = f"{settings.FRONTEND_URL}/admin/accept-invite?token={token}"
+
+    send_email(
+        email,
+        "IWS.LK — Administrative Access Invitation",
+        (
+            f"Hello {first_name},\n\n"
+            f"You have been invited to join IWS.LK as a {admin_role}.\n\n"
+            f"Click the link below to set your password and activate your admin account:\n\n"
+            f"  {invite_link}\n\n"
+            f"This link expires in 48 hours and can only be used once.\n\n"
+            f"IWS.LK Security Team"
+        ),
+        raise_on_error=False,
+    )
+
+    _audit(
+        str(current_user["_id"]),
+        "INVITE_ADMIN",
+        email,
+        f"Invited {email} as {admin_role}",
+    )
+
+    return {
+        "message": f"Invitation sent to {email} ({admin_role})",
+        "invite_link_dev": invite_link,
+    }
+
+
+@router.put("/admins/{admin_id}/role")
+def update_admin_role(
+    admin_id: str,
+    payload: dict,
+    current_user: dict = Depends(ADMIN_ONLY),
+):
+    """
+    Super Admin updates another administrator's permission role.
+    """
+    new_role = str(payload.get("admin_role", "")).strip().upper()
+    if new_role not in ("SUPER_ADMIN", "ADMIN", "SUPPORT_ADMIN", "VERIFICATION_ADMIN"):
+        raise HTTPException(status_code=400, detail="Invalid admin role")
+
+    admin = users_collection.find_one({"_id": parse_object_id(admin_id)})
+    if not admin or admin.get("role") != "ADMIN":
+        raise HTTPException(status_code=404, detail="Admin account not found")
+
+    users_collection.update_one(
+        {"_id": admin["_id"]},
+        {"$set": {"admin_role": new_role, "updated_at": datetime.utcnow()}},
+    )
+
+    _audit(
+        str(current_user["_id"]),
+        "UPDATE_ADMIN_ROLE",
+        admin_id,
+        f"Changed role of {admin.get('email')} to {new_role}",
+    )
+
+    return {"message": f"Admin role updated to {new_role}"}
+
+
+@router.put("/admins/{admin_id}/status")
+def update_admin_status(
+    admin_id: str,
+    payload: dict,
+    current_user: dict = Depends(ADMIN_ONLY),
+):
+    """
+    Super Admin activates or suspends an administrator.
+    """
+    new_status = str(payload.get("status", "")).strip()
+    if new_status not in ("Active", "Suspended"):
+        raise HTTPException(status_code=400, detail="Invalid status")
+
+    admin = users_collection.find_one({"_id": parse_object_id(admin_id)})
+    if not admin:
+        raise HTTPException(status_code=404, detail="Admin not found")
+
+    if str(admin["_id"]) == str(current_user["_id"]):
+        raise HTTPException(status_code=400, detail="Admins cannot change their own status")
+
+    users_collection.update_one(
+        {"_id": admin["_id"]},
+        {"$set": {"status": new_status, "updated_at": datetime.utcnow()}},
+    )
+
+    _audit(
+        str(current_user["_id"]),
+        "UPDATE_ADMIN_STATUS",
+        admin_id,
+        f"Set status of {admin.get('email')} to {new_status}",
+    )
+
+    return {"message": f"Admin status updated to {new_status}"}
+

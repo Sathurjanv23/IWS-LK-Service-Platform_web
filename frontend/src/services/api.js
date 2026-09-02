@@ -1,4 +1,12 @@
-const API_BASE = "http://127.0.0.1:8000";
+const configuredApiBase = import.meta.env.VITE_API_BASE_URL?.trim();
+
+if (!configuredApiBase) {
+  throw new Error(
+    "VITE_API_BASE_URL is not configured. Add it to frontend/.env and restart Vite."
+  );
+}
+
+const API_BASE = configuredApiBase.replace(/\/+$/, "");
 
 // ---------------- LANGUAGE ----------------
 export function getStoredLanguage() {
@@ -81,10 +89,11 @@ function getErrorMessage(data, fallbackMessage) {
 }
 
 // ---------------- RESPONSE HANDLER ----------------
-async function handleResponse(response, fallbackMessage = "Request failed") {
+async function handleResponse(response, fallbackMessage = "Request failed", isAuthEndpoint = false) {
   const data = await parseResponseBody(response);
 
-  if (response.status === 401) {
+  // For 401 on regular authenticated routes, session has expired
+  if (response.status === 401 && !isAuthEndpoint) {
     clearAuth();
     window.location.href = "/login";
     throw new Error("Session expired. Please login again.");
@@ -122,8 +131,17 @@ async function request(url, options = {}, fallbackMessage = "Request failed") {
     headers: getHeaders(options.headers || {}),
   };
 
-  const res = await fetch(url, config);
-  return handleResponse(res, fallbackMessage);
+  try {
+    const res = await fetch(url, config);
+    return handleResponse(res, fallbackMessage, isAuthRoute);
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error(
+        `Cannot reach the backend at ${API_BASE}. Make sure FastAPI is running.`
+      );
+    }
+    throw error;
+  }
 }
 
 //////////////////////////// AUTH //////////////////////////////////////////////
@@ -190,6 +208,9 @@ export const verifyMagicLink = (token) =>
     },
     "Magic login failed"
   );
+
+export const getGoogleAuthUrl = () =>
+  request(`${API_BASE}/auth/google/url`, {}, "Fetch Google OAuth URL failed");
 
 export const sendResetLink = (email) =>
   request(
@@ -265,17 +286,29 @@ export const getTopWorkers = () =>
 export const getWorkerDashboard = () =>
   request(`${API_BASE}/worker/dashboard`, {}, "Fetch worker dashboard failed");
 
-export const getAvailableTasks = () =>
-  request(`${API_BASE}/worker/tasks`, {}, "Fetch available tasks failed");
+export const getAvailableTasks = (params = {}) => {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, val]) => {
+    if (val !== undefined && val !== null && val !== "") {
+      query.append(key, val);
+    }
+  });
+  const queryString = query.toString();
+  return request(
+    `${API_BASE}/tasks/available${queryString ? `?${queryString}` : ""}`,
+    {},
+    "Fetch available tasks failed"
+  );
+};
 
-export const getTasks = () =>
-  request(`${API_BASE}/worker/tasks`, {}, "Fetch tasks failed");
+export const getTasks = (params = {}) => getAvailableTasks(params);
 
-export const applyForTask = (taskId) =>
+export const applyForTask = (taskId, proposalData = {}) =>
   request(
     `${API_BASE}/worker/tasks/${taskId}/apply`,
     {
       method: "POST",
+      body: JSON.stringify(proposalData),
     },
     "Apply for task failed"
   );
@@ -294,19 +327,190 @@ export const getMyApplications = () =>
     "Fetch my applications failed"
   );
 
+export const getWorkerProfile = () =>
+  request(`${API_BASE}/worker/profile`, {}, "Fetch worker profile failed");
+
+export const updateWorkerProfile = (data) =>
+  request(
+    `${API_BASE}/worker/profile`,
+    {
+      method: "PUT",
+      body: JSON.stringify(data),
+    },
+    "Update worker profile failed"
+  );
+
+export const addWorkerSkill = (data) =>
+  request(
+    `${API_BASE}/worker/skills`,
+    {
+      method: "POST",
+      body: JSON.stringify(data),
+    },
+    "Add skill failed"
+  );
+
+export const deleteWorkerSkill = (skillName) =>
+  request(
+    `${API_BASE}/worker/skills/${encodeURIComponent(skillName)}`,
+    {
+      method: "DELETE",
+    },
+    "Delete skill failed"
+  );
+
+export const addWorkerPortfolio = (data) =>
+  request(
+    `${API_BASE}/worker/portfolio`,
+    {
+      method: "POST",
+      body: JSON.stringify(data),
+    },
+    "Add portfolio failed"
+  );
+
+export const deleteWorkerPortfolio = (itemId) =>
+  request(
+    `${API_BASE}/worker/portfolio/${itemId}`,
+    {
+      method: "DELETE",
+    },
+    "Delete portfolio item failed"
+  );
+
+export const addWorkerCertificate = (data) =>
+  request(
+    `${API_BASE}/worker/certificates`,
+    {
+      method: "POST",
+      body: JSON.stringify(data),
+    },
+    "Submit certificate failed"
+  );
+
+export const updateWorkerAvailability = (data) =>
+  request(
+    `${API_BASE}/worker/availability`,
+    {
+      method: "PUT",
+      body: JSON.stringify(data),
+    },
+    "Update availability failed"
+  );
+
+export const getWorkerJobs = (status = null) => {
+  const url = status && status !== "ALL"
+    ? `${API_BASE}/worker/jobs?status=${encodeURIComponent(status)}`
+    : `${API_BASE}/worker/jobs`;
+  return request(url, {}, "Fetch worker jobs failed");
+};
+
 export const getAssignedJobs = () =>
   request(`${API_BASE}/worker/assigned-jobs`, {}, "Fetch assigned jobs failed");
 
 export const markJobComplete = (taskId) =>
   request(
-    `${API_BASE}/worker/jobs/${taskId}/complete`,
+    `${API_BASE}/worker/jobs/${taskId}/request-completion`,
     {
-      method: "PUT",
+      method: "POST",
     },
     "Mark job complete failed"
   );
 
+export const addJobProgress = (taskId, data) =>
+  request(
+    `${API_BASE}/worker/jobs/${taskId}/progress`,
+    {
+      method: "POST",
+      body: JSON.stringify(data),
+    },
+    "Add progress failed"
+  );
+
+export const requestJobCompletion = (taskId, data = {}) =>
+  request(
+    `${API_BASE}/worker/jobs/${taskId}/request-completion`,
+    {
+      method: "POST",
+      body: JSON.stringify(data),
+    },
+    "Request completion failed"
+  );
+
+export const fileJobDispute = (taskId, data) =>
+  request(
+    `${API_BASE}/worker/jobs/${taskId}/dispute`,
+    {
+      method: "POST",
+      body: JSON.stringify(data),
+    },
+    "File dispute failed"
+  );
+
+export const changePassword = (data) =>
+  request(
+    `${API_BASE}/user/change-password`,
+    {
+      method: "PUT",
+      body: JSON.stringify(data),
+    },
+    "Change password failed"
+  );
+
 //////////////////////////// ADMIN /////////////////////////////////////////////
+
+export const adminLogin = (data) =>
+  request(
+    `${API_BASE}/auth/admin/login`,
+    {
+      method: "POST",
+      body: JSON.stringify(data),
+    },
+    "Admin login failed"
+  );
+
+export const getAdminsList = () =>
+  request(`${API_BASE}/admin/admins`, {}, "Fetch administrators failed");
+
+export const inviteAdmin = (data) =>
+  request(
+    `${API_BASE}/admin/invite`,
+    {
+      method: "POST",
+      body: JSON.stringify(data),
+    },
+    "Invite administrator failed"
+  );
+
+export const acceptAdminInvite = (data) =>
+  request(
+    `${API_BASE}/auth/admin/accept-invite`,
+    {
+      method: "POST",
+      body: JSON.stringify(data),
+    },
+    "Accept admin invite failed"
+  );
+
+export const updateAdminRole = (adminId, data) =>
+  request(
+    `${API_BASE}/admin/admins/${adminId}/role`,
+    {
+      method: "PUT",
+      body: JSON.stringify(data),
+    },
+    "Update admin role failed"
+  );
+
+export const updateAdminStatus = (adminId, data) =>
+  request(
+    `${API_BASE}/admin/admins/${adminId}/status`,
+    {
+      method: "PUT",
+      body: JSON.stringify(data),
+    },
+    "Update admin status failed"
+  );
 
 export const getAdminDashboard = () =>
   request(`${API_BASE}/admin/dashboard`, {}, "Fetch admin dashboard failed");
@@ -323,6 +527,9 @@ export const getAllApplications = () =>
     {},
     "Fetch all applications failed"
   );
+
+export const getAuditLog = () =>
+  request(`${API_BASE}/admin/audit-log`, {}, "Fetch audit log failed");
 
 //////////////////////////// PROFILE ///////////////////////////////////////////
 
@@ -351,7 +558,6 @@ export const getChatResponse = (message) =>
     "Chat failed"
   );
 
-// React ChatBot component-ku easy name
 export const sendChatMessage = (message) => getChatResponse(message);
 
 //////////////////////////// USER TO USER CHAT /////////////////////////////////
@@ -381,4 +587,105 @@ export const markNotificationRead = (id) =>
       method: "PUT",
     },
     "Mark notification as read failed"
+  );
+
+//////////////////////////// AI & ML INTELLIGENCE //////////////////////////////
+
+export const aiUnderstandTask = (text, language = null) =>
+  request(
+    `${API_BASE}/ai/task-understanding`,
+    {
+      method: "POST",
+      body: JSON.stringify({ text, language }),
+    },
+    "AI task understanding failed"
+  );
+
+export const aiPredictPrice = (data) =>
+  request(
+    `${API_BASE}/ai/price-estimate`,
+    {
+      method: "POST",
+      body: JSON.stringify(data),
+    },
+    "AI price estimation failed"
+  );
+
+export const aiGetWorkerRecommendations = (data) =>
+  request(
+    `${API_BASE}/ai/worker-recommendations`,
+    {
+      method: "POST",
+      body: JSON.stringify(data),
+    },
+    "AI worker recommendation failed"
+  );
+
+export const aiGetTrustScore = (userId) =>
+  request(
+    `${API_BASE}/ai/trust-score/${userId}`,
+    {},
+    "Fetch AI trust score failed"
+  );
+
+export const aiGetDemandForecast = (district = "Colombo", category = null) => {
+  const url = category
+    ? `${API_BASE}/ai/demand-forecast?district=${encodeURIComponent(district)}&category=${encodeURIComponent(category)}`
+    : `${API_BASE}/ai/demand-forecast?district=${encodeURIComponent(district)}`;
+  return request(url, {}, "Fetch demand forecast failed");
+};
+
+export const aiGetSkillRecommendations = () =>
+  request(
+    `${API_BASE}/ai/skill-recommendations`,
+    {},
+    "Fetch skill recommendations failed"
+  );
+
+export const aiAnalyzeSentiment = (reviewText) =>
+  request(
+    `${API_BASE}/ai/sentiment-analysis`,
+    {
+      method: "POST",
+      body: JSON.stringify({ review_text: reviewText }),
+    },
+    "Sentiment analysis failed"
+  );
+
+export const aiEmergencyMatch = (data) =>
+  request(
+    `${API_BASE}/ai/emergency-match`,
+    {
+      method: "POST",
+      body: JSON.stringify(data),
+    },
+    "Emergency match failed"
+  );
+
+//////////////////////////// JOB OTP & INVOICES ////////////////////////////////
+
+export const generateJobOtp = (taskId, otpType = "START") =>
+  request(
+    `${API_BASE}/tasks/${taskId}/otp/generate?otp_type=${otpType}`,
+    {
+      method: "POST",
+    },
+    "Generate job OTP failed"
+  );
+
+export const verifyJobOtp = (taskId, otp, otpType = "START") =>
+  request(
+    `${API_BASE}/tasks/${taskId}/otp/verify`,
+    {
+      method: "POST",
+      body: JSON.stringify({ otp, otp_type: otpType }),
+    },
+    "Verify job OTP failed"
+  );
+
+export const getTaskInvoice = (taskId) =>
+  request(
+    `${API_BASE}/tasks/${taskId}/invoice`,
+    {},
+    "Fetch invoice failed"
   );
