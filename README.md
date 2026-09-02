@@ -1,714 +1,988 @@
-IWS.LK — AI-Powered Workforce Intelligence & Trusted Services Platform
+ஆம் 👍 உன் project-க்கு **GitHub-ல் நேரடியாக `README.md` ஆக paste பண்ணக்கூடிய final version** கீழே.
+நான் formatting-ஐ சரி பண்ணி, claims-ஐ technically honest-ஆ வைத்து, tables, architecture, setup, OTP, API, AI/ML, security, roadmap எல்லாம் clean-ஆ சேர்த்திருக்கிறேன்.
+
+````markdown
+# IWS.LK — AI-Powered Workforce Intelligence & Trusted Services Platform
 
 <div align="center">
 
-A multilingual, AI-assisted service marketplace built for Sri Lanka
+### A multilingual, AI-assisted service marketplace built for Sri Lanka
 
 Connect clients with trusted local workers, manage the complete job lifecycle, and use data-driven intelligence for matching, pricing, trust, demand, and career growth.
 
-
-
-
-
-
-
-
-Demo · Features · Architecture · Setup · Roadmap
+[Demo Workflow](#demo-workflow) · [Features](#platform-capabilities) · [Architecture](#system-architecture) · [Setup](#local-development-setup) · [Roadmap](#roadmap)
 
 </div>
 
-Project Status
-
-IWS.LK is under active development. The core marketplace, authentication, dashboards, task management, and administrator foundations are available. Advanced AI/ML, payment, emergency-response, and multimodal capabilities are being integrated in phases.
-
-The status labels in this README are intentionally transparent:
-
-Available — present in the current application or verified baseline.
-
-In progress — partially implemented or currently being integrated.
-
-Planned — part of the product roadmap and not presented as complete.
-
-This distinction keeps the portfolio technically honest while showing the complete product vision.
-
-Table of Contents
-
-Overview
-
-Problem Statement
-
-Proposed Solution
-
-Platform Capabilities
-
-User Roles
-
-End-to-End Job Lifecycle
-
-AI and Machine Learning Layer
-
-System Architecture
-
-Technology Stack
-
-Repository Structure
-
-Local Development Setup
-
-Environment Configuration
-
-Google OAuth Configuration
-
-Administrator Setup
-
-API Overview
-
-Testing and Quality
-
-Security Design
-
-ML Evaluation Strategy
-
-Demo Workflow
-
-Deployment Checklist
-
-Roadmap
-
-Known Limitations
-
-What This Project Demonstrates
-
-Contributing
-
-License
-
-Author
-
-Overview
-
-IWS.LK is a full-stack service marketplace and workforce intelligence platform designed for Sri Lanka. It helps clients discover and hire local workers while giving workers a trusted digital profile, access to relevant opportunities, transparent job tracking, and data-driven career guidance.
-
-The platform combines:
-
-a multilingual client and worker experience in English, Tamil, and Sinhala;
-
-role-based workflows for clients, workers, businesses, and administrators;
-
-secure identity, email verification, and job confirmation mechanisms;
-
-location-aware task discovery across Sri Lankan districts and towns;
-
-explainable AI for task understanding, worker recommendations, pricing, and trust;
-
-workforce analytics for local demand, skill gaps, and income growth opportunities.
-
-The goal is not only to list jobs. IWS.LK is designed to build a safer and more intelligent local-service ecosystem where users can understand who to hire, why they are recommended, what a fair price is, and how a job progresses from request to verified completion.
-
-Problem Statement
-
-Sri Lanka has a large informal and independent workforce, but clients and workers often face the same recurring difficulties:
-
-clients struggle to find reliable workers nearby;
-
-worker skills and service history are difficult to verify;
-
-pricing is inconsistent and may be unfair to either party;
-
-language differences create friction during task creation and communication;
-
-informal jobs lack structured progress tracking, completion proof, and invoices;
-
-skilled workers have limited access to demand insights and career guidance;
-
-urgent service requests need faster, safer worker matching.
-
-Traditional listing platforms mainly provide search and contact details. IWS.LK aims to add trust, workflow control, multilingual access, explainable recommendations, and workforce intelligence.
-
-Proposed Solution
-
-IWS.LK provides one connected workflow for the entire service journey:
-
-A client describes a task in English, Tamil, or Sinhala.
-
-The platform validates the task and identifies category, skills, urgency, and location.
-
-A fair-price range is suggested using historical and contextual signals.
-
-Suitable workers discover the task or are ranked for the client.
-
-The client reviews applications and selects a worker.
-
-Both parties follow a controlled job lifecycle with OTP verification.
-
-Evidence, messages, notifications, invoices, and reviews remain linked to the job.
-
-Trust signals improve future recommendations and platform safety.
-
-Aggregated demand data supports worker skill development and career planning.
-
-Platform Capabilities
-
-Core Marketplace
-
-Capability
-
-Description
-
-Status
-
-Account registration and login
-
-Role-aware account access for platform users
-
-Available
-
-Email verification
-
-Six-digit OTP verification delivered through SMTP
-
-Available
-
-JWT authentication
-
-Protected API access using signed access tokens
-
-Available
-
-Password security
-
-Password hashing with bcrypt
-
-Available
-
-Client dashboard
-
-Task, application, and completion summaries
-
-Available
-
-Worker dashboard
-
-Available, applied, assigned, and completed job summaries
-
-Available
-
-Task posting and discovery
-
-Create tasks and browse work by category and location
-
-Available
-
-Worker applications
-
-Workers apply and clients review candidates
-
-Available / evolving
-
-Profile management
-
-Identity, district, town, role, and worker information
-
-Available / evolving
-
-Notifications
-
-User alerts linked to marketplace activity
-
-Available / evolving
-
-Administrator portal
-
-Separate administrator authentication and management foundation
-
-Available / evolving
-
-Full job state machine
-
-Draft → Open → Assigned → In Progress → Completed
-
-In progress
-
-Job start and completion OTP
-
-Physical-presence confirmation for critical transitions
-
-In progress
-
-Before/after evidence
-
-Photos and supporting proof attached to a job
-
-Planned
-
-Digital invoices
-
-Itemised job records and downloadable invoices
-
-In progress
-
-Reviews and dispute handling
-
-Post-job feedback, moderation, and resolution workflow
-
-In progress
-
-Sandbox payments
-
-Safe payment lifecycle for development and demonstrations
-
-Planned
-
-Intelligence and Growth
-
-Capability
-
-Outcome
-
-Status
-
-Multilingual task understanding
-
-Detect category, subcategory, urgency, and required skills
-
-In progress
-
-Explainable worker matching
-
-Rank candidates and show the reasons behind each match
-
-In progress
-
-Fair-price estimation
-
-Suggest an LKR price range instead of one unexplained value
-
-In progress
-
-Trust and fraud analysis
-
-Present a 0–100 trust breakdown and flag unusual behaviour
-
-In progress
-
-Review sentiment analysis
-
-Extract sentiment and service topics from feedback
-
-Planned
-
-Demand forecasting
-
-Estimate district- and category-level service demand
-
-Planned
-
-Skill-gap recommendations
-
-Suggest skills that could improve worker opportunities
-
-Planned
-
-Voice-assisted task creation
-
-Convert multilingual speech into a structured task
-
-Planned
-
-Image-assisted task creation
-
-Use an image as additional task context
-
-Planned
-
-Emergency service mode
-
-Rapidly match urgent requests with nearby high-trust workers
-
-Planned
-
-User Roles
-
-Client
-
-create and manage service requests;
-
-receive price guidance and worker recommendations;
-
-review worker applications and trust information;
-
-assign a worker and monitor the job timeline;
-
-confirm job start and completion;
-
-view invoices, submit reviews, and raise disputes.
-
-Worker
-
-create a service profile with skills and service areas;
-
-discover relevant local tasks;
-
-apply for work and track application status;
-
-manage assigned and completed jobs;
-
-build a trusted work history and performance record;
-
-receive demand, skill-gap, and career-growth insights.
-
-Business
-
-publish or manage multiple service requirements;
-
-coordinate recurring work and multiple workers;
-
-track workforce activity and operational history;
-
-access business-oriented reporting as the platform evolves.
-
-Administrator
-
-manage users, tasks, categories, disputes, and reports;
-
-review risk flags and moderation queues;
-
-monitor marketplace activity and system health;
-
-access privileged functions through separate role checks;
-
-use SUPER_ADMIN, ADMIN, or SUPPORT_ADMIN permissions.
-
-End-to-End Job Lifecycle
-
+---
+
+## Project Status
+
+> **IWS.LK is under active development.**
+>
+> The current build provides the foundation for authentication, role-based access, marketplace workflows, dashboards, task management, notifications, administrator operations, and MongoDB-backed services. Some workflows are still being validated and integrated, including complete OTP email delivery, notification consistency, full job-state enforcement, payments, and advanced AI/ML capabilities.
+
+The project intentionally distinguishes between implemented functionality and future product vision.
+
+### Status Definitions
+
+| Status | Meaning |
+|---|---|
+| **Available** | Implemented and available in the current application |
+| **In Progress** | Partially implemented, being integrated, or undergoing validation |
+| **Planned** | Part of the product roadmap and not presented as complete |
+
+---
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Problem Statement](#problem-statement)
+- [Proposed Solution](#proposed-solution)
+- [Platform Capabilities](#platform-capabilities)
+- [User Roles](#user-roles)
+- [End-to-End Job Lifecycle](#end-to-end-job-lifecycle)
+- [AI and Machine Learning Layer](#ai-and-machine-learning-layer)
+- [System Architecture](#system-architecture)
+- [Technology Stack](#technology-stack)
+- [Repository Structure](#repository-structure)
+- [Local Development Setup](#local-development-setup)
+- [Environment Configuration](#environment-configuration)
+- [Google OAuth Configuration](#google-oauth-configuration)
+- [Administrator Setup](#administrator-setup)
+- [API Overview](#api-overview)
+- [Testing and Quality](#testing-and-quality)
+- [Security Design](#security-design)
+- [Responsible AI](#responsible-ai)
+- [ML Evaluation Strategy](#ml-evaluation-strategy)
+- [Multilingual Experience](#multilingual-experience)
+- [Demo Workflow](#demo-workflow)
+- [Deployment Checklist](#deployment-checklist)
+- [Roadmap](#roadmap)
+- [Known Limitations](#known-limitations)
+- [What This Project Demonstrates](#what-this-project-demonstrates)
+- [Contributing](#contributing)
+- [License](#license)
+- [Author](#author)
+
+---
+
+# Overview
+
+**IWS.LK** is a full-stack service marketplace and workforce intelligence platform designed specifically for the Sri Lankan context.
+
+The platform aims to help clients discover and hire trusted local workers while providing workers with:
+
+- digital professional profiles;
+- access to relevant local opportunities;
+- structured job tracking;
+- trusted work history;
+- transparent pricing guidance;
+- location-aware job discovery;
+- career and skill-development insights.
+
+IWS.LK combines a transactional marketplace with an intelligence layer designed around:
+
+- multilingual interaction;
+- secure authentication;
+- role-based workflows;
+- location-aware services;
+- explainable worker recommendations;
+- fair-price estimation;
+- trust and fraud analysis;
+- workforce demand intelligence;
+- skill-gap recommendations.
+
+The goal is not simply to provide another job-listing platform.
+
+IWS.LK is designed to answer four important questions:
+
+> **Who should I hire?**  
+> **Why is this worker recommended?**  
+> **What is a reasonable price?**  
+> **How can the platform make the service experience safer and more transparent?**
+
+---
+
+# Problem Statement
+
+Sri Lanka has a large informal and independent workforce. However, both clients and workers face recurring challenges.
+
+### Challenges for Clients
+
+- Difficulty finding reliable workers nearby.
+- Limited visibility into worker skills and experience.
+- Inconsistent service pricing.
+- Lack of structured job tracking.
+- Limited mechanisms for verifying job start and completion.
+- Language barriers during task creation and communication.
+- Difficulty comparing workers beyond basic profiles.
+- Limited trust and safety signals.
+
+### Challenges for Workers
+
+- Difficulty discovering suitable local opportunities.
+- Limited digital representation of skills and experience.
+- Lack of structured work history.
+- Limited visibility into local service demand.
+- Difficulty identifying valuable skills to learn next.
+- Limited access to data-driven career guidance.
+
+### Limitations of Traditional Listing Platforms
+
+Traditional service directories mainly provide:
+
+```text
+Search → Contact → Offline Communication
+````
+
+IWS.LK aims to extend this into:
+
+```text
+Discover
+   ↓
+Understand
+   ↓
+Match
+   ↓
+Assign
+   ↓
+Verify
+   ↓
+Track
+   ↓
+Complete
+   ↓
+Review
+   ↓
+Learn
+```
+
+---
+
+# Proposed Solution
+
+IWS.LK provides a connected workflow for the complete local-service journey.
+
+### Basic Workflow
+
+```text
+Client creates task
+        ↓
+Task validation
+        ↓
+Category / Skill / Urgency detection
+        ↓
+Location analysis
+        ↓
+Fair-price guidance
+        ↓
+Worker discovery / recommendation
+        ↓
+Worker application
+        ↓
+Client selects worker
+        ↓
+Job assignment
+        ↓
+Start verification
+        ↓
+Job execution
+        ↓
+Completion confirmation
+        ↓
+Invoice / Review
+        ↓
+Trust and workforce intelligence
+```
+
+The platform is designed to support English, Tamil, and Sinhala interactions.
+
+---
+
+# Platform Capabilities
+
+## Core Marketplace
+
+| Capability           | Description                              | Status               |
+| -------------------- | ---------------------------------------- | -------------------- |
+| Account Registration | Role-aware user registration             | Available            |
+| Login                | Secure user authentication               | Available            |
+| Email Verification   | Six-digit OTP-based email verification   | In Progress          |
+| JWT Authentication   | Protected API access using signed tokens | Available            |
+| Password Security    | Password hashing using bcrypt            | Available            |
+| Client Dashboard     | Client tasks, applications, and activity | In Progress          |
+| Worker Dashboard     | Worker jobs, applications, and activity  | In Progress          |
+| Task Posting         | Clients can create service requests      | Available            |
+| Task Discovery       | Workers can discover suitable tasks      | Available / Evolving |
+| Worker Applications  | Workers can apply for tasks              | Available / Evolving |
+| Profile Management   | User and worker profile management       | Available / Evolving |
+| Notifications        | Marketplace-related user notifications   | In Progress          |
+| Administrator Portal | Protected administration foundation      | Available / Evolving |
+| Job State Machine    | Structured job lifecycle                 | In Progress          |
+| Start OTP            | Verification before job execution        | In Progress          |
+| Completion OTP       | Verification of job completion           | In Progress          |
+| Evidence Uploads     | Before/after job evidence                | Planned              |
+| Digital Invoices     | Structured invoice generation            | In Progress          |
+| Reviews              | Post-job feedback                        | In Progress          |
+| Dispute Handling     | Job issue and dispute workflow           | In Progress          |
+| Sandbox Payments     | Development payment lifecycle            | Planned              |
+
+---
+
+## Intelligence and Workforce Growth
+
+| Capability                      | Purpose                                        | Status      |
+| ------------------------------- | ---------------------------------------------- | ----------- |
+| Multilingual Task Understanding | Detect category, urgency, skills, and language | In Progress |
+| Worker Matching                 | Rank suitable workers                          | In Progress |
+| Match Explanation               | Explain why a worker was recommended           | In Progress |
+| Fair-Price Estimation           | Suggest an LKR price range                     | In Progress |
+| Trust Analysis                  | Provide interpretable trust signals            | In Progress |
+| Fraud Detection                 | Detect unusual activity                        | In Progress |
+| Review Sentiment                | Analyse service feedback                       | Planned     |
+| Demand Forecasting              | Estimate future service demand                 | Planned     |
+| Skill-Gap Recommendations       | Recommend valuable skills                      | Planned     |
+| Career Recommendations          | Suggest worker growth opportunities            | Planned     |
+| Voice Task Creation             | Convert speech into structured tasks           | Planned     |
+| Image Task Understanding        | Use images as task context                     | Planned     |
+| Emergency Service Mode          | Rapid high-trust worker matching               | Planned     |
+
+---
+
+# User Roles
+
+## Client
+
+Clients can:
+
+* create service requests;
+* describe tasks in multiple languages;
+* receive price guidance;
+* discover suitable workers;
+* review applications;
+* select workers;
+* monitor job progress;
+* confirm job completion;
+* view invoices;
+* submit reviews;
+* raise disputes.
+
+---
+
+## Worker
+
+Workers can:
+
+* create professional profiles;
+* define skills and service areas;
+* discover relevant tasks;
+* apply for jobs;
+* track applications;
+* manage assigned work;
+* maintain a work history;
+* receive notifications;
+* improve their profiles;
+* eventually receive skill-gap and career recommendations.
+
+---
+
+## Business
+
+Businesses are designed to support:
+
+* multiple service requirements;
+* recurring work;
+* multiple workers;
+* workforce coordination;
+* operational reporting.
+
+Business functionality will expand as the platform evolves.
+
+---
+
+## Administrator
+
+Administrators can eventually manage:
+
+* users;
+* tasks;
+* categories;
+* disputes;
+* reports;
+* moderation;
+* trust/risk flags;
+* marketplace activity;
+* platform operations.
+
+Supported administrator roles:
+
+```text
+SUPER_ADMIN
+ADMIN
+SUPPORT_ADMIN
+```
+
+Administrator access is protected through backend role checks.
+
+---
+
+# End-to-End Job Lifecycle
+
+The planned job lifecycle is:
+
+```text
+Draft
+  ↓
+Open
+  ↓
+Assigned
+  ↓
+In Progress
+  ↓
+Awaiting Confirmation
+  ↓
+Completed
+  ↓
+Reviewed
+```
+
+Alternative transitions include:
+
+```text
+Open → Cancelled
+Assigned → Disputed
+In Progress → Disputed
+```
+
+### Lifecycle Diagram
+
+```mermaid
 stateDiagram-v2
     [*] --> Draft
+
     Draft --> Open: Client publishes
+
     Open --> Assigned: Client accepts worker
+
     Assigned --> InProgress: Start OTP verified
+
     InProgress --> AwaitingConfirmation: Worker submits completion
+
     AwaitingConfirmation --> Completed: Client confirms / OTP verified
-    Open --> Cancelled: Client cancels
-    Assigned --> Disputed: Issue reported
-    InProgress --> Disputed: Issue reported
+
     Completed --> Reviewed: Review submitted
 
-Important transitions are designed to be validated by the backend. The frontend must never be treated as the source of authority for role permissions or job status.
+    Open --> Cancelled: Client cancels
 
-AI and Machine Learning Layer
+    Assigned --> Disputed: Issue reported
 
-IWS.LK follows a practical ML-first approach: begin with explainable, testable models that work with limited local data, then improve them as verified marketplace data grows.
+    InProgress --> Disputed: Issue reported
+```
 
-1. Multilingual Task Understanding
+### Security Principle
 
-Purpose: Convert free-form English, Tamil, Sinhala, or mixed-language task descriptions into structured marketplace data.
+The frontend must never be considered the final authority for:
 
-Proposed approach:
+* user roles;
+* permissions;
+* job status;
+* assignment ownership;
+* completion state.
 
-word and character TF-IDF features;
+All critical transitions must be validated by the backend.
 
-calibrated linear classifier for category and urgency;
+---
 
-multilingual keyword and entity extraction;
+# AI and Machine Learning Layer
 
-rule-assisted detection for locations, dates, prices, and skills;
+IWS.LK follows a practical ML-first strategy.
 
-confidence score with a manual fallback for uncertain predictions.
+Instead of immediately depending on large complex models, the platform starts with:
 
-Outputs: category, subcategory, urgency, required skills, detected language, extracted location, and prediction confidence.
+* explainable models;
+* measurable baselines;
+* structured features;
+* rule-assisted intelligence;
+* confidence scores;
+* human-review mechanisms.
 
-2. Explainable Worker Matching
+As verified marketplace data grows, the models can be improved.
 
-Purpose: Rank suitable workers while showing clients why each person was recommended.
+---
 
-Candidate signals:
+## 1. Multilingual Task Understanding
 
-skill compatibility;
+### Purpose
 
-district and distance compatibility;
+Convert free-form task descriptions into structured marketplace information.
 
-current availability;
+Example:
 
-experience and completed-job history;
+```text
+Input:
+"எனக்கு யாழ்ப்பாணத்தில் வீட்டில் wiring வேலை செய்ய வேண்டும்"
+```
 
-rating and trust score;
+Potential output:
 
-response and completion behaviour;
+```json
+{
+  "language": "ta",
+  "category": "Electrical Services",
+  "urgency": "normal",
+  "required_skills": [
+    "wiring"
+  ],
+  "location": "Jaffna"
+}
+```
 
-price compatibility;
+### Proposed Techniques
 
-workload and fairness constraints.
+* word TF-IDF;
+* character TF-IDF;
+* linear classification;
+* multilingual keyword extraction;
+* entity extraction;
+* rule-assisted location detection;
+* confidence scoring.
 
-The API should return both a match percentage and human-readable reasons such as: “Strong skill match, serves your district, and has reliable completion history.”
+### Outputs
 
-3. Fair-Price Estimation
+* category;
+* subcategory;
+* urgency;
+* required skills;
+* detected language;
+* location;
+* prediction confidence.
 
-Purpose: Provide transparent price guidance in Sri Lankan Rupees.
+---
 
-Candidate signals: category, subcategory, district, task scope, urgency, estimated duration, material needs, and historical completed-job prices.
+# 2. Explainable Worker Matching
 
-The model returns a recommended range, expected midpoint, confidence, and important price factors. A range is safer and more realistic than presenting a single value as guaranteed.
+### Purpose
 
-4. Trust Score and Fraud Detection
+Rank workers according to task requirements while explaining the recommendation.
 
-Purpose: Improve marketplace safety without turning an ML score into an unexplained final judgement.
+Potential signals include:
 
-Candidate signals: verified profile data, completed jobs, reviews, cancellation patterns, disputes, repeated accounts, unusual application activity, device/session patterns, and payment anomalies.
+* skill compatibility;
+* district compatibility;
+* distance;
+* availability;
+* completed jobs;
+* experience;
+* rating;
+* trust score;
+* response behaviour;
+* completion behaviour;
+* price compatibility;
+* workload.
 
-The design combines deterministic rules with anomaly detection. High-risk decisions must remain reviewable by an authorised administrator.
+Example response:
 
-5. Review Sentiment and Topic Mining
+```text
+Match Score: 92%
 
-Analyses feedback for sentiment and service topics such as:
+Why recommended?
 
-quality;
+✓ Strong skill match
+✓ Serves your district
+✓ High completion reliability
+✓ Good customer rating
+✓ Available for the requested period
+```
 
-punctuality;
+The platform should avoid presenting a recommendation as an unexplained black-box decision.
 
-pricing;
+---
 
-communication;
+# 3. Fair-Price Estimation
 
-professionalism.
+### Purpose
 
-This provides more meaningful insight than a star rating alone.
+Provide a realistic price range in Sri Lankan Rupees.
 
-6. Geographic Demand Forecasting
+Instead of:
 
-Aggregates privacy-aware task activity by district, town, category, and time period to identify:
+```text
+Price = LKR 6,000
+```
 
-growing service categories;
+the system should eventually provide:
 
-seasonal changes;
+```text
+Estimated Range:
+LKR 4,500 – 7,500
 
-high-demand and low-supply areas;
+Recommended:
+LKR 6,000
 
-potential training and workforce-development opportunities.
+Confidence:
+High
 
-7. Skill-Gap and Career Recommendations
+Factors:
+- Service category
+- District
+- Urgency
+- Task scope
+- Estimated duration
+- Material requirements
+```
 
-Compares a worker's current profile with local demand to recommend realistic next steps, for example:
+Potential model features:
 
-an adjacent high-demand skill;
+* category;
+* subcategory;
+* district;
+* task scope;
+* urgency;
+* estimated duration;
+* materials;
+* historical completed-job prices.
 
-a certification or portfolio improvement;
+The output is guidance, not a guaranteed market price.
 
-a nearby district with stronger demand;
+---
 
-profile changes that may improve matching quality.
+# 4. Trust and Fraud Analysis
 
-AI outputs are recommendations, not guarantees. Predictions should display confidence or contributing factors and allow human review where appropriate.
+### Purpose
 
-System Architecture
+Improve marketplace safety.
 
+Potential signals:
+
+* verified profile;
+* completed jobs;
+* review history;
+* cancellation patterns;
+* disputes;
+* repeated accounts;
+* unusual application behaviour;
+* session/device patterns;
+* payment anomalies.
+
+The design combines:
+
+```text
+Deterministic Rules
+        +
+Anomaly Detection
+        +
+Human Review
+```
+
+Risk scores should not automatically determine suspension or rejection without appropriate review.
+
+---
+
+# 5. Review Sentiment Analysis
+
+Future review intelligence will analyse feedback for:
+
+* overall sentiment;
+* service quality;
+* punctuality;
+* communication;
+* professionalism;
+* pricing;
+* reliability.
+
+Example:
+
+```text
+Review:
+"Worker arrived on time and completed the electrical work very professionally."
+
+Detected:
+
+Sentiment: Positive
+Topics:
+- punctuality
+- quality
+- professionalism
+```
+
+---
+
+# 6. Geographic Demand Forecasting
+
+The platform can aggregate privacy-aware marketplace activity by:
+
+* district;
+* town;
+* category;
+* time period.
+
+This can reveal:
+
+* high-demand services;
+* low-supply categories;
+* seasonal demand;
+* regional skill gaps;
+* workforce-development opportunities.
+
+---
+
+# 7. Skill-Gap and Career Recommendations
+
+Worker profiles can eventually be compared against local demand.
+
+Example:
+
+```text
+Current Skills:
+- Basic Electrical Repair
+- House Wiring
+
+Local Demand:
+- Solar Installation
+- CCTV Installation
+- Electrical Maintenance
+
+Recommendation:
+Consider developing Solar Installation skills.
+```
+
+Recommendations should remain advisory rather than guaranteeing income or employment.
+
+---
+
+# System Architecture
+
+```mermaid
 flowchart TD
-    UI[React + Vite Web App] --> API[FastAPI REST API]
-    API --> AUTH[Authentication and RBAC]
-    API --> MARKET[Marketplace Services]
-    API --> AI[AI and ML Services]
-    AUTH --> DB[(MongoDB Atlas)]
+
+    UI[React + Vite Web App]
+
+    API[FastAPI REST API]
+
+    AUTH[Authentication & RBAC]
+
+    MARKET[Marketplace Services]
+
+    AI[AI / ML Services]
+
+    DB[(MongoDB Atlas)]
+
+    MAIL[SMTP / OAuth Providers]
+
+    STORAGE[Evidence / File Storage]
+
+    UI --> API
+
+    API --> AUTH
+    API --> MARKET
+    API --> AI
+
+    AUTH --> DB
     MARKET --> DB
     AI --> DB
-    AUTH --> MAIL[SMTP and OAuth Providers]
-    MARKET --> STORE[Evidence and Invoice Storage]
 
-Request Flow
+    AUTH --> MAIL
+    MARKET --> STORAGE
+```
 
+---
+
+# Request Flow
+
+```mermaid
 sequenceDiagram
+
     participant User
     participant React
     participant FastAPI
-    participant MongoDB
     participant ML
+    participant MongoDB
 
-    User->>React: Submit task or action
+    User->>React: Submit action
+
     React->>FastAPI: Authenticated API request
-    FastAPI->>FastAPI: Validate role and payload
-    FastAPI->>ML: Request prediction if required
-    ML-->>FastAPI: Score, range, or recommendation
+
+    FastAPI->>FastAPI: Validate payload
+
+    FastAPI->>FastAPI: Validate role
+
+    FastAPI->>ML: Request prediction
+
+    ML-->>FastAPI: Score / recommendation
+
     FastAPI->>MongoDB: Persist authorised change
+
     MongoDB-->>FastAPI: Updated record
+
     FastAPI-->>React: Structured response
-    React-->>User: Status and explanation
 
-Technology Stack
+    React-->>User: Display result
+```
 
-Layer
+---
 
-Technologies
+# Technology Stack
 
-Frontend
+| Layer               | Technology        |
+| ------------------- | ----------------- |
+| Frontend            | React             |
+| Build Tool          | Vite              |
+| Styling             | Tailwind CSS      |
+| Icons               | Lucide Icons      |
+| Backend             | Python 3.12       |
+| API Framework       | FastAPI           |
+| ASGI Server         | Uvicorn           |
+| Validation          | Pydantic          |
+| Database            | MongoDB Atlas     |
+| Authentication      | JWT               |
+| Password Hashing    | bcrypt            |
+| Email Verification  | SMTP + OTP        |
+| OAuth               | Google OAuth      |
+| Machine Learning    | scikit-learn      |
+| Data Processing     | pandas            |
+| Numerical Computing | NumPy             |
+| API Documentation   | OpenAPI / Swagger |
+| Backend Testing     | pytest            |
+| Version Control     | Git / GitHub      |
 
-React, Vite, Tailwind CSS, Lucide Icons, JavaScript/JSX
+---
 
-Backend
+# Repository Structure
 
-Python 3.12, FastAPI, Uvicorn, Pydantic
+The project structure may evolve as additional modules are implemented.
 
-Database
-
-MongoDB Atlas
-
-Authentication
-
-JWT with python-jose, bcrypt, email OTP, Google OAuth integration
-
-Email
-
-Gmail SMTP or another configured SMTP provider
-
-Machine Learning
-
-scikit-learn 1.6.1, pandas 2.2.3, NumPy 1.26.4
-
-API Style
-
-REST with OpenAPI documentation
-
-Testing
-
-pytest and project-configured frontend test/lint tools
-
-Development
-
-Git, GitHub, VS Code
-
-Repository Structure
-
-The exact structure may evolve as modules are completed.
-
+```text
 IWS-LK-Service-Platform_web/
+│
 ├── backend/
+│   │
 │   ├── app/
-│   │   ├── ml/
-│   │   │   ├── data_generator.py
-│   │   │   ├── task_classifier.py
-│   │   │   ├── worker_ranker.py
-│   │   │   ├── price_estimator.py
-│   │   │   ├── trust_fraud_engine.py
-│   │   │   ├── demand_forecaster.py
-│   │   │   ├── review_sentiment.py
-│   │   │   └── career_recommender.py
-│   │   ├── routes/
-│   │   │   ├── ai_routes.py
-│   │   │   ├── auth_routes.py
-│   │   │   ├── client_routes.py
-│   │   │   ├── task_routes.py
-│   │   │   └── worker_routes.py
+│   │   ├── core/
 │   │   ├── models/
 │   │   ├── schemas/
+│   │   ├── routes/
 │   │   ├── services/
-│   │   └── core/
+│   │   │
+│   │   └── ml/
+│   │       ├── data_generator.py
+│   │       ├── task_classifier.py
+│   │       ├── worker_ranker.py
+│   │       ├── price_estimator.py
+│   │       ├── trust_fraud_engine.py
+│   │       ├── demand_forecaster.py
+│   │       ├── review_sentiment.py
+│   │       └── career_recommender.py
+│   │
 │   ├── scripts/
 │   │   └── create_admin.py
+│   │
 │   ├── tests/
+│   │
 │   ├── main.py
 │   ├── requirements.txt
 │   └── .env.example
+│
 ├── frontend/
+│   │
 │   ├── src/
 │   │   ├── components/
 │   │   ├── context/
-│   │   │   └── LanguageContext.jsx
 │   │   ├── pages/
 │   │   ├── services/
 │   │   │   └── api.js
 │   │   ├── App.jsx
 │   │   └── main.jsx
+│   │
 │   ├── public/
 │   ├── package.json
 │   └── .env.example
+│
 ├── docs/
 │   └── screenshots/
+│
 ├── .gitignore
 ├── LICENSE
 └── README.md
+```
 
-Do not commit virtual environments, trained-model caches, uploaded user evidence, or secret .env files.
+---
 
-Local Development Setup
+# Local Development Setup
 
-Prerequisites
+## Prerequisites
 
-Python 3.12+
+Install:
 
-Node.js 18+ and npm
+* Python 3.12+
+* Node.js 18+
+* npm
+* Git
+* MongoDB Atlas or compatible MongoDB instance
+* SMTP credentials for email verification
+* Google OAuth credentials if Google Login is enabled
 
-MongoDB Atlas account or a compatible MongoDB instance
+---
 
-SMTP credentials for email delivery
+# 1. Clone the Repository
 
-Google Cloud OAuth credentials if Google Login is enabled
-
-Git
-
-1. Clone the Repository
-
+```bash
 git clone https://github.com/YOUR_GITHUB_USERNAME/IWS-LK-Service-Platform.git
+
 cd IWS-LK-Service-Platform
+```
 
-Replace the example URL with the real repository URL.
+Replace the placeholder repository URL with the actual repository.
 
-2. Start the Backend — Windows PowerShell
+---
 
+# 2. Backend Setup — Windows PowerShell
+
+```powershell
 cd backend
+
 py -3.12 -m venv venv
+
 .\venv\Scripts\Activate.ps1
+
 python -m pip install --upgrade pip
+
 pip install -r requirements.txt
+```
+
+Start FastAPI:
+
+```powershell
 python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
+```
 
-3. Start the Backend — macOS/Linux
+---
 
+# 3. Backend Setup — macOS/Linux
+
+```bash
 cd backend
+
 python3.12 -m venv venv
+
 source venv/bin/activate
+
 python -m pip install --upgrade pip
+
 pip install -r requirements.txt
+```
+
+Start FastAPI:
+
+```bash
 python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
+```
 
-Backend URLs:
+---
 
-API: http://127.0.0.1:8000
+# Backend URLs
 
-Swagger UI: http://127.0.0.1:8000/docs
+API:
 
-ReDoc: http://127.0.0.1:8000/redoc
+```text
+http://127.0.0.1:8000
+```
 
-4. Start the Frontend
+Swagger:
 
-Open a second terminal:
+```text
+http://127.0.0.1:8000/docs
+```
 
+ReDoc:
+
+```text
+http://127.0.0.1:8000/redoc
+```
+
+---
+
+# 4. Frontend Setup
+
+Open a second terminal.
+
+```bash
 cd frontend
+
 npm install
+
 npm run dev
+```
 
-Frontend URL:
+Frontend:
 
+```text
 http://localhost:5173
+```
 
-Connection Troubleshooting
+---
 
-If the browser shows ERR_CONNECTION_REFUSED for 127.0.0.1:8000, the frontend is running but FastAPI is not reachable. Confirm that:
+# Backend + Frontend Architecture
 
-the backend virtual environment is active;
+During local development:
 
-dependencies were installed without errors;
+```text
+React / Vite
+localhost:5173
+       │
+       │ REST API
+       ▼
+FastAPI
+127.0.0.1:8000
+       │
+       ▼
+MongoDB Atlas
+```
 
-Uvicorn is running on port 8000;
+---
 
-VITE_API_BASE_URL matches the backend address;
+# Connection Troubleshooting
 
-the configured frontend origins are allowed by backend CORS settings.
+If the browser shows:
 
-Environment Configuration
+```text
+ERR_CONNECTION_REFUSED
+```
 
-Create local .env files from committed .env.example templates. Variable names must match the implementation in the repository.
+for:
 
-Backend Example — backend/.env
+```text
+127.0.0.1:8000
+```
 
+check:
+
+1. Backend virtual environment is activated.
+2. FastAPI dependencies are installed.
+3. Uvicorn is running.
+4. Port `8000` is available.
+5. Frontend API URL is correct.
+6. CORS allows the frontend origin.
+7. MongoDB connection is available.
+
+---
+
+# Environment Configuration
+
+Create local `.env` files using the `.env.example` templates.
+
+Do not commit real `.env` files.
+
+---
+
+## Backend `.env`
+
+Example:
+
+```env
 APP_ENV=development
 APP_NAME=IWS.LK
+
 FRONTEND_URL=http://localhost:5173
 
 MONGODB_URI=mongodb+srv://YOUR_USERNAME:YOUR_PASSWORD@YOUR_CLUSTER/
@@ -721,647 +995,1002 @@ ACCESS_TOKEN_EXPIRE_MINUTES=60
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
 SMTP_USERNAME=YOUR_SMTP_EMAIL
-SMTP_PASSWORD=YOUR_APP_PASSWORD
+SMTP_PASSWORD=YOUR_GMAIL_APP_PASSWORD
 SMTP_FROM_EMAIL=YOUR_SMTP_EMAIL
+SMTP_FROM_NAME=IWS.LK
 
 GOOGLE_CLIENT_ID=YOUR_GOOGLE_CLIENT_ID
 GOOGLE_CLIENT_SECRET=YOUR_GOOGLE_CLIENT_SECRET
 GOOGLE_REDIRECT_URI=http://127.0.0.1:8000/auth/google/callback
+```
 
-Frontend Example — frontend/.env
+---
 
+# Frontend `.env`
+
+```env
 VITE_API_BASE_URL=http://127.0.0.1:8000
+
 VITE_GOOGLE_CLIENT_ID=YOUR_GOOGLE_CLIENT_ID
+```
 
-Secret Handling Rules
+---
 
-Never commit .env files.
+# Secret Management
 
-Never place passwords, JWT secrets, SMTP app passwords, database credentials, or OAuth client secrets in the README.
+Never commit:
 
-Keep only safe placeholder values in .env.example.
+```text
+.env
+```
 
-Rotate any credential accidentally committed to Git history.
+or credentials containing:
 
-Use different credentials and redirect URLs for development and production.
+* MongoDB passwords;
+* SMTP passwords;
+* Gmail App Passwords;
+* JWT secrets;
+* Google OAuth client secrets;
+* API keys.
 
-Google OAuth Configuration
+Use:
 
-Create a Web application OAuth client in Google Cloud.
+```text
+.env.example
+```
 
-Recommended local development values:
+for safe placeholders.
 
-Authorised JavaScript Origins
+---
 
+# Email OTP Configuration
+
+IWS.LK uses six-digit OTP verification for email verification.
+
+The intended flow is:
+
+```text
+Registration
+     ↓
+Generate OTP
+     ↓
+Store OTP securely
+     ↓
+Send OTP through SMTP
+     ↓
+User receives email
+     ↓
+Enter OTP
+     ↓
+Backend validates OTP
+     ↓
+Email verified
+```
+
+### Gmail SMTP
+
+When Gmail is used, the SMTP password should be a **Google App Password**, not the normal Gmail account password.
+
+Example:
+
+```env
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USERNAME=your-email@gmail.com
+SMTP_PASSWORD=your-app-password
+SMTP_FROM_EMAIL=your-email@gmail.com
+SMTP_FROM_NAME=IWS.LK
+```
+
+The SMTP credentials must remain on the backend.
+
+---
+
+# OTP Security
+
+OTP implementation is designed around:
+
+* six-digit codes;
+* short expiration periods;
+* single-use verification;
+* invalidation of previous OTPs;
+* failed-attempt limits;
+* resend cooldown;
+* backend-side validation;
+* secure credential handling.
+
+The frontend must never be treated as the authority for OTP validity.
+
+---
+
+# Google OAuth Configuration
+
+If Google Login is enabled, create a Web Application OAuth client in Google Cloud.
+
+## Authorised JavaScript Origins
+
+```text
 http://localhost:5173
 http://127.0.0.1:5173
+```
 
-Authorised Redirect URIs
+## Authorised Redirect URIs
 
+```text
 http://127.0.0.1:8000/auth/google/callback
 http://localhost:8000/auth/google/callback
+```
 
-The redirect URI must exactly match the callback route used by the backend, including scheme, host, port, and path. Add the final HTTPS frontend and backend domains separately when deploying.
+The redirect URI must exactly match the backend callback configuration.
 
-Administrator Setup
+For production, configure separate HTTPS origins and redirect URLs.
 
-Administrators must be created through a protected bootstrap process. There should be no public administrator registration form.
+---
 
-From the backend directory on Windows:
+# Administrator Setup
 
-.\venv\Scripts\python.exe scripts\create_admin.py
+Administrator registration should not be publicly available.
 
-On macOS/Linux:
+Administrators should be created through a protected bootstrap process.
 
+From the backend directory:
+
+### Windows
+
+```powershell
+.\venv\Scripts\python.exe scripts/create_admin.py
+```
+
+### macOS/Linux
+
+```bash
 ./venv/bin/python scripts/create_admin.py
+```
 
-The script prompts for:
+The bootstrap process can create:
 
-first and last name;
-
-administrator email;
-
-role: SUPER_ADMIN, ADMIN, or SUPPORT_ADMIN;
-
-a strong password entered without displaying it.
+```text
+SUPER_ADMIN
+ADMIN
+SUPPORT_ADMIN
+```
 
 Administrator login:
 
+```text
 http://localhost:5173/admin/login
+```
 
-Recommended Production Controls
+---
 
-allow the first SUPER_ADMIN only through a one-time bootstrap command;
+# Recommended Production Administrator Controls
 
-restrict creation of additional administrators to a SUPER_ADMIN;
+Before production:
 
-require backend role checks on every administrator endpoint;
+* restrict `SUPER_ADMIN` creation;
+* require backend role validation;
+* rate-limit administrator login;
+* maintain audit logs;
+* enable MFA;
+* restrict privileged operations;
+* use least-privilege database access.
 
-rate-limit administrator login attempts;
+---
 
-enable audit logging for privileged actions;
+# API Overview
 
-require MFA before a public production launch.
+FastAPI automatically exposes OpenAPI documentation.
 
-API Overview
+Swagger:
 
-FastAPI automatically exposes interactive OpenAPI documentation at /docs while the backend is running.
+```text
+http://127.0.0.1:8000/docs
+```
 
-Core Endpoint Groups
+The generated OpenAPI documentation should be treated as the source of truth for currently implemented endpoints.
 
-Group
+---
 
-Example responsibility
+## Core Endpoint Groups
 
-/auth
+| Endpoint Group   | Responsibility                                                  |
+| ---------------- | --------------------------------------------------------------- |
+| `/auth`          | Registration, login, OTP verification, password recovery, OAuth |
+| `/users`         | User profile and account operations                             |
+| `/tasks`         | Task creation, discovery, and lifecycle                         |
+| `/applications`  | Worker applications and client decisions                        |
+| `/workers`       | Worker profiles, availability, and recommendations              |
+| `/clients`       | Client-related operations and dashboard data                    |
+| `/notifications` | Notifications and read state                                    |
+| `/messages`      | Job-related communication                                       |
+| `/reviews`       | Reviews and feedback                                            |
+| `/admin`         | Protected administrator operations                              |
+| `/ai`            | AI/ML inference services                                        |
 
-registration, login, verification, password recovery, OAuth
+Endpoint availability may change as development continues.
 
-/users
+---
 
-authenticated user profile and account settings
+# API Design Principles
 
-/tasks
+The API should enforce:
 
-task creation, discovery, lifecycle actions, evidence
+* authentication;
+* authorization;
+* payload validation;
+* role-based permissions;
+* resource ownership;
+* job-state validation;
+* rate limits for sensitive operations;
+* consistent response schemas;
+* meaningful HTTP status codes.
 
-/applications
+The frontend should never bypass backend authorization.
 
-worker applications and client decisions
+---
 
-/workers
+# Testing and Quality
 
-worker profiles, availability, recommendations, trust data
+## Backend Tests
 
-/clients
-
-client dashboard, bookmarks, invoices, emergency requests
-
-/notifications
-
-user notification list and read state
-
-/messages
-
-job-linked communication
-
-/reviews
-
-ratings, reviews, and sentiment workflow
-
-/admin
-
-protected administration and moderation operations
-
-/ai
-
-ML inference and workforce-intelligence endpoints
-
-Proposed AI Endpoints
-
-POST /ai/task-understanding
-POST /ai/worker-recommendations
-POST /ai/price-estimate
-POST /ai/risk-score
-GET  /ai/demand-forecast
-GET  /ai/skill-recommendations
-POST /ai/sentiment-analysis
-POST /ai/emergency-match
-
-Endpoint availability depends on the active implementation phase. Treat generated OpenAPI documentation as the source of truth for the current build.
-
-Example AI Response Shape
-
-{
-  "prediction": {
-    "category": "Electrical Services",
-    "urgency": "high",
-    "confidence": 0.91
-  },
-  "required_skills": ["wiring", "fault diagnosis"],
-  "price_guidance_lkr": {
-    "minimum": 4500,
-    "recommended": 6000,
-    "maximum": 7500
-  },
-  "explanation": [
-    "Urgent same-day request",
-    "Electrical fault diagnosis required",
-    "Price adjusted for the selected district"
-  ]
-}
-
-This is an illustrative contract. Keep the README example synchronised with the actual API schema.
-
-Testing and Quality
-
-Backend
-
+```bash
 cd backend
+
 pytest -q
+```
 
-Recommended coverage:
+Recommended backend test coverage:
 
-authentication and email verification;
+* registration;
+* login;
+* email verification;
+* OTP generation;
+* OTP expiry;
+* OTP attempt limits;
+* JWT validation;
+* role-based access;
+* task creation;
+* task validation;
+* worker applications;
+* assignment permissions;
+* job-state transitions;
+* notifications;
+* reviews;
+* invoices;
+* administrator permissions;
+* AI endpoint validation.
 
-JWT expiry and role-based access control;
+---
 
-task payload and location validation;
+# Frontend Quality Checks
 
-permitted and rejected job-state transitions;
-
-OTP generation, expiry, attempt limits, and one-time use;
-
-application and assignment permissions;
-
-AI endpoint input validation and output schema;
-
-invoice, review, dispute, and notification permissions;
-
-administrator access boundaries.
-
-Frontend
-
-Use the scripts configured in frontend/package.json:
-
+```bash
 cd frontend
+
 npm run lint
+
 npm run build
+```
 
-If automated frontend tests are configured:
+If frontend tests are configured:
 
+```bash
 npm run test
+```
+
+---
+
+# End-to-End Acceptance Test
+
+A complete acceptance flow should eventually verify:
+
+```text
+1. Register client
+        ↓
+2. Verify email
+        ↓
+3. Login
+        ↓
+4. Open client dashboard
+        ↓
+5. Create task
+        ↓
+6. AI task understanding
+        ↓
+7. Worker discovers task
+        ↓
+8. Worker applies
+        ↓
+9. Client selects worker
+        ↓
+10. Start OTP
+        ↓
+11. Job execution
+        ↓
+12. Completion confirmation
+        ↓
+13. Invoice
+        ↓
+14. Review
+        ↓
+15. Notification
+        ↓
+16. Trust / intelligence update
+```
+
+---
+
+# Security Design
+
+## Authentication
+
+The platform uses:
+
+* bcrypt password hashing;
+* JWT access tokens;
+* token expiry;
+* email verification;
+* OTP-based verification;
+* Google OAuth integration.
+
+---
+
+## Authorisation
+
+Role-based access should be enforced on the backend.
+
+Example roles:
+
+```text
+CLIENT
+WORKER
+BUSINESS
+ADMIN
+SUPER_ADMIN
+SUPPORT_ADMIN
+```
+
+A user should only access resources they are authorised to access.
+
+---
+
+# API and Data Protection
+
+The system should:
+
+* validate every request;
+* enforce resource ownership;
+* reject invalid job-state transitions;
+* protect authentication endpoints with rate limits;
+* protect OTP endpoints from abuse;
+* restrict upload file types;
+* restrict upload sizes;
+* avoid exposing precise worker/client locations unnecessarily;
+* redact secrets from logs;
+* use least-privilege database credentials;
+* configure explicit CORS origins;
+* use HTTPS in production.
+
+---
+
+# Responsible AI
+
+AI features are designed as decision-support tools rather than unquestionable automated authorities.
+
+The platform should:
+
+* provide explanations for important recommendations;
+* display confidence where appropriate;
+* avoid protected attributes in worker ranking;
+* allow correction of inaccurate profile information;
+* provide human review for high-risk decisions;
+* monitor model performance across languages;
+* monitor regional performance;
+* version datasets and models;
+* document model limitations;
+* avoid claiming guaranteed outcomes.
+
+---
+
+# ML Evaluation Strategy
+
+No accuracy or performance claim should be published until it is generated through reproducible evaluation.
+
+| Model                  | Primary Metrics                  | Additional Checks                 |
+| ---------------------- | -------------------------------- | --------------------------------- |
+| Task Classification    | Macro F1, Precision, Recall      | English / Tamil / Sinhala / Mixed |
+| Entity Extraction      | Precision, Recall, F1            | Location and skill errors         |
+| Worker Ranking         | Precision@K, Recall@K, NDCG@K    | Regional fairness                 |
+| Price Estimation       | MAE, RMSE, Median Absolute Error | Interval coverage                 |
+| Fraud Detection        | Precision, Recall, PR-AUC        | False-positive rate               |
+| Sentiment Analysis     | Macro F1                         | Language and topic performance    |
+| Demand Forecasting     | MAE, RMSE, MAPE                  | Seasonal backtesting              |
+| Career Recommendations | Relevance / Acceptance Rate      | Opportunity fairness              |
+
+---
+
+# ML Pipeline Principles
+
+```text
+Raw Data
+   ↓
+Validation
+   ↓
+Cleaning
+   ↓
+Feature Engineering
+   ↓
+Train / Validation / Test Split
+   ↓
+Baseline Model
+   ↓
+Candidate Model
+   ↓
+Evaluation
+   ↓
+Error Analysis
+   ↓
+Model Versioning
+   ↓
+Deployment
+   ↓
+Monitoring
+```
 
-End-to-End Acceptance Flow
+Important principles:
 
-Register and verify a client account.
+1. Prevent user/task data leakage.
+2. Maintain versioned datasets.
+3. Keep baseline models.
+4. Evaluate across languages.
+5. Evaluate across districts.
+6. Track confidence.
+7. Analyse failure cases.
+8. Monitor model drift.
+9. Keep human review for sensitive decisions.
 
-Register and verify a worker account.
+Synthetic data may be useful for development, but it must not be used to make unsupported real-world performance claims.
 
-Create a task using English, Tamil, or Sinhala input.
+---
 
-Validate category, urgency, location, and price guidance.
+# Multilingual Experience
 
-Apply as a worker and accept the application as the client.
+IWS.LK is designed for:
 
-Verify the start OTP and move the task to IN_PROGRESS.
+```text
+English — EN
+Tamil   — TA
+Sinhala — SI
+```
 
-Submit completion evidence and confirm completion.
+The frontend should use shared translation keys rather than hard-coded text.
 
-Generate or view the invoice.
+Every screen should provide translations for:
 
-Submit a review and verify the sentiment workflow.
+* navigation;
+* headings;
+* form labels;
+* placeholders;
+* validation messages;
+* buttons;
+* status labels;
+* notifications;
+* success messages;
+* error messages;
+* empty states;
+* loading states;
+* AI explanations.
 
-Confirm that dashboards and notifications show consistent state.
+Avoid displaying raw internal keys such as:
 
-Security Design
+```text
+availableJobs
+completedTasks
+welcomeBack
+```
 
-Authentication and Authorisation
+to users.
 
-bcrypt password hashing;
+---
 
-signed JWT access tokens with expiry;
+# Location-Aware Services
 
-verified-email requirements for sensitive actions;
+The platform is designed around Sri Lankan geographic context.
 
-one-time and time-limited OTP values;
+Potential location signals include:
 
-role checks enforced by the API;
+* province;
+* district;
+* town;
+* service area;
+* approximate distance.
 
-separate administrator entry point;
+Location information should be handled carefully.
 
-auditable privileged operations.
+Precise addresses should not be exposed unnecessarily before assignment or confirmation.
 
-API and Data Protection
+---
 
-validate all request payloads with typed schemas;
+# Demo Workflow
 
-reject invalid task-state transitions server-side;
+For a portfolio demonstration, the recommended story is:
 
-apply rate limits to login, OTP, password reset, and AI endpoints;
+## 1. Client Login
 
-restrict uploads by file type and size;
+Demonstrate:
 
-avoid exposing exact worker or client locations before assignment;
+* secure login;
+* JWT authentication;
+* client dashboard.
 
-redact secrets and personal data from logs;
+---
 
-create least-privilege database and deployment accounts;
+## 2. Multilingual Task Creation
 
-configure CORS with explicit trusted origins;
+Create a realistic task using:
 
-use HTTPS and secure cookies or hardened token storage in production.
+* English;
+* Tamil;
+* Sinhala.
 
-Responsible AI
+---
 
-show factors or explanations for important scores;
+## 3. AI Assistance
 
-monitor language and district-level performance differences;
+Demonstrate:
 
-avoid using protected personal traits for ranking;
+```text
+Category
+Urgency
+Required Skills
+Location
+Price Guidance
+Confidence
+```
 
-allow correction of inaccurate profile data;
+---
 
-keep human review for fraud, suspension, and dispute decisions;
+## 4. Worker Discovery
 
-version datasets and models for reproducibility;
+Show:
 
-collect user data only with a clear operational purpose.
+```text
+Worker
+Match Percentage
+Skills
+Experience
+Rating
+Trust Information
+Recommendation Reasons
+```
 
-ML Evaluation Strategy
+---
 
-No accuracy value should be published until it is produced by a reproducible evaluation on a versioned hold-out dataset.
+## 5. Worker Application
 
-Model
+Switch to worker role and apply for the task.
 
-Primary Metrics
+---
 
-Additional Checks
+## 6. Client Selection
 
-Task classification
+Client reviews applicants and selects a worker.
 
-Macro F1, per-class precision and recall
+---
 
-Results by English, Tamil, Sinhala, and mixed input
+## 7. Verified Job Lifecycle
 
-Entity extraction
+Demonstrate:
 
-Entity-level precision, recall, F1
+```text
+Assigned
+   ↓
+Start OTP
+   ↓
+In Progress
+   ↓
+Completion
+   ↓
+Confirmation
+```
 
-Location and skill error analysis
+---
 
-Worker ranking
+## 8. Trust Loop
 
-Precision@K, Recall@K, NDCG@K
+Show:
 
-Explanation validity and regional fairness
+```text
+Invoice
+   ↓
+Review
+   ↓
+Notification
+   ↓
+Trust / Performance Update
+```
 
-Price estimation
+---
 
-MAE, RMSE, median absolute error
+## 9. Workforce Intelligence
 
-Interval coverage and district/category slices
+Demonstrate future-facing features such as:
 
-Trust/fraud detection
+* demand insights;
+* skill-gap recommendations;
+* career recommendations.
 
-Precision, recall, PR-AUC, false-positive rate
+---
 
-Manual-review burden and drift
+# Recommended Screenshots
 
-Review sentiment
+Store screenshots under:
 
-Macro F1 and confusion matrix
+```text
+docs/screenshots/
+```
 
-Results by language and topic
+Suggested screenshots:
 
-Demand forecasting
+| File                   | Screen                    |
+| ---------------------- | ------------------------- |
+| `login.png`            | Main authentication       |
+| `client-dashboard.png` | Client dashboard          |
+| `worker-dashboard.png` | Worker dashboard          |
+| `task-discovery.png`   | Task discovery            |
+| `post-task-ai.png`     | AI-assisted task creation |
+| `job-lifecycle.png`    | Job lifecycle             |
+| `worker-profile.png`   | Worker profile            |
+| `admin-dashboard.png`  | Administrator dashboard   |
 
-MAE, RMSE, MAPE where appropriate
+Only include screenshots from the actual working build.
 
-Seasonal and district-level backtesting
+---
 
-Career recommendations
+# Deployment Checklist
 
-Offline relevance and acceptance rate
+Before public deployment:
 
-Opportunity fairness and outcome tracking
+### Application
 
-ML Pipeline Principles
+* [ ] Replace placeholder repository links.
+* [ ] Configure production frontend URL.
+* [ ] Configure production backend URL.
+* [ ] Configure HTTPS.
+* [ ] Configure production CORS.
+* [ ] Configure environment secrets.
+* [ ] Disable development debug output.
 
-Validate raw records and remove unsafe or corrupted examples.
+### Database
 
-Split data to prevent the same user or task leaking across train and test sets.
+* [ ] Configure production MongoDB.
+* [ ] Use least-privilege credentials.
+* [ ] Create required indexes.
+* [ ] Configure backups.
+* [ ] Avoid exposing database credentials.
 
-Keep a simple rules or frequency baseline.
+### Authentication
 
-Train the candidate model using versioned configuration.
+* [ ] Rotate development secrets.
+* [ ] Configure production JWT secret.
+* [ ] Configure Google OAuth production URLs.
+* [ ] Enable appropriate session/token protections.
+* [ ] Enable MFA for administrators.
 
-Evaluate by class, language, district, and time period.
+### Email
 
-Save the model together with feature definitions and metadata.
+* [ ] Configure production SMTP.
+* [ ] Verify sender identity.
+* [ ] Test OTP delivery.
+* [ ] Configure resend limits.
+* [ ] Configure OTP expiration.
+* [ ] Never expose SMTP credentials.
 
-Load the model once during application startup.
+### Security
 
-Monitor confidence, failure cases, and drift after deployment.
+* [ ] Rate-limit login.
+* [ ] Rate-limit OTP.
+* [ ] Rate-limit password recovery.
+* [ ] Restrict file uploads.
+* [ ] Validate all API inputs.
+* [ ] Audit privileged actions.
+* [ ] Redact sensitive logs.
 
-Synthetic Sri Lankan examples may help bootstrap development, but final performance claims must use representative, consented, and carefully reviewed data.
+### AI/ML
 
-Multilingual Experience
+* [ ] Version datasets.
+* [ ] Evaluate models.
+* [ ] Document limitations.
+* [ ] Monitor drift.
+* [ ] Evaluate language performance.
+* [ ] Evaluate regional performance.
+* [ ] Keep human review for high-risk decisions.
 
-The frontend language system is designed around shared translation keys rather than hard-coded page text.
+---
 
-Supported interface languages:
+# Roadmap
 
-English (EN)
+## Phase 0 — Stability and Correctness
 
-Tamil — தமிழ் (TA)
+### Foundation
 
-Sinhala — සිංහල (SI)
+* React + Vite frontend
+* FastAPI backend
+* MongoDB Atlas integration
+* JWT authentication
+* Password hashing
+* Email OTP foundation
+* Client dashboard foundation
+* Worker dashboard foundation
+* Administrator foundation
 
-Every new screen should include translations for:
+### Stability
 
-navigation and headings;
+* Complete OTP email delivery validation
+* Complete notification API consistency
+* Resolve dashboard API contracts
+* Centralised 401/session handling
+* Strengthen validation
+* Remove browser-console errors
+* Improve API error handling
+* Complete translation-key cleanup
 
-form labels, placeholders, and validation;
+---
 
-status names and action buttons;
+# Phase 1 — Complete Marketplace Engine
 
-empty, loading, success, and error states;
+* Complete job state machine
+* Worker application workflow
+* Worker selection
+* Start OTP
+* Completion OTP
+* Before/after evidence
+* Job-linked messaging
+* Notifications
+* Digital invoices
+* Reviews
+* Disputes
+* Moderation
+* Sandbox payments
+* Complete English/Tamil/Sinhala translations
+
+---
 
-notifications and confirmation messages;
+# Phase 2 — Core AI Models
 
-AI explanations and price guidance.
+* Multilingual task classification
+* Entity extraction
+* Explainable worker matching
+* Fair-price regression
+* Trust-score breakdown
+* Fraud anomaly detection
+* Versioned training datasets
+* Model evaluation reports
+* Schema-validated inference APIs
 
-Avoid displaying raw internal keys such as availableJobs, completedTasks, or welcomeBack in the user interface. Translation keys should always resolve to readable text.
+---
 
-Demo Workflow
+# Phase 3 — Advanced Workforce Intelligence
 
-For a portfolio demonstration, use a short story that shows both engineering depth and real-world value:
-
-Client login — show secure authentication and the client dashboard.
-
-Multilingual task creation — enter a realistic service request in Tamil or Sinhala.
-
-AI assistance — display the detected category, urgency, skills, and fair-price range.
-
-Worker discovery — show recommended workers with match percentage and explanation.
-
-Worker application — switch roles and apply for the task.
-
-Client selection — accept the worker and create the assignment.
-
-Verified job lifecycle — demonstrate start OTP, progress state, and completion confirmation.
-
-Trust loop — show invoice, review, trust-score update, and notification history.
-
-Workforce intelligence — show demand or skill-gap insights as the forward-looking feature.
-
-Recommended Screenshots
-
-Add current screenshots to docs/screenshots/ and include only pages that work in the recorded build:
-
-Suggested file
-
-Screen
-
-login.png
-
-Main authentication page
-
-client-dashboard.png
-
-Client statistics and recent tasks
-
-worker-dashboard.png
-
-Worker job and application overview
-
-task-discovery.png
-
-Search, category, and district filters
-
-post-task-ai.png
-
-AI-assisted task composer
-
-job-lifecycle.png
-
-Assigned or in-progress job workflow
-
-worker-profile.png
-
-Skills, performance, and trust information
-
-admin-dashboard.png
-
-Protected administration portal
-
-After adding the files, place a compact screenshot gallery near the top of this README.
-
-Deployment Checklist
-
-Before a public demo or production deployment:
-
-replace all placeholder links and repository names;
-
-confirm backend and frontend production URLs;
-
-restrict CORS to approved HTTPS domains;
-
-move secrets to the deployment provider's secret manager;
-
-rotate all development passwords and OAuth secrets;
-
-configure production Google OAuth origins and callbacks;
-
-create MongoDB indexes and least-privilege credentials;
-
-disable development debug output;
-
-enable structured logs, health checks, and error monitoring;
-
-add rate limiting and upload constraints;
-
-run backend tests, frontend linting, and production build;
-
-verify all three interface languages;
-
-seed only non-sensitive demonstration data;
-
-publish model metrics only after reproducible evaluation;
-
-add a privacy policy, terms, support channel, and data-retention policy.
-
-Roadmap
-
-Phase 0 — Stability and Correctness
-
-React and FastAPI application foundation
-
-MongoDB integration
-
-JWT and password-hashing foundation
-
-Email OTP foundation
-
-Client and worker dashboard foundation
-
-Administrator bootstrap foundation
-
-complete UI label and translation-key cleanup
-
-complete centralised 401/session handling
-
-strengthen task, location, and status validation
-
-eliminate browser-console errors and warning noise
-
-Phase 1 — Complete Marketplace Engine
-
-enforce the complete job state machine
-
-complete worker application and selection flows
-
-add start and completion OTP verification
-
-add before/after evidence uploads
-
-complete notifications and job-linked messaging
-
-add invoices, reviews, disputes, and moderation
-
-integrate sandbox payments
-
-complete English, Tamil, and Sinhala dictionaries
-
-Phase 2 — Core AI Models
-
-multilingual task classification and entity extraction
-
-hybrid explainable worker matching
-
-dynamic fair-price regression with confidence range
-
-trust-score breakdown and fraud anomaly detection
-
-versioned training data and evaluation reports
-
-monitored and schema-validated AI inference endpoints
-
-Phase 3 — Advanced Workforce Intelligence
-
-voice- and image-assisted task composer
-
-review sentiment and topic mining
-
-district/category demand forecasting and heatmap
-
-worker skill-gap and career recommendations
-
-emergency service mode with high-trust matching
-
-production payments, observability, privacy, and safety controls
-
-Known Limitations
-
-AI model quality depends on the size, representativeness, and cleanliness of available Sri Lankan service data.
-
-Synthetic data is useful for prototyping but cannot prove real-world model performance.
-
-Tamil, Sinhala, English, and mixed-language text require separate error analysis.
-
-Fair-price guidance can support negotiation but cannot guarantee a final market price.
-
-Trust and fraud scores must support human judgement, not automatically replace it.
-
-Location features require privacy controls and must not expose precise addresses too early.
-
-Payment, emergency, and high-risk workflows need additional legal, operational, and security review before production use.
-
-What This Project Demonstrates
-
-For engineering teams and recruiters, IWS.LK demonstrates practical experience across:
-
-full-stack architecture with React, FastAPI, and MongoDB;
-
-REST API design, validation, and OpenAPI documentation;
-
-JWT authentication, email verification, OAuth, and role-based access;
-
-stateful marketplace and multi-role workflow design;
-
-multilingual user-interface architecture;
-
-explainable recommendation and pricing systems;
-
-applied ML model design and evaluation planning;
-
-data privacy, responsible AI, fraud-risk, and trust considerations;
-
-testing, deployment readiness, and product-oriented problem solving;
-
-designing technology for a specific local economic and language context.
-
-This is not presented as a collection of disconnected ML notebooks. The intelligence layer is designed to operate inside a real transactional product with users, permissions, state transitions, auditability, and measurable outcomes.
-
-Contributing
+* Voice-assisted task creation
+* Image-assisted task creation
+* Review sentiment analysis
+* Review topic mining
+* District demand forecasting
+* Service demand heatmaps
+* Skill-gap recommendations
+* Career recommendations
+* Emergency service mode
+* Production payment integration
+* Advanced monitoring
+* Privacy and safety controls
+
+---
+
+# Known Limitations
+
+IWS.LK is still under active development.
+
+Current limitations may include:
+
+* AI model quality depends on available Sri Lankan service data.
+* Synthetic data cannot prove real-world model performance.
+* Multilingual NLP requires additional language-specific evaluation.
+* Fair-price estimates are guidance rather than guaranteed prices.
+* Trust scores should not replace human judgement.
+* Fraud detection requires sufficient behavioural data.
+* Location features require additional privacy controls.
+* Payment workflows require further security and compliance review.
+* Emergency-response functionality requires operational safeguards.
+* Some marketplace workflows are still being integrated.
+* API contracts may evolve while the system is under development.
+
+---
+
+# What This Project Demonstrates
+
+IWS.LK demonstrates practical engineering across multiple areas.
+
+## Full-Stack Engineering
+
+* React;
+* Vite;
+* Tailwind CSS;
+* FastAPI;
+* MongoDB;
+* REST APIs;
+* OpenAPI.
+
+## Authentication and Security
+
+* JWT;
+* bcrypt;
+* email OTP;
+* SMTP;
+* Google OAuth;
+* role-based access control;
+* secure environment configuration.
+
+## Marketplace Engineering
+
+* multi-role workflows;
+* task management;
+* worker applications;
+* job lifecycle;
+* notifications;
+* reviews;
+* invoices;
+* disputes.
+
+## Artificial Intelligence
+
+* NLP;
+* multilingual classification;
+* worker recommendation;
+* explainable ranking;
+* price estimation;
+* anomaly detection;
+* sentiment analysis;
+* demand forecasting;
+* career recommendations.
+
+## Responsible AI
+
+* explainability;
+* confidence scoring;
+* human review;
+* fairness considerations;
+* data minimisation;
+* model evaluation;
+* regional and language analysis.
+
+## Product Engineering
+
+The project is designed as a complete product rather than a collection of disconnected ML notebooks.
+
+The intelligence layer is intended to operate inside a transactional system with:
+
+```text
+Users
+Permissions
+Tasks
+Applications
+Jobs
+Payments
+Notifications
+Reviews
+Trust
+Analytics
+AI
+```
+
+---
+
+# Contributing
 
 Contributions, issues, and feature suggestions are welcome.
 
-Fork the repository.
+### 1. Fork the repository
 
-Create a branch: git checkout -b feature/your-feature.
+```bash
+git fork
+```
 
-Make focused changes and add tests where appropriate.
+### 2. Create a feature branch
 
-Run the backend tests and frontend quality checks.
+```bash
+git checkout -b feature/your-feature
+```
 
-Commit with a clear message.
+### 3. Make focused changes
 
-Push the branch and open a pull request.
+Add tests where appropriate.
 
-Please do not include secrets, production data, personal information, or unlicensed datasets in contributions.
+### 4. Run quality checks
 
-License
+Backend:
 
-No public license is assumed by this README. Add a LICENSE file before publishing and update this section with the selected licence. Until then, all rights remain with the project owner.
+```bash
+pytest -q
+```
 
-Author
+Frontend:
 
-Januka Karunakaran
+```bash
+npm run lint
+npm run build
+```
 
-GitHub: https://github.com/YOUR_GITHUB_USERNAME
+### 5. Commit changes
 
-LinkedIn: https://www.linkedin.com/in/YOUR_LINKEDIN_USERNAME
+```bash
+git commit -m "feat: add your feature"
+```
 
-Portfolio: https://YOUR_PORTFOLIO_URL
+### 6. Push your branch
 
-Replace the placeholder links with verified public profile URLs before publishing.
+```bash
+git push origin feature/your-feature
+```
+
+### 7. Open a Pull Request
+
+Do not include:
+
+* secrets;
+* production credentials;
+* personal information;
+* private user data;
+* unlicensed datasets.
+
+---
+
+# License
+
+No public license is currently assumed.
+
+Add a `LICENSE` file before publishing the repository publicly and update this section with the selected license.
+
+Until a license is added, all rights remain with the project owner.
+
+---
+
+# Author
+
+## Januka Karunakaran
+
+**IWS.LK — AI-Powered Workforce Intelligence & Trusted Services Platform**
+
+GitHub:
+
+```text
+https://github.com/YOUR_GITHUB_USERNAME
+```
+
+LinkedIn:
+
+```text
+https://www.linkedin.com/in/YOUR_LINKEDIN_USERNAME
+```
+
+Portfolio:
+
+```text
+https://YOUR_PORTFOLIO_URL
+```
+
+Replace all placeholder URLs with verified public profile links before publishing.
+
+---
 
 <div align="center">
 
-Built for Sri Lanka. Designed for trust. Enhanced by responsible AI.
+## Built for Sri Lanka. Designed for Trust. Enhanced by Responsible AI.
 
-If this project is useful, consider starring the repository and sharing feedback.
+**IWS.LK**
+
+A smarter, safer, and more transparent digital ecosystem for local services and workforce growth.
 
 </div>
+```
+
