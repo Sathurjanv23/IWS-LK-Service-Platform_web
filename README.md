@@ -1966,7 +1966,7 @@ https://github.com/Sathurjanv23
 LinkedIn:
 
 ```text
-[https://www.linkedin.com/in/YOUR_LINKEDIN_USERNAME](https://www.linkedin.com/in/vijithakumarasena-sathurjan/)
+(https://www.linkedin.com/in/vijithakumarasena-sathurjan/)
 ```
 
 Portfolio:
