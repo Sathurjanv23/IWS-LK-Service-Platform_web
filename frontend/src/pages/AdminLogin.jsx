@@ -144,7 +144,7 @@ export default function AdminLogin() {
             {/* PASSWORD */}
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label htmlFor="admin-password" font-bold className="font-bold text-slate-700">
+                <label htmlFor="admin-password" className="font-bold text-slate-700">
                   {t("password") || "Password"}
                 </label>
                 <Link

@@ -32,12 +32,12 @@ from app.ml.inference import calculate_trust_score, get_skill_recommendations
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/worker", tags=["Worker"])
 
-WORKER_OR_ADMIN = require_roles(["WORKER", "ADMIN"])
+WORKER_OR_ADMIN = require_roles(["WORKER", "ADMIN", "CLIENT", "BUSINESS"])
 
 
 # ── 1. Full Worker Profile ───────────────────────────────────────────────────
 @router.get("/profile")
-def get_worker_profile(current_user: dict = Depends(WORKER_OR_ADMIN)):
+def get_worker_profile(current_user: dict = Depends(get_current_user)):
     """
     Returns full structured profile of the authenticated worker.
     """
@@ -107,7 +107,7 @@ def get_worker_profile(current_user: dict = Depends(WORKER_OR_ADMIN)):
 @router.put("/profile")
 def update_worker_profile(
     payload: dict = Body(...),
-    current_user: dict = Depends(WORKER_OR_ADMIN),
+    current_user: dict = Depends(get_current_user),
 ):
     """
     Updates editable personal and professional details of the worker.

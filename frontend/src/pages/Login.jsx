@@ -443,7 +443,7 @@ export default function Login() {
 
               {/* PASSWORD */}
               <div>
-                <label htmlFor="login-password" font-bold className="block font-bold text-slate-700 mb-1">
+                <label htmlFor="login-password" className="block font-bold text-slate-700 mb-1">
                   {t("password")}
                 </label>
                 <div className="relative">

@@ -591,7 +591,7 @@ export default function Register() {
 
                 {/* PASSWORD */}
                 <div>
-                  <label htmlFor="reg-password" font-bold className="block font-bold text-slate-700 mb-1">
+                  <label htmlFor="reg-password" className="block font-bold text-slate-700 mb-1">
                     {t("password")} <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
@@ -643,7 +643,7 @@ export default function Register() {
 
                 {/* CONFIRM PASSWORD */}
                 <div>
-                  <label htmlFor="reg-confirm-password" font-bold className="block font-bold text-slate-700 mb-1">
+                  <label htmlFor="reg-confirm-password" className="block font-bold text-slate-700 mb-1">
                     {t("confirmPassword")} <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
