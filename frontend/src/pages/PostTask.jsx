@@ -1,21 +1,38 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { Sparkles, Mic, MapPin, AlertCircle, CheckCircle2, ShieldCheck } from "lucide-react";
+import {
+  Sparkles,
+  MapPin,
+  AlertCircle,
+  CheckCircle2,
+  ShieldCheck,
+  HelpCircle,
+  ArrowRight,
+  Info,
+  Clock,
+  Layers,
+  DollarSign,
+  Briefcase,
+} from "lucide-react";
 import { createTask, aiUnderstandTask, aiPredictPrice } from "../services/api";
 import { useLanguage } from "../context/LanguageContext";
-
-const SRI_LANKA_DISTRICTS = [
-  "Colombo", "Gampaha", "Kalutara", "Kandy", "Matale", "Nuwara Eliya",
-  "Galle", "Matara", "Hambantota", "Jaffna", "Kilinochchi", "Mannar",
-  "Vavuniya", "Mullaitivu", "Batticaloa", "Ampara", "Trincomalee",
-  "Kurunegala", "Puttalam", "Anuradhapura", "Polonnaruwa", "Badulla",
-  "Monaragala", "Ratnapura", "Kegalle",
-];
+import { SRI_LANKA_DISTRICTS } from "../data/sriLankaLocations";
 
 const CATEGORIES = [
-  "Plumbing", "Electrical", "AC Repair", "Carpentry", "Painting",
-  "Cleaning", "IT Support", "Appliance Repair", "Tutoring",
-  "Gardening", "Moving", "Vehicle Assistance", "General Labour", "Other",
+  "IT",
+  "Plumbing",
+  "Electrical",
+  "AC Repair",
+  "Carpentry",
+  "Painting",
+  "Cleaning",
+  "Education & Tutoring",
+  "Appliance Repair",
+  "Gardening",
+  "Moving & Delivery",
+  "Vehicle Assistance",
+  "General Labour",
+  "Other",
 ];
 
 export default function PostTask() {
@@ -38,69 +55,120 @@ export default function PostTask() {
   const [aiAnalyzing, setAiAnalyzing] = useState(false);
   const [aiPriceInfo, setAiPriceInfo] = useState(null);
   const [aiSkills, setAiSkills] = useState([]);
+  const [aiClarification, setAiClarification] = useState(null);
   const [loading, setLoading] = useState(false);
   const [errorBanner, setErrorBanner] = useState("");
   const [successBanner, setSuccessBanner] = useState("");
+
+  // Request race-condition sequence guard
+  const requestSeqRef = useRef(0);
 
   const handleChange = (e) => {
     setFormData((prev) => ({
       ...prev,
       [e.target.name]: e.target.value,
     }));
+    setErrorBanner("");
   };
 
-  // ── AI Smart Assistant ──────────────────────────────────────────────────────
+  // ── AI Task Composer Pipeline ───────────────────────────────────────────────
   const handleAiAnalyze = async () => {
-    const textToAnalyze = aiInputText.trim() || formData.description.trim();
+    const textToAnalyze = (aiInputText || formData.description || "").trim();
     if (!textToAnalyze) {
-      setErrorBanner("Please enter a short description of the problem in English, Tamil, or Sinhala.");
+      setErrorBanner("Please describe the service you need in English, Tamil, or Sinhala.");
       return;
     }
 
-    try {
-      setAiAnalyzing(true);
-      setErrorBanner("");
+    // Advance sequence ID and reset older predictions
+    const currentSeq = ++requestSeqRef.current;
+    setAiAnalyzing(true);
+    setErrorBanner("");
+    setSuccessBanner("");
+    setAiPriceInfo(null);
+    setAiClarification(null);
+    setAiSkills([]);
 
-      // 1. Multilingual Task Understanding
+    try {
+      // 1. Multilingual Task Understanding (NLP classification & entity extraction)
       const aiResult = await aiUnderstandTask(textToAnalyze);
 
+      // Discard stale responses if a newer request was dispatched
+      if (currentSeq !== requestSeqRef.current) return;
+
       const detectedCat = aiResult.category || "General Labour";
+      const detectedSubcat = aiResult.subcategory || "General Assistance";
       const detectedUrg = aiResult.urgency || "MEDIUM";
       const detectedDistrict = aiResult.detected_district || formData.district || "Colombo";
+      const detectedSkills = aiResult.required_skills || [];
 
-      setAiSkills(aiResult.required_skills || []);
+      setAiSkills(detectedSkills);
 
-      // 2. Dynamic Fair Price Estimate
-      const priceResult = await aiPredictPrice({
-        category: detectedCat,
-        subcategory: aiResult.subcategory,
-        urgency: detectedUrg,
-        district: detectedDistrict,
-        duration_hours: aiResult.estimated_duration_hours || 2.0,
-      });
+      // Check if input requires clarification
+      if (aiResult.needs_clarification) {
+        setAiClarification({
+          category: detectedCat,
+          subcategory: detectedSubcat,
+          message: aiResult.clarification_message,
+          missingInfo: aiResult.missing_information || [],
+          confidence: aiResult.confidence || 0.60,
+        });
 
-      setAiPriceInfo(priceResult);
+        // Set high-level category & clean suggested title without forcing arbitrary price
+        setFormData((prev) => ({
+          ...prev,
+          category: detectedCat,
+          title: prev.title || aiResult.suggested_title || `${detectedCat} Service`,
+          description: textToAnalyze,
+          urgency: detectedUrg,
+          district: detectedDistrict,
+        }));
 
-      setFormData((prev) => ({
-        ...prev,
-        title: prev.title || `${detectedCat}: ${aiResult.subcategory || "Service Request"}`,
-        description: textToAnalyze,
-        category: detectedCat,
-        urgency: detectedUrg,
-        district: detectedDistrict,
-        budget: prev.budget || String(priceResult.recommended_price_lkr || 3500),
-      }));
+        setSuccessBanner(
+          `AI Identified: ${detectedCat} (${detectedSubcat}). Please review missing details below for an accurate price.`
+        );
+      } else {
+        // Detailed input: verified price estimate
+        let priceResult = aiResult.price_estimate;
+        if (!priceResult) {
+          priceResult = await aiPredictPrice({
+            category: detectedCat,
+            subcategory: detectedSubcat,
+            urgency: detectedUrg,
+            district: detectedDistrict,
+            duration_hours: aiResult.estimated_duration_hours || 2.0,
+          });
+        }
 
-      setSuccessBanner(
-        `AI Analyzed: Detected ${detectedCat} (${aiResult.subcategory}) with ${Math.round(
-          (aiResult.model_confidence || 0.85) * 100
-        )}% confidence.`
-      );
+        if (currentSeq !== requestSeqRef.current) return;
+
+        setAiPriceInfo(priceResult);
+
+        setFormData((prev) => ({
+          ...prev,
+          category: detectedCat,
+          title: prev.title || aiResult.suggested_title || `${detectedCat}: ${detectedSubcat}`,
+          description: textToAnalyze,
+          urgency: detectedUrg,
+          district: detectedDistrict,
+          budget: prev.budget || String(priceResult?.recommended_price_lkr || 3500),
+        }));
+
+        setSuccessBanner(
+          `AI Analyzed: Detected ${detectedCat} (${detectedSubcat}) with ${Math.round(
+            (aiResult.confidence || 0.88) * 100
+          )}% confidence.`
+        );
+      }
     } catch (err) {
+      if (currentSeq !== requestSeqRef.current) return;
       console.error("AI Analysis error:", err);
-      setErrorBanner(err.message || "Failed to analyze task with AI.");
+      setErrorBanner(
+        "We could not analyze this task automatically. You can continue by completing the fields manually."
+      );
     } finally {
-      setAiAnalyzing(false);
+      if (currentSeq === requestSeqRef.current) {
+        setAiAnalyzing(false);
+      }
     }
   };
 
@@ -148,7 +216,7 @@ export default function PostTask() {
     try {
       setLoading(true);
       const res = await createTask(payload);
-      setSuccessBanner(res?.message || "Task posted successfully! Matching verified workers...");
+      setSuccessBanner(res?.message || "Task posted successfully! Matching verified service providers...");
       setTimeout(() => {
         navigate("/client-dashboard");
       }, 1200);
@@ -161,21 +229,21 @@ export default function PostTask() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-72px)] bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-[calc(100vh-72px)] bg-slate-50 py-8 px-4 sm:px-6 lg:px-8 font-sans">
       <div className="mx-auto max-w-3xl space-y-6">
 
         {/* HEADER */}
-        <div className="rounded-3xl bg-white p-6 sm:p-8 shadow-sm border border-slate-100">
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-blue-50 text-[#1F6E8C] rounded-2xl">
+        <div className="rounded-3xl bg-white p-6 sm:p-8 shadow-sm border border-slate-200/80">
+          <div className="flex items-center gap-3.5">
+            <div className="p-3 bg-sky-50 text-[#0F566B] rounded-2xl">
               <Sparkles className="w-6 h-6" />
             </div>
             <div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-                {t("postNewTask")}
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+                {t("postNewTask") || "Post a New Task"}
               </h1>
-              <p className="text-sm text-slate-500 mt-1">
-                Post your requirement and connect with verified local technicians across Sri Lanka.
+              <p className="text-xs sm:text-sm text-slate-500 font-medium mt-0.5">
+                Describe your requirement and connect with verified professionals across Sri Lanka.
               </p>
             </div>
           </div>
@@ -183,76 +251,115 @@ export default function PostTask() {
 
         {/* NOTIFICATIONS */}
         {errorBanner && (
-          <div className="flex items-center gap-2 p-4 bg-red-50 border border-red-200 text-red-700 rounded-2xl text-sm font-medium">
-            <AlertCircle className="w-5 h-5 flex-shrink-0" />
+          <div className="flex items-start gap-2.5 p-4 bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl text-xs font-semibold animate-in fade-in">
+            <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
             <span>{errorBanner}</span>
           </div>
         )}
         {successBanner && (
-          <div className="flex items-center gap-2 p-4 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-2xl text-sm font-medium">
-            <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
+          <div className="flex items-start gap-2.5 p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl text-xs font-semibold animate-in fade-in">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
             <span>{successBanner}</span>
           </div>
         )}
 
-        {/* AI SMART COMPOSER BANNER */}
-        <div className="rounded-3xl bg-gradient-to-r from-[#1F6E8C]/10 via-sky-50 to-blue-50 p-6 border border-[#1F6E8C]/20 space-y-3">
+        {/* AI SMART TASK COMPOSER */}
+        <div className="rounded-3xl bg-gradient-to-r from-sky-50 via-slate-50 to-blue-50/50 p-6 border border-sky-100 shadow-sm space-y-4">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-[#1F6E8C] font-bold text-sm">
-              <Sparkles className="w-4 h-4" />
-              <span>{t("aiTaskComposer")}</span>
+            <div className="flex items-center gap-2 text-xs font-extrabold text-[#0F566B] uppercase tracking-wider">
+              <Sparkles className="w-4 h-4 text-[#167D95]" />
+              <span>Describe the service you need</span>
             </div>
-            <span className="text-xs bg-white text-[#1F6E8C] px-2.5 py-1 rounded-full font-semibold border border-blue-100 shadow-sm">
-              Multilingual (EN / தமிழ் / සිංහල)
+            <span className="text-[11px] bg-white text-[#0F566B] px-3 py-1 rounded-full font-extrabold border border-sky-100 shadow-sm">
+              Trilingual (English • தமிழ் • සිංහල)
             </span>
           </div>
-          <p className="text-xs sm:text-sm text-slate-600">
-            Type or paste your problem in any language. Our AI will automatically classify the category, detect urgency, and estimate a fair price.
+
+          <p className="text-xs text-slate-600 font-medium leading-relaxed">
+            Enter a description of what you need done. Our AI will classify the category, detect required skills, and guide you with fair market pricing.
           </p>
-          <div className="flex flex-col sm:flex-row gap-2">
+
+          <div className="flex flex-col sm:flex-row gap-2.5">
             <input
               type="text"
               value={aiInputText}
               onChange={(e) => setAiInputText(e.target.value)}
-              placeholder="e.g. Bathroom pipe leak in Moratuwa urgent repair"
-              className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#1F6E8C] focus:ring-1 focus:ring-[#1F6E8C]"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleAiAnalyze();
+                }
+              }}
+              placeholder="Example: I need a React and FastAPI developer to build an inventory system within four weeks."
+              className="flex-1 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs font-semibold outline-none focus:border-[#0F566B] shadow-sm"
+              disabled={aiAnalyzing}
             />
             <button
               type="button"
               onClick={handleAiAnalyze}
               disabled={aiAnalyzing}
-              className="flex items-center justify-center gap-2 rounded-xl bg-[#1F6E8C] px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#195a73] transition disabled:opacity-50"
+              className="flex items-center justify-center gap-2 rounded-2xl bg-[#0F566B] hover:bg-[#0c4454] px-5 py-3 text-xs font-extrabold text-white shadow-md shadow-[#0F566B]/20 transition disabled:opacity-50"
             >
               <Sparkles className="w-4 h-4" />
-              {aiAnalyzing ? "Analyzing..." : "Auto-Fill with AI"}
+              <span>{aiAnalyzing ? "Analyzing..." : "Auto-Fill with AI"}</span>
             </button>
           </div>
         </div>
 
-        {/* AI PRICE ADVICE CARD */}
-        {aiPriceInfo && (
-          <div className="rounded-2xl bg-white p-5 border border-sky-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-xs font-bold text-sky-700 uppercase tracking-wider">
-                <ShieldCheck className="w-4 h-4" />
-                <span>{t("aiPriceAdvisor")}</span>
+        {/* CLARIFICATION ADVISORY PANEL (For Short / Ambiguous Inputs) */}
+        {aiClarification && (
+          <div className="rounded-3xl bg-amber-50/90 border border-amber-200 p-5 shadow-sm space-y-3 animate-in fade-in">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-amber-900">
+              <Info className="w-4 h-4 text-amber-600 flex-shrink-0" />
+              <span>More Details Needed for Accurate Price Estimation</span>
+            </div>
+
+            <p className="text-xs text-amber-800 font-medium">
+              {aiClarification.message}
+            </p>
+
+            {aiClarification.missingInfo?.length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                <span className="text-[11px] font-bold text-amber-900 uppercase">Suggested additions:</span>
+                <div className="flex flex-wrap gap-2">
+                  {aiClarification.missingInfo.map((item, idx) => (
+                    <span
+                      key={idx}
+                      className="px-2.5 py-1 bg-white/80 border border-amber-200 text-amber-900 text-[11px] font-semibold rounded-xl"
+                    >
+                      + {item}
+                    </span>
+                  ))}
+                </div>
               </div>
-              <p className="text-lg font-extrabold text-slate-900">
+            )}
+          </div>
+        )}
+
+        {/* AI FAIR-PRICE ADVISOR CARD (For Detailed Inputs) */}
+        {aiPriceInfo && (
+          <div className="rounded-3xl bg-white p-5 border border-sky-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-in fade-in">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-[#0F566B] uppercase tracking-wider">
+                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                <span>AI Price Advisor</span>
+              </div>
+              <p className="text-xl font-black text-slate-900">
                 Rs. {aiPriceInfo.recommended_price_lkr?.toLocaleString()}{" "}
-                <span className="text-xs font-normal text-slate-500">
-                  (Estimated Range: Rs. {aiPriceInfo.min_price_lkr?.toLocaleString()} – Rs. {aiPriceInfo.max_price_lkr?.toLocaleString()})
+                <span className="text-xs font-semibold text-slate-500">
+                  (Estimated Benchmark: Rs. {aiPriceInfo.min_price_lkr?.toLocaleString()} – Rs. {aiPriceInfo.max_price_lkr?.toLocaleString()})
                 </span>
               </p>
               {aiSkills.length > 0 && (
                 <p className="text-xs text-slate-500">
-                  Required skills: <span className="font-semibold text-slate-700">{aiSkills.join(", ")}</span>
+                  Detected skills: <span className="font-bold text-slate-700">{aiSkills.join(", ")}</span>
                 </p>
               )}
             </div>
             <button
               type="button"
               onClick={handleApplyAiBudget}
-              className="px-4 py-2 bg-sky-100 hover:bg-sky-200 text-sky-800 text-xs font-bold rounded-xl transition self-start sm:self-center"
+              className="px-4 py-2.5 bg-sky-50 hover:bg-sky-100 text-[#0F566B] border border-sky-200 text-xs font-extrabold rounded-2xl transition self-start sm:self-center shadow-sm"
             >
               Apply Recommended Price
             </button>
@@ -260,20 +367,20 @@ export default function PostTask() {
         )}
 
         {/* MAIN TASK FORM */}
-        <form onSubmit={handleSubmit} className="rounded-3xl bg-white p-6 sm:p-8 shadow-sm border border-slate-100 space-y-6">
+        <form onSubmit={handleSubmit} className="rounded-3xl bg-white p-6 sm:p-8 shadow-sm border border-slate-200/80 space-y-5 text-xs">
 
           {/* TITLE */}
           <div>
-            <label className="block text-sm font-bold text-slate-700 mb-1">
-              Task Title <span className="text-red-500">*</span>
+            <label className="block font-bold text-slate-700 mb-1">
+              Task Title <span className="text-rose-500">*</span>
             </label>
             <input
               type="text"
               name="title"
               value={formData.title}
               onChange={handleChange}
-              placeholder="e.g. Fix leaking bathroom pipe"
-              className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#1F6E8C] focus:ring-1 focus:ring-[#1F6E8C]"
+              placeholder="e.g. Build React and FastAPI Inventory Management System"
+              className="w-full rounded-2xl border border-slate-200 px-4 py-3 font-semibold outline-none focus:border-[#0F566B]"
               required
             />
           </div>
@@ -281,14 +388,14 @@ export default function PostTask() {
           {/* CATEGORY & URGENCY */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-bold text-slate-700 mb-1">
-                {t("category")} <span className="text-red-500">*</span>
+              <label className="block font-bold text-slate-700 mb-1">
+                {t("category")} <span className="text-rose-500">*</span>
               </label>
               <select
                 name="category"
                 value={formData.category}
                 onChange={handleChange}
-                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#1F6E8C] focus:ring-1 focus:ring-[#1F6E8C] bg-white"
+                className="w-full rounded-2xl border border-slate-200 px-4 py-3 font-semibold outline-none focus:border-[#0F566B] bg-white cursor-pointer"
                 required
               >
                 <option value="">Select Category</option>
@@ -301,14 +408,14 @@ export default function PostTask() {
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-slate-700 mb-1">
+              <label className="block font-bold text-slate-700 mb-1">
                 {t("urgency")}
               </label>
               <select
                 name="urgency"
                 value={formData.urgency}
                 onChange={handleChange}
-                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#1F6E8C] focus:ring-1 focus:ring-[#1F6E8C] bg-white font-semibold text-slate-700"
+                className="w-full rounded-2xl border border-slate-200 px-4 py-3 font-semibold outline-none focus:border-[#0F566B] bg-white cursor-pointer"
               >
                 <option value="LOW">Low (Flexible timing)</option>
                 <option value="MEDIUM">Medium (Within 1–2 days)</option>
@@ -318,22 +425,38 @@ export default function PostTask() {
             </div>
           </div>
 
+          {/* DESCRIPTION */}
+          <div>
+            <label className="block font-bold text-slate-700 mb-1">
+              {t("description")} <span className="text-rose-500">*</span>
+            </label>
+            <textarea
+              name="description"
+              rows={4}
+              value={formData.description}
+              onChange={handleChange}
+              placeholder="Provide specific requirements, technology needed, expected deliverables, and timeline..."
+              className="w-full rounded-2xl border border-slate-200 px-4 py-3 font-semibold outline-none focus:border-[#0F566B]"
+              required
+            />
+          </div>
+
           {/* BUDGET */}
           <div>
-            <label className="block text-sm font-bold text-slate-700 mb-1">
-              {t("budget")} <span className="text-red-500">*</span>
+            <label className="block font-bold text-slate-700 mb-1">
+              {t("budget")} (LKR) <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
-              <span className="absolute left-4 top-3.5 text-sm font-bold text-slate-400">Rs.</span>
+              <span className="absolute left-4 top-3.5 text-xs font-bold text-slate-400">Rs.</span>
               <input
                 type="number"
                 name="budget"
                 value={formData.budget}
                 onChange={handleChange}
-                placeholder="3500"
+                placeholder="25000"
                 min="500"
                 step="100"
-                className="w-full rounded-xl border border-slate-200 pl-12 pr-4 py-3 text-sm outline-none focus:border-[#1F6E8C] focus:ring-1 focus:ring-[#1F6E8C] font-semibold text-slate-800"
+                className="w-full rounded-2xl border border-slate-200 pl-12 pr-4 py-3 font-extrabold text-slate-900 outline-none focus:border-[#0F566B]"
                 required
               />
             </div>
@@ -342,14 +465,14 @@ export default function PostTask() {
           {/* DISTRICT & TOWN */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-bold text-slate-700 mb-1">
-                {t("district")} <span className="text-red-500">*</span>
+              <label className="block font-bold text-slate-700 mb-1">
+                {t("district")} <span className="text-rose-500">*</span>
               </label>
               <select
                 name="district"
                 value={formData.district}
                 onChange={handleChange}
-                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#1F6E8C] focus:ring-1 focus:ring-[#1F6E8C] bg-white"
+                className="w-full rounded-2xl border border-slate-200 px-4 py-3 font-semibold outline-none focus:border-[#0F566B] bg-white cursor-pointer"
                 required
               >
                 {SRI_LANKA_DISTRICTS.map((d) => (
@@ -361,82 +484,38 @@ export default function PostTask() {
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-slate-700 mb-1">
-                {t("town")}
+              <label className="block font-bold text-slate-700 mb-1">
+                Town / City
               </label>
               <input
                 type="text"
                 name="town"
                 value={formData.town}
                 onChange={handleChange}
-                placeholder="e.g. Moratuwa / Nugegoda"
-                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#1F6E8C] focus:ring-1 focus:ring-[#1F6E8C]"
+                placeholder="e.g. Colombo 03 or Remote"
+                className="w-full rounded-2xl border border-slate-200 px-4 py-3 font-semibold outline-none focus:border-[#0F566B]"
               />
             </div>
-          </div>
-
-          {/* ADDRESS & CONTACT */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-bold text-slate-700 mb-1">
-                Street Address / Landmark
-              </label>
-              <input
-                type="text"
-                name="address"
-                value={formData.address}
-                onChange={handleChange}
-                placeholder="e.g. 24/A Galle Road"
-                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#1F6E8C] focus:ring-1 focus:ring-[#1F6E8C]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-bold text-slate-700 mb-1">
-                Contact Phone
-              </label>
-              <input
-                type="tel"
-                name="contact_number"
-                value={formData.contact_number}
-                onChange={handleChange}
-                placeholder="07X XXXXXXX"
-                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#1F6E8C] focus:ring-1 focus:ring-[#1F6E8C]"
-              />
-            </div>
-          </div>
-
-          {/* DESCRIPTION */}
-          <div>
-            <label className="block text-sm font-bold text-slate-700 mb-1">
-              {t("description")} <span className="text-red-500">*</span>
-            </label>
-            <textarea
-              name="description"
-              rows={4}
-              value={formData.description}
-              onChange={handleChange}
-              placeholder="Describe the task details, required repairs, materials needed, or preferred times..."
-              className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#1F6E8C] focus:ring-1 focus:ring-[#1F6E8C]"
-              required
-            />
           </div>
 
           {/* SUBMIT BUTTON */}
-          <div className="pt-2 flex items-center justify-end gap-3">
-            <button
-              type="button"
-              onClick={() => navigate("/client-dashboard")}
-              className="px-5 py-3 text-sm font-semibold text-slate-600 hover:text-slate-800 transition"
-            >
-              Cancel
-            </button>
+          <div className="pt-3">
             <button
               type="submit"
               disabled={loading}
-              className="flex items-center gap-2 rounded-xl bg-[#1F6E8C] px-8 py-3.5 text-sm font-bold text-white shadow-md hover:bg-[#195a73] transition disabled:opacity-50"
+              className="w-full py-4 px-6 bg-[#0F566B] hover:bg-[#0c4454] text-white text-xs font-extrabold rounded-2xl shadow-md shadow-[#0F566B]/20 transition disabled:opacity-50 flex items-center justify-center gap-2"
             >
-              {loading ? "Publishing Task..." : "Publish Task"}
+              {loading ? (
+                <>
+                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  <span>Publishing Task...</span>
+                </>
+              ) : (
+                <>
+                  <span>Publish Task Requirement</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
             </button>
           </div>
         </form>

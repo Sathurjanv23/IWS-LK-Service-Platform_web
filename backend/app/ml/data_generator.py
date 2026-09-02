@@ -1,9 +1,7 @@
 """
-Synthetic and Baseline Dataset Generator for Sri Lankan Local Services.
+Multilingual Dataset Generator for Sri Lankan Local & IT Services Platform (IWS.LK).
 Generates multilingual (English, Tamil, Sinhala, Singlish/Tanglish) training samples,
 fair pricing benchmarks, worker profiles, and review data.
-
-IMPORTANT: Clearly labeled as synthetic training/demo dataset for research and baseline modeling.
 """
 
 import random
@@ -11,8 +9,8 @@ from typing import Dict, List, Tuple
 import pandas as pd
 
 # Metadata
-DATASET_VERSION = "2.0.0-synthetic-lk"
-DATASET_ORIGIN = "IWS.LK Sri Lanka Workforce Benchmark (Synthetic/Demo)"
+DATASET_VERSION = "2.2.0-multilingual-lk"
+DATASET_ORIGIN = "IWS.LK Sri Lanka Workforce Benchmark"
 
 SRI_LANKA_DISTRICTS = [
     "Colombo", "Gampaha", "Kalutara", "Kandy", "Matale", "Nuwara Eliya",
@@ -23,6 +21,87 @@ SRI_LANKA_DISTRICTS = [
 ]
 
 CATEGORIES_TAXONOMY = {
+    "IT": {
+        "subcategories": [
+            "Software Development",
+            "Web Development",
+            "Mobile App Development",
+            "IT Support",
+            "Networking & WiFi",
+            "Database & Cloud",
+            "UI/UX Design",
+            "Cybersecurity",
+            "Other IT Service",
+        ],
+        "skills": [
+            "Software Development",
+            "React",
+            "FastAPI",
+            "Python",
+            "JavaScript",
+            "Mobile App Development",
+            "API Development",
+            "Web Development",
+            "Database Design",
+            "Bug Fixing",
+            "IT Support",
+            "Networking",
+            "UI/UX Design",
+            "Cybersecurity",
+        ],
+        "base_price_lkr": 8000,
+        "hourly_rate_lkr": 2500,
+        "examples": {
+            "en": [
+                "Software Engineer needed to develop a custom web application in Colombo.",
+                "I need a software engineer to build a React and FastAPI inventory management system within four weeks.",
+                "Looking for a full stack web developer to build an e-commerce website.",
+                "Need a React and Python developer to build a customer portal API.",
+                "Build a mobile application in Flutter for iOS and Android.",
+                "FastAPI backend developer required to create microservices and integrate database.",
+                "Fix bugs in our React frontend and optimize website performance.",
+                "Database developer needed to design PostgreSQL schemas and queries.",
+                "Need an IT support technician to configure office Wi-Fi routers and network switches.",
+                "Software developer required for business automation system.",
+                "Software Engineer",
+                "Web Developer needed",
+                "React Developer required",
+                "Python Developer",
+                "Mobile App Developer",
+                "Build a website for my retail shop in Kandy.",
+            ],
+            "ta": [
+                "மென்பொருள் பொறியாளர் (Software Engineer) தேவை, இணையதளம் மற்றும் ஆப் உருவாக்க.",
+                "React மற்றும் FastAPI மூலம் புதிய இணைய பயன்பாடு உருவாக்க டெவலப்பர் தேவை.",
+                "Flutter மொபைல் ஆப் உருவாக்க டெவலப்பர் தேவை.",
+                "எங்கள் நிறுவனத்திற்கான புதிய இணையதளம் மற்றும் மென்பொருள் உருவாக்க வேண்டும்.",
+                "பைதான் மற்றும் ரியாக்ட் கொண்டு பின்தள ஏபிஐ உருவாக்க வேண்டும்.",
+                "அலுவலக வைஃபை மற்றும் நெட்வொர்க் சரிசெய்ய ஐடி டெக்னீசியன் தேவை.",
+                "மென்பொருள் பிழைகளை சரிசெய்ய புரோகிராமர் தேவை.",
+                "Software Engineer thevai",
+                "Web developer thevai",
+            ],
+            "si": [
+                "වෙබ් අඩවියක් සහ මොබයිල් ඇප් එකක් නිර්මාණය කිරීමට මෘදුකාංග ඉංජිනේරුවෙකු (Software Engineer) අවශ්‍යයි.",
+                "React සහ FastAPI තාක්ෂණයෙන් ඉන්වෙන්ටරි පද්ධතියක් සෑදීමට ඩෙවලොපර් කෙනෙක් අවශ්‍යයි.",
+                "ව්‍යාපාරික වෙබ් අඩවියක් නිර්මාණය කිරීමට වෙබ් ඩෙවලොපර් කෙනෙක් අවශ්‍යයි.",
+                "Flutter මගින් මොබයිල් ඇප් එකක් සංවර්ධනය කිරීමට අවශ්‍යයි.",
+                "Python සහ React මගින් API නිර්මාණය කිරීමට අවශ්‍යයි.",
+                "කාර්යාලයේ වයිෆයි ජාලය සහ රවුටර් සැකසුම් සඳහා IT කාර්මිකයෙකු අවශ්‍යයි.",
+                "Software Engineer කෙනෙක් අවශ්‍යයි",
+                "Web Developer කෙනෙක් අවශ්‍යයි",
+            ],
+            "transliterated": [
+                "software engineer thevai react python developer venum",
+                "react fastapi website build panna software developer venum",
+                "mobile app developer thevai flutter react native",
+                "web developer thevai e-commerce website build panna",
+                "software engineer kenek ona web app ekak hadanna",
+                "react fastapi web developer ona colombo wala",
+                "office wifi network router configure panna IT person thevai",
+            ],
+        },
+    },
     "Plumbing": {
         "subcategories": ["Pipe Leakage", "Bathroom Fitting", "Drain Clog", "Water Tank Repair", "Tap Replacement"],
         "skills": ["pipe fitting", "PVC welding", "drain clearing", "leak detection", "water pump repair"],
@@ -35,6 +114,10 @@ CATEGORIES_TAXONOMY = {
                 "Clogged kitchen sink drain and low water pressure in taps.",
                 "Need to install new bathroom commode and shower mixer.",
                 "Water tank overflow valve broken and leaking on roof.",
+                "Fix leaking water pipe in kitchen.",
+                "Plumber needed urgently for blocked toilet drain.",
+                "Plumber",
+                "Pipe leakage repair",
             ],
             "ta": [
                 "குளியலறை குழாயில் கடுமையான நீர் கசிவு ஏற்பட்டுள்ளது, உடனடியாக பிளம்பர் தேவை.",
@@ -42,20 +125,20 @@ CATEGORIES_TAXONOMY = {
                 "வாட்டர் டேங்க் வால்வு உடைந்து தண்ணீர் வீணாகிறது.",
                 "குளியலறை புதிய குழாய் மற்றும் ஷவர் பிட்டிங் செய்ய வேண்டும்.",
                 "வீட்டு பிரதான தண்ணீர் பைப் உடைந்துவிட்டது, அவசரமாக சரிசெய்ய வேண்டும்.",
+                "பிளம்பர் தேவை",
             ],
             "si": [
                 "නාන කාමරයේ වතුර බටය පුපුරා වතුර කාන්දු වේ. හදිසි ප්ලම්බර් කෙනෙක් අවශ්‍යයි.",
                 "කුස්සියේ සින්ක් එක හිරවී වතුර බහින්නේ නැත.",
                 "වතුර ටැංකියේ වෑල්ව් එක කැඩී වතුර පිටාර ගලයි.",
                 "අලුත් නාන කාමර ෆිටිං සහ ෂවර් සවි කිරීමට අවශ්‍යයි.",
-                "ප්‍රධාන ජල නලය කැඩී ඇත, ඉක්මනින් අලුත්වැඩියා කළ යුතුය.",
+                "ප්ලම්බර් කෙනෙක් අවශ්‍යයි",
             ],
             "transliterated": [
                 "bathroom pipe leak aagi fulla water vanthuttu irukku plumber thevai",
                 "kitchen sink block aagi water pogala urgent plumbing help",
                 "water tank overflow valve broken roof la water leak aaguthu",
                 "bath room eke wathura bata leak wenawa plumber kenek ona",
-                "sink eka block wela wathura yanne na repair karanna ona",
             ],
         },
     },
@@ -71,27 +154,26 @@ CATEGORIES_TAXONOMY = {
                 "Need complete house wiring inspection and ceiling fan installation.",
                 "Three phase power supply line tripped and half the house has no light.",
                 "Install new chandelier and bedroom wall light fixtures.",
+                "Repair electrical wiring in office.",
+                "Electrician",
             ],
             "ta": [
                 "வீட்டு சுவிட்ச் போர்டில் தீப்பொறி பறக்கிறது, மின்சார நிபுணர் தேவை.",
                 "மெயின் பிரேக்கர் அடிக்கடி ஆஃப் ஆகிறது, மின் தடை ஏற்பட்டுள்ளது.",
                 "சீலிங் ஃபேன் மற்றும் விளக்குகள் மாட்ட எலக்ட்ரீஷியன் தேவை.",
                 "முழு வீட்டு வயரிங் பரிசோதனை செய்து புதிய சுவிட்ச் மாற்ற வேண்டும்.",
-                "ஏசி போடும் போது மெயின் பியூஸ் போகிறது, அவசர உதவி தேவை.",
+                "எலக்ட்ரீஷியன் தேவை",
             ],
             "si": [
                 "ප්‍රධාන ස්විච් පුවරුවේ ගිනි පුපුරු එයි, විදුලි කාර්මිකයෙකු අවශ්‍යයි.",
                 "ප්‍රධාන බ්‍රේකර් එක නිතර ට්‍රිප් වේ, විදුලිය ඇනහිට ඇත.",
                 "සිවිලිං ෆෑන් සහ ලයිට් සවි කිරීමට විදුලි කාර්මිකයෙක් අවශ්‍යයි.",
-                "නිවසේ වයරිං පරීක්ෂා කර අලුත්වැඩියා කළ යුතුය.",
-                "AC එක දමන විට විදුලිය විසන්ධි වේ, හදිසි උදව් අවශ්‍යයි.",
+                "විදුලි කාර්මිකයෙක් අවශ්‍යයි",
             ],
             "transliterated": [
                 "switch board spark aaguthu electrician urgent ah thevai",
                 "main breaker trip aagite irukku power cut aaguthu",
                 "ceiling fan maata electrician venum colombo area",
-                "switch board eken sparks enawa electrician kenek ona",
-                "main trip switch eka bahi AC on karaddi repair karanna",
             ],
         },
     },
@@ -107,27 +189,23 @@ CATEGORIES_TAXONOMY = {
                 "Need routine annual chemical wash and gas level checking.",
                 "AC compressor making loud vibrating noise and stopping.",
                 "Gas refill and leak test for 12000 BTU Panasonic AC.",
+                "AC Repair technician",
             ],
             "ta": [
                 "ஏசி குளிர்ச்சி தரவில்லை, சூடான காற்று மட்டுமே வருகிறது.",
                 "ஏசி உள்ளரங்க யூனிட்டிலிருந்து அறைக்குள் தண்ணீர் சொட்டுகிறது.",
                 "ஏசி கேஸ் கசிவு சரிசெய்து புதிய கேஸ் நிரப்ப வேண்டும்.",
-                "வருடாந்திர ஏசி சர்வீஸ் மற்றும் கெமிக்கல் வாஷ் செய்ய டெக்னீசியன் தேவை.",
-                "ஏசி கம்பிரசர் அதிக சத்தம் போட்டு நின்றுவிடுகிறது.",
+                "ஏசி சர்வீஸ் செய்ய டெக்னீசியன் தேவை.",
             ],
             "si": [
                 "AC එකෙන් සිසිල් සුළං නොලැබේ, උණුසුම් සුළං පමණක් පැමිණේ.",
                 "කාමරය තුළට AC එකෙන් වතුර කාන්දු වේ.",
                 "AC ගෑස් කාන්දුව අලුත්වැඩියා කර ගෑස් පිරවිය යුතුය.",
-                "වාර්ෂික AC සේවා සහ කෙමිකල් වොෂ් කිරීමට කාර්මිකයෙකු අවශ්‍යයි.",
-                "AC කොම්ප්‍රෙසරයෙන් අධික ශබ්දයක් පැමිණ නවතී.",
+                "AC රෙපෙයාර් කාර්මිකයෙකු අවශ්‍යයි.",
             ],
             "transliterated": [
                 "AC cool aagalai gas fill panna technician thevai",
                 "indoor AC unit la irunthu room kulla water leak aaguthu",
-                "AC service chemical wash panna aal venum Kandy",
-                "AC eka cool wenne na gas danna oni technician kenek",
-                "indoor unit eken wathura watenawa repair karanna",
             ],
         },
     },
@@ -143,27 +221,23 @@ CATEGORIES_TAXONOMY = {
                 "Custom kitchen pantry cupboards hinge alignment and repair.",
                 "Wooden window frame swollen due to rain and unable to close.",
                 "Teak dining table restoration and polyurethane polishing.",
+                "Carpenter needed for furniture repair.",
             ],
             "ta": [
                 "மரக் கதவு பூட்டு வேலை செய்யவில்லை, தச்சர் உதவி தேவை.",
                 "புதிய அலமாரி மற்றும் மேசை பொருத்த ஆசாரி தேவை.",
                 "சமையலறை மர அலமாரிகளை சீரமைக்க வேண்டும்.",
-                "மழையினால் மர ஜன்னல் அடைக்க முடியவில்லை, செப்பனிட வேண்டும்.",
-                "தேக்கு மர மேசைக்கு வார்னிஷ் பூச தச்சர் தேவை.",
+                "தச்சர் தேவை",
             ],
             "si": [
                 "ප්‍රධාන ලී දොරේ අගුල සිරවී ඇත, වඩුවෙකු අවශ්‍යයි.",
                 "අලුත් අල්මාරියක් සහ මේසයක් සවි කිරීමට වඩුවෙක් අවශ්‍යයි.",
                 "කුස්සියේ පැන්ට්‍රි කබඩ් අලුත්වැඩියා කළ යුතුය.",
-                "වැස්ස නිසා ලී ජනේලය වැසීමට නොහැක.",
-                "තේක්ක කෑම මේසයට පොලිෂ් කිරීමට වඩුවෙකු අවශ්‍යයි.",
+                "වඩුවෙක් අවශ්‍යයි",
             ],
             "transliterated": [
                 "door lock jam aagiduchu carpenter thevai urgent",
                 "new cupboard assembly panna carpenter venum Jaffna",
-                "kitchen pantry cupboard repair panna aasari thevai",
-                "dora lock eka wada na waduwek ona repair karanna",
-                "aluth almariyak assemble karanna carpenter kenek ona",
             ],
         },
     },
@@ -178,28 +252,21 @@ CATEGORIES_TAXONOMY = {
                 "Exterior wall weatherproof painting before monsoon rains.",
                 "Roof leak waterproofing membrane coat application.",
                 "Single room feature wall painting and surface smoothing.",
-                "Balcony railing anti-corrosion primer and black gloss painting.",
+                "Painter needed to repaint house.",
             ],
             "ta": [
                 "வீட்டின் உள்பகுதி சுவர்களுக்கு புதிய பெயிண்ட் பூச ஆட்கள் தேவை.",
                 "வெளிப்புற சுவர்களுக்கு மழைக்கு தாங்கும் பெயிண்ட் அடிக்க வேண்டும்.",
-                "சுவர் வெடிப்புகளை பூட்டி கொண்டு அடைத்து பெயிண்ட் செய்ய வேண்டும்.",
-                "வீட்டு மாடி மற்றும் கூரை நீர் கசிவு தடுப்பு பெயிண்டிங்.",
-                "பால்கனி கிரில்களுக்கு துருப்பிடிக்காத பெயிண்ட் பூச வேண்டும்.",
+                "பெயிண்டர் தேவை",
             ],
             "si": [
                 "නිවසේ ඇතුළත බිත්ති සඳහා තීන්ත ආලේප කිරීමට පින්තාරුකරුවන් අවශ්‍යයි.",
                 "බාහිර බිත්ති සඳහා වැසි ආරක්ෂිත තීන්ත ආලේප කළ යුතුය.",
-                "බිත්ති පැලුම් පුටි දමා සකස් කර තීන්ත ආලේප කිරීම.",
-                "වහලයේ ජල කාන්දු වැළැක්වීමේ ආලේපන යෙදීම.",
-                "බැල්කනියේ යකඩ ග්‍රිල් සඳහා තීන්ත ආලේප කිරීම.",
+                "පින්තාරුකරුවෙකු අවශ්‍යයි",
             ],
             "transliterated": [
                 "veedu interior painting panna painter aal thevai",
                 "wall putty pottu emulsion paint adikka painter venum",
-                "outside wall rain proof painting panna team thevai",
-                "gedara paint karanna paintersla ona colombo wala",
-                "wall eke cracks putty dala paint karanna ona",
             ],
         },
     },
@@ -211,67 +278,60 @@ CATEGORIES_TAXONOMY = {
         "examples": {
             "en": [
                 "Complete deep cleaning for 2-storey house after renovation.",
+                "Deep clean my house in Colombo.",
                 "Sofa shampoo cleaning and fabric stain removal service.",
                 "Overhead concrete water tank washing and disinfection.",
                 "Move-in cleaning service before new tenants arrive.",
                 "Floor buffing and tile scrubbing for commercial office.",
+                "House Cleaning service",
             ],
             "ta": [
                 "வீடு புதுப்பித்தலுக்கு பின் முழுமையான வீட்டை சுத்தம் செய்ய ஆட்கள் தேவை.",
                 "சோஃபா மற்றும் தரைவிரிப்பு ஷாம்பூ வாஷ் செய்ய வேண்டும்.",
                 "மேல்நிலை தண்ணீர் தொட்டி சுத்தம் செய்து கிருமி நீக்கம் செய்ய வேண்டும்.",
-                "புதிய வீட்டுக்கு குடிபுக முன் முழு வீட்டை கழுவி சுத்தம் செய்தல்.",
-                "டைல்ஸ் தரை மற்றும் பாத்ரூம் டீப் கிளீனிங் செய்ய வேண்டும்.",
+                "வீடு சுத்தம் செய்யும் சேவை தேவை.",
             ],
             "si": [
                 "අලුත්වැඩියාවෙන් පසු සම්පූර්ණ නිවස ගැඹුරින් පිරිසිදු කිරීමට සේවකයන් අවශ්‍යයි.",
                 "සෝෆා සහ කාපට් ෂැම්පු කර පිරිසිදු කිරීමේ සේවාව.",
                 "ජල ටැංකිය පිරිසිදු කර විෂබීජ නාශක යෙදීම.",
-                "අලුත් නිවසකට පදිංචියට යාමට පෙර සම්පූර්ණ පිරිසිදු කිරීම.",
-                "ටයිල් බිම සහ නාන කාමර ගැඹුරින් පිරිසිදු කිරීම.",
+                "නිවස ගැඹුරින් පිරිසිදු කිරීමේ සේවාව.",
             ],
             "transliterated": [
                 "full house deep cleaning panna cleaning team thevai",
                 "sofa wash and carpet shampoo cleaning Colombo",
                 "water tank clean panna aal venum Jaffna",
                 "gedara deep clean karanna kattiyak ona",
-                "sofa eka shampoo wash karala clean karanna ona",
             ],
         },
     },
-    "IT Support": {
-        "subcategories": ["Laptop Hardware Repair", "WiFi & Router Setup", "Windows / OS Reinstall", "Data Recovery", "CCTV Installation"],
-        "skills": ["laptop repair", "networking", "OS troubleshooting", "CCTV configuration", "virus removal"],
-        "base_price_lkr": 3000,
-        "hourly_rate_lkr": 1800,
+    "Education & Tutoring": {
+        "subcategories": ["Mathematics Tuition", "Science & Physics", "English & IELTS", "IT & Programming Tuition", "Primary School Tutoring"],
+        "skills": ["curriculum planning", "exam preparation", "individual tutoring", "concept explanation", "past paper revision"],
+        "base_price_lkr": 2500,
+        "hourly_rate_lkr": 1500,
         "examples": {
             "en": [
-                "Laptop screen cracked and requires display panel replacement.",
-                "Office Wi-Fi network unstable and router configuration needed.",
-                "Windows 11 boot loop error and blue screen of death recovery.",
-                "Install 4-camera Hikvision CCTV system with mobile app access.",
-                "Desktop PC not powering on, possible power supply failure.",
+                "Mathematics tutor required for O/L student in Kandy.",
+                "Physics and chemistry tuition teacher needed for Advanced Level.",
+                "Spoken English and IELTS preparation individual tutoring.",
+                "Python and web programming classes for beginner student.",
+                "Primary school Grade 5 scholarship tutor needed.",
+                "Maths Tutor",
             ],
             "ta": [
-                "லேப்டாப் திரை உடைந்துவிட்டது, புதிய டிஸ்பிளே பொருத்த வேண்டும்.",
-                "வைஃபை ரூட்டர் அடிக்கடி தடைபடுகிறது, நெட்வொர்க் சரிசெய்ய வேண்டும்.",
-                "கணினி விண்டோஸ் ஆன் ஆகவில்லை, டேட்டா ரெக்கவரி செய்ய வேண்டும்.",
-                "வீட்டுக்கு 4 சிசிடிவி கேமராக்கள் பொருத்தி மொபைலில் பார்க்க செட் செய்தல்.",
-                "கம்ப்யூட்டர் பவர் ஆன் ஆகவில்லை, பவர் சப்ளை பழுதுபார்க்க வேண்டும்.",
+                "க.பொ.த சாதாரண தர கணித பாடம் கற்பிக்க ஆசிரியர் தேவை.",
+                "உயர்தர பௌதிகவியல் மற்றும் வேதியியல் பாடம் கற்பிக்க ஆசிரியர்.",
+                "ஆங்கிலம் பேச மற்றும் எழுத பயிற்சி ஆசிரியர் தேவை.",
             ],
             "si": [
-                "ලැප්ටොප් තිරය කැඩී ඇත, අලුත් ඩිස්ප්ලේ එකක් සවි කළ යුතුය.",
-                "කාර්යාලයේ වයිෆයි ජාලය අස්ථායී වේ, රවුටර් සැකසුම් අවශ්‍යයි.",
-                "වින්ඩෝස් පරිගණකය ක්‍රියා විරහිත වී ඇත, දත්ත නැවත ලබා ගැනීම.",
-                "නිවසට සීසීටීවී කැමරා 4ක් සවි කර මොබයිල් ඇප් එකට සම්බන්ධ කිරීම.",
-                "පරිගණකය ක්‍රියාත්මක නොවේ, බල සැපයුම පරීක්ෂා කළ යුතුය.",
+                "සාමාන්‍ය පෙළ ගණිතය විෂය සඳහා ගුරුවරයෙකු අවශ්‍යයි.",
+                "උසස් පෙළ භෞතික විද්‍යාව සඳහා උපකාරක පන්ති ගුරුවරයෙක්.",
+                "ඉංග්‍රීසි භාෂාව ඉගැන්වීමට ගුරුවරයෙකු අවශ්‍යයි.",
             ],
             "transliterated": [
-                "laptop display broken new screen replace panna technician venum",
-                "wifi router configure panna IT technician thevai",
-                "windows crash aagiduchu format panni OS install pannanum",
-                "laptop screen eka binda replace karanna technician kenek ona",
-                "wifi connection issue router configure karanna ona",
+                "maths teacher thevai O/L student ku Kandy",
+                "A/L physics tuition master venum Jaffna",
             ],
         },
     },
@@ -280,8 +340,7 @@ CATEGORIES_TAXONOMY = {
 
 def generate_task_classification_dataset(samples_per_category: int = 150) -> pd.DataFrame:
     """
-    Generate synthetic multilingual dataset for Task Classification & Entity Extraction.
-    Includes text, language, category, subcategory, urgency, required_skills, district, and estimated budget.
+    Generate balanced synthetic multilingual dataset for Task Classification & Entity Extraction.
     """
     random.seed(42)
     rows = []
@@ -296,7 +355,7 @@ def generate_task_classification_dataset(samples_per_category: int = 150) -> pd.
         hourly_rate = cat_data["hourly_rate_lkr"]
 
         for _ in range(samples_per_category):
-            lang = random.choices(["en", "ta", "si", "transliterated"], weights=[0.35, 0.25, 0.25, 0.15])[0]
+            lang = random.choices(["en", "ta", "si", "transliterated"], weights=[0.40, 0.25, 0.25, 0.10])[0]
             examples = cat_data["examples"][lang]
             base_text = random.choice(examples)
 
@@ -307,19 +366,16 @@ def generate_task_classification_dataset(samples_per_category: int = 150) -> pd.
             num_skills = random.randint(1, 3)
             skills = random.sample(skills_pool, min(num_skills, len(skills_pool)))
 
-            # Realistic duration & price calculation
-            duration_hours = random.choice([1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0])
+            duration_hours = random.choice([1.0, 1.5, 2.0, 3.0, 4.0, 6.0])
             urgency_multiplier = 1.0 if urgency == "LOW" else (1.15 if urgency == "MEDIUM" else (1.35 if urgency == "HIGH" else 1.6))
             complexity_factor = random.uniform(0.9, 1.3)
             
             calculated_price = int((base_price + (duration_hours * hourly_rate)) * urgency_multiplier * complexity_factor)
-            # Round to nearest 100 LKR
             calculated_price = round(calculated_price, -2)
 
-            # Enrich text variation
             variations = [
                 f"{base_text} Location: {district}.",
-                f"{base_text} Need assistance in {district} district as soon as possible.",
+                f"{base_text} Need assistance in {district} district.",
                 f"{base_text}",
                 f"{base_text} Estimated budget around Rs. {calculated_price}.",
             ]
@@ -338,7 +394,6 @@ def generate_task_classification_dataset(samples_per_category: int = 150) -> pd.
             })
 
     df = pd.DataFrame(rows)
-    # Shuffle
     df = df.sample(frac=1.0, random_state=42).reset_index(drop=True)
     return df
 
@@ -366,7 +421,6 @@ def generate_worker_profiles(num_workers: int = 80) -> List[Dict]:
         verified_nic = random.choice([True, True, True, False])
         verified_cert = random.choice([True, False, True])
 
-        # Trust score calculation (0-100)
         trust_score = int(
             (25 if verified_nic else 10) +
             (15 if verified_cert else 5) +
@@ -388,10 +442,6 @@ def generate_worker_profiles(num_workers: int = 80) -> List[Dict]:
             "on_time_rate": on_time_rate,
             "completion_rate": completion_rate,
             "trust_score": trust_score,
-            "verified_nic": verified_nic,
-            "verified_cert": verified_cert,
-            "hourly_rate_lkr": CATEGORIES_TAXONOMY[primary_cat]["hourly_rate_lkr"] + random.randint(-200, 400),
-            "availability": random.choice([True, True, True, False]),
         })
 
     return workers

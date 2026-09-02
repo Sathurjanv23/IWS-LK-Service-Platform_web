@@ -30,9 +30,9 @@ const SRI_LANKA_DISTRICTS = [
 ];
 
 const CATEGORIES = [
-  "Plumbing", "Electrical", "AC Repair", "Carpentry", "Painting",
-  "Cleaning", "IT Support", "Appliance Repair", "Tutoring",
-  "Gardening", "Moving", "Vehicle Assistance", "General Labour", "Other",
+  "IT", "Plumbing", "Electrical", "AC Repair", "Carpentry", "Painting",
+  "Cleaning", "Education & Tutoring", "Appliance Repair", "Gardening",
+  "Moving & Delivery", "Vehicle Assistance", "General Labour", "Other",
 ];
 
 export default function TasksPage() {

@@ -67,6 +67,7 @@ def understand_task(text: str, language: Optional[str] = None) -> Dict:
     """
     Multilingual NLP pipeline: Classifies category, subcategory, urgency,
     duration, and extracts required skills and district entities.
+    Detects ambiguous/short inputs and flags needs_clarification.
     """
     load_models()
     cleaned = (text or "").strip()
@@ -74,79 +75,211 @@ def understand_task(text: str, language: Optional[str] = None) -> Dict:
         return {
             "category": "General Labour",
             "subcategory": "General Assistance",
+            "suggested_title": "General Task Request",
             "urgency": "MEDIUM",
-            "required_skills": ["general assistance"],
+            "required_skills": ["General Assistance"],
             "estimated_duration_hours": 2.0,
+            "confidence": 0.50,
             "model_confidence": 0.50,
+            "needs_clarification": True,
+            "missing_information": ["task description", "service required", "location"],
+            "clarification_message": "Please describe the task or service you need.",
+            "estimate_available": False,
             "detected_district": "Colombo",
-            "model_version": _METADATA.get("model_version", "2.1.0") if _METADATA else "2.1.0",
+            "model_version": _METADATA.get("model_version", "2.2.0") if _METADATA else "2.2.0",
         }
 
-    # Detect category and probability
-    category = "General Labour"
-    confidence = 0.85
-    if _CATEGORY_MODEL is not None:
-        try:
-            probs = _CATEGORY_MODEL.predict_proba([cleaned])[0]
-            classes = _CATEGORY_MODEL.classes_
-            best_idx = np.argmax(probs)
-            category = classes[best_idx]
-            confidence = round(float(probs[best_idx]), 2)
-        except Exception as e:
-            logger.warning("Category prediction fallback: %s", e)
-            category = _CATEGORY_MODEL.predict([cleaned])[0]
-
-    # Detect urgency
-    urgency = "MEDIUM"
     lower_text = cleaned.lower()
-    if any(k in lower_text for k in ["urgent", "emergency", "immediately", "burst", "sparking", "flooding", "அவசரம்", "හදිසි", "danger"]):
-        urgency = "HIGH" if "emergency" not in lower_text else "EMERGENCY"
-    elif _URGENCY_MODEL is not None:
-        try:
-            urgency = _URGENCY_MODEL.predict([cleaned])[0]
-        except Exception:
-            urgency = "MEDIUM"
+    words = cleaned.split()
 
-    # Extract subcategory & skills from taxonomy
+    # 1. High-Precision Domain Keyword Guardrails
+    guardrail_category = None
+    guardrail_subcategory = None
+    guardrail_skills = []
+
+    # IT / Software Development Guardrail
+    it_keywords = [
+        "software", "engineer", "developer", "programming", "react", "fastapi",
+        "python", "javascript", "mobile app", "flutter", "backend", "frontend",
+        "fullstack", "api", "coding", "bug fix", "web app", "website",
+        "database", "sql", "it support", "networking", "wifi", "router", "cctv",
+        "மென்பொருள்", "புரோகிராமர்", "இணையதளம்", "மෘදුකාංග", "ඩෙවලොපර්", "වෙබ් අඩවි"
+    ]
+    if any(k in lower_text for k in it_keywords):
+        guardrail_category = "IT"
+        if any(k in lower_text for k in ["react", "web", "website", "frontend", "html", "css", "இணையதளம்", "වෙබ්"]):
+            guardrail_subcategory = "Web Development"
+        elif any(k in lower_text for k in ["mobile", "flutter", "android", "ios", "react native", "app"]):
+            guardrail_subcategory = "Mobile App Development"
+        elif any(k in lower_text for k in ["wifi", "router", "hardware", "cctv", "network", "it support", "laptop"]):
+            guardrail_subcategory = "IT Support"
+        else:
+            guardrail_subcategory = "Software Development"
+
+    # Plumbing Guardrail
+    elif any(k in lower_text for k in ["plumb", "pipe", "leak", "drain", "tap", "sink", "toilet", "commode", "water tank", "குழாய்", "ப்ளம்பர்", "ප්ලම්බර්", "වතුර බට"]):
+        guardrail_category = "Plumbing"
+        guardrail_subcategory = "Pipe Leakage" if "leak" in lower_text else "Bathroom Fitting"
+
+    # Electrical Guardrail
+    elif any(k in lower_text for k in ["electric", "wiring", "short circuit", "mcb", "breaker", "switch", "fuse", "மின்சார", "எலக்ட்ரீஷியன்", "විදුලි"]):
+        guardrail_category = "Electrical"
+        guardrail_subcategory = "Short Circuit" if "circuit" in lower_text or "spark" in lower_text else "House Wiring"
+
+    # Cleaning Guardrail
+    elif any(k in lower_text for k in ["deep clean", "house cleaning", "carpet", "sofa shampoo", "janitorial", "vacuum", "சுத்தம்", "පිරිසිදු"]):
+        guardrail_category = "Cleaning"
+        guardrail_subcategory = "Deep House Cleaning" if "house" in lower_text or "deep" in lower_text else "Sofa & Carpet Shampooing"
+
+    # AC Repair Guardrail
+    elif any(k in lower_text for k in ["ac ", "air condition", "refrigerant", "cooling", "compressor", "gas refill", "ஏசி", "වායු සමීකරණ"]):
+        guardrail_category = "AC Repair"
+        guardrail_subcategory = "Not Cooling" if "cool" in lower_text else "AC Service"
+
+    # Carpentry Guardrail
+    elif any(k in lower_text for k in ["carpenter", "wood", "furniture", "cupboard", "wardrobe", "door lock", "தச்சர்", "වඩුවෙක්"]):
+        guardrail_category = "Carpentry"
+        guardrail_subcategory = "Furniture Assembly" if "furniture" in lower_text or "cupboard" in lower_text else "Door Repair"
+
+    # Painting Guardrail
+    elif any(k in lower_text for k in ["paint", "emulsion", "weatherproof", "putty", "varnish", "பெயிண்ட்", "තීන්ත"]):
+        guardrail_category = "Painting"
+        guardrail_subcategory = "Interior Painting"
+
+    # Education & Tutoring Guardrail
+    elif any(k in lower_text for k in ["tutor", "tuition", "teacher", "maths", "science", "physics", "ielts", "exam", "ஆசிரியர்", "ගුරුවර"]):
+        guardrail_category = "Education & Tutoring"
+        guardrail_subcategory = "Mathematics Tuition" if "math" in lower_text else "Primary School Tutoring"
+
+    # 2. Model Prediction
+    category = guardrail_category
+    confidence = 0.88
+    if not category:
+        if _CATEGORY_MODEL is not None:
+            try:
+                probs = _CATEGORY_MODEL.predict_proba([cleaned])[0]
+                classes = _CATEGORY_MODEL.classes_
+                best_idx = np.argmax(probs)
+                category = classes[best_idx]
+                confidence = round(float(probs[best_idx]), 2)
+            except Exception as e:
+                logger.warning("Category prediction fallback: %s", e)
+                category = _CATEGORY_MODEL.predict([cleaned])[0]
+        else:
+            category = "General Labour"
+
+    # 3. Detect Urgency
+    if re.search(r"\b(emergency|immediate|immediately|asap|burst|sparking|flooding|danger|அவசரம்|හදිසි)\b", lower_text):
+        urgency = "EMERGENCY" if "emergency" in lower_text or "danger" in lower_text else "HIGH"
+    elif re.search(r"\b(urgent|urgently|rush|quick|quickly)\b", lower_text):
+        urgency = "HIGH"
+    elif re.search(r"\b(flexible|low priority|whenever|next month)\b", lower_text):
+        urgency = "LOW"
+    else:
+        urgency = "MEDIUM"
+
+    # 4. Extract Subcategory & Skills from Taxonomy
     cat_info = CATEGORIES_TAXONOMY.get(category, {})
     subcategories = cat_info.get("subcategories", ["General Maintenance"])
-    skills_pool = cat_info.get("skills", ["general service"])
+    skills_pool = cat_info.get("skills", ["General Service"])
 
-    # Keyword matching for subcategory
-    subcategory = subcategories[0]
+    subcategory = guardrail_subcategory or subcategories[0]
     for sub in subcategories:
         if any(w.lower() in lower_text for w in sub.split()):
             subcategory = sub
             break
 
-    # Extract district if mentioned
+    # 5. Extract Mentioned Skills Only (Do not invent unmentioned skills)
+    detected_skills = []
+    known_skill_keywords = {
+        "React": ["react", "react.js", "reactjs"],
+        "FastAPI": ["fastapi", "fast api"],
+        "Python": ["python", "django", "flask"],
+        "JavaScript": ["javascript", "js", "typescript", "node"],
+        "Mobile App Development": ["mobile app", "flutter", "react native", "ios", "android"],
+        "API Development": ["api", "rest api", "endpoints"],
+        "Web Development": ["web development", "website", "web app"],
+        "Database Design": ["database", "sql", "postgresql", "mongodb"],
+        "Software Development": ["software", "software engineer", "developer", "programming"],
+        "IT Support": ["it support", "hardware", "cctv"],
+        "Networking": ["networking", "wifi", "router"],
+        "Pipe Fitting": ["pipe", "pvc", "drain"],
+        "Wiring": ["wiring", "switchboard", "circuit"],
+        "Deep Cleaning": ["deep clean", "scrubbing"],
+    }
+    for skill_name, aliases in known_skill_keywords.items():
+        if any(alias in lower_text for alias in aliases):
+            detected_skills.append(skill_name)
+
+    if not detected_skills:
+        # If no specific skills mentioned, provide standard high-level skills for category
+        if category == "IT":
+            detected_skills = ["Software Development", "Programming"]
+        else:
+            detected_skills = skills_pool[:2]
+
+    # 6. Extract District
     detected_district = "Colombo"
     for d in SRI_LANKA_DISTRICTS:
         if d.lower() in lower_text:
             detected_district = d
             break
 
-    # Duration heuristic based on category
-    duration_map = {
-        "Plumbing": 1.5,
-        "Electrical": 2.0,
-        "AC Repair": 2.5,
-        "Carpentry": 3.0,
-        "Painting": 5.0,
-        "Cleaning": 3.5,
-        "IT Support": 1.5,
-    }
-    duration_hours = duration_map.get(category, 2.0)
+    # 7. Ambiguity & Clarification Assessment
+    # If input is very brief (< 6 words) or missing project scope/technology/timeline
+    is_short_input = len(words) < 6
+    has_technical_details = any(k in lower_text for k in ["build", "system", "week", "month", "project", "hours", "replace", "install", "repair", "fix", "urgent", "leak", "burst"])
+
+    needs_clarification = is_short_input or (category == "IT" and not has_technical_details)
+
+    if needs_clarification:
+        confidence = 0.60
+        missing_information = [
+            "project scope",
+            "required technology or specific tasks",
+            "expected delivery date or duration",
+            "work type (on-site / remote)",
+        ]
+        clarification_message = "Please add the required technology, project scope, expected delivery date, and work type to receive an accurate price estimate."
+        suggested_title = f"{category} Service: {subcategory}"
+        if "software engineer" in lower_text:
+            suggested_title = "Software Engineering Service"
+        estimate_available = False
+        price_data = None
+    else:
+        confidence = max(0.85, confidence)
+        missing_information = []
+        clarification_message = ""
+        # Create a clean suggested title
+        if len(cleaned) <= 60 and not cleaned.endswith("."):
+            suggested_title = cleaned.capitalize()
+        else:
+            suggested_title = f"{category}: {subcategory}"
+        estimate_available = True
+        price_data = predict_fair_price(
+            category=category,
+            subcategory=subcategory,
+            urgency=urgency,
+            district=detected_district,
+            duration_hours=3.0 if category == "IT" else 2.0,
+        )
 
     return {
         "category": category,
         "subcategory": subcategory,
+        "suggested_title": suggested_title,
         "urgency": urgency,
-        "required_skills": skills_pool[:3],
-        "estimated_duration_hours": duration_hours,
-        "model_confidence": max(0.60, confidence),
+        "required_skills": detected_skills,
+        "estimated_duration_hours": 3.0 if category == "IT" else 2.0,
+        "confidence": confidence,
+        "model_confidence": confidence,
+        "needs_clarification": needs_clarification,
+        "missing_information": missing_information,
+        "clarification_message": clarification_message,
+        "estimate_available": estimate_available,
+        "price_estimate": price_data,
         "detected_district": detected_district,
-        "model_version": _METADATA.get("model_version", "2.1.0") if _METADATA else "2.1.0",
+        "model_version": _METADATA.get("model_version", "2.2.0") if _METADATA else "2.2.0",
     }
 
 
