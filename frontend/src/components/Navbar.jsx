@@ -58,8 +58,20 @@ export default function Navbar() {
   const { t, language, setLanguage } = useLanguage();
 
   const token = localStorage.getItem("token");
-  const user = getStoredUser();
+  const [user, setUser] = useState(getStoredUser());
   const role = getUserRole(user);
+
+  useEffect(() => {
+    const handleAuthChange = () => {
+      setUser(getStoredUser());
+    };
+    window.addEventListener("auth-changed", handleAuthChange);
+    window.addEventListener("storage", handleAuthChange);
+    return () => {
+      window.removeEventListener("auth-changed", handleAuthChange);
+      window.removeEventListener("storage", handleAuthChange);
+    };
+  }, []);
 
   // Dropdown States
   const [langMenuOpen, setLangMenuOpen] = useState(false);

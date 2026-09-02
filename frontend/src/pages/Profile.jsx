@@ -1,5 +1,5 @@
-import { useEffect, useState, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState, useCallback, useRef } from "react";
+import { useNavigate, Link } from "react-router-dom";
 import {
   User,
   Briefcase,
@@ -17,7 +17,6 @@ import {
   Star,
   DollarSign,
   Lock,
-  LogOut,
   Plus,
   Trash2,
   Edit3,
@@ -26,10 +25,17 @@ import {
   Phone,
   Mail,
   Zap,
+  Camera,
+  Upload,
+  RefreshCw,
+  Building2,
+  FileText,
 } from "lucide-react";
 import {
   getWorkerProfile,
   updateWorkerProfile,
+  getProfile,
+  updateProfile,
   addWorkerSkill,
   deleteWorkerSkill,
   addWorkerPortfolio,
@@ -37,6 +43,9 @@ import {
   addWorkerCertificate,
   updateWorkerAvailability,
   changePassword,
+  uploadProfilePhoto,
+  removeProfilePhoto,
+  clearAuth,
 } from "../services/api";
 import { useLanguage } from "../context/LanguageContext";
 
@@ -54,17 +63,43 @@ const CATEGORIES = [
   "Gardening", "Moving", "Vehicle Assistance", "General Labour", "Other",
 ];
 
+function formatSentenceCase(str) {
+  if (!str) return "";
+  return str.charAt(0).toUpperCase() + str.slice(1).toLowerCase();
+}
+
+function getInitials(firstName = "", lastName = "") {
+  const f = (firstName || "").trim().charAt(0).toUpperCase();
+  const l = (lastName || "").trim().charAt(0).toUpperCase();
+  return f + l || "U";
+}
+
 export default function Profile() {
   const navigate = useNavigate();
   const { t } = useLanguage();
+  const fileInputRef = useRef(null);
+
+  // Cached user info to determine role
+  const cachedUser = (() => {
+    try {
+      return JSON.parse(localStorage.getItem("user") || "null");
+    } catch {
+      return null;
+    }
+  })();
+
+  const rawRole = String(cachedUser?.role || "").trim().toUpperCase();
+  const isWorker = rawRole === "WORKER" || rawRole === "ADMIN";
 
   const [activeTab, setActiveTab] = useState("overview");
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [photoUploading, setPhotoUploading] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  const [permissionDenied, setPermissionDenied] = useState(false);
 
   // Edit Form State
   const [formData, setFormData] = useState({
@@ -86,24 +121,35 @@ export default function Profile() {
     emergency_available: true,
   });
 
-  // Modal states
+  // Modals
   const [showSkillModal, setShowSkillModal] = useState(false);
   const [newSkill, setNewSkill] = useState({ skill_name: "", category: "Plumbing", level: "Intermediate", years_experience: 2 });
-
   const [showPortfolioModal, setShowPortfolioModal] = useState(false);
   const [newPortfolio, setNewPortfolio] = useState({ title: "", description: "", category: "Plumbing", images: ["https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=500&auto=format&fit=crop"] });
-
   const [showCertModal, setShowCertModal] = useState(false);
   const [newCert, setNewCert] = useState({ certificate_name: "", issuing_org: "NVQ / TVEC Sri Lanka", issue_date: "2024", credential_id: "" });
-
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [passData, setPassData] = useState({ current_password: "", new_password: "" });
 
-  // Fetch Full Profile
+  const showToast = (msg) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(""), 4000);
+  };
+
+  // Fetch Profile safely based on role
   const loadProfile = useCallback(async () => {
     try {
       setLoading(true);
-      const data = await getWorkerProfile();
+      setErrorMessage("");
+      setPermissionDenied(false);
+
+      let data;
+      if (isWorker) {
+        data = await getWorkerProfile();
+      } else {
+        data = await getProfile();
+      }
+
       setProfile(data);
       setFormData({
         first_name: data.first_name || "",
@@ -112,9 +158,9 @@ export default function Profile() {
         district: data.district || "Colombo",
         town: data.town || "Moratuwa",
         address: data.address || "",
-        title: data.title || "Professional Technician",
-        bio: data.bio || "Experienced service professional delivering high-quality residential and commercial maintenance.",
-        experience_years: data.experience_years || 5,
+        title: data.title || (isWorker ? "Professional Technician" : "Client Account"),
+        bio: data.bio || "",
+        experience_years: data.experience_years || 3,
         category: data.category || "Plumbing",
         work_mode: data.work_mode || "ON_SITE",
         hourly_rate_lkr: data.hourly_rate_lkr || 1500,
@@ -123,104 +169,223 @@ export default function Profile() {
         spoken_languages: data.spoken_languages || ["English", "Tamil", "Sinhala"],
         emergency_available: data.emergency_available ?? true,
       });
-      localStorage.setItem("user", JSON.stringify(data));
+
+      // Synchronize cached user
+      const updatedUser = {
+        ...(cachedUser || {}),
+        ...data,
+      };
+      localStorage.setItem("user", JSON.stringify(updatedUser));
+      window.dispatchEvent(new Event("auth-changed"));
     } catch (err) {
       console.error("Fetch profile error:", err);
-      setErrorMessage(err.message || "Failed to load profile.");
+      if (err.message && err.message.toLowerCase().includes("access denied")) {
+        setPermissionDenied(true);
+      } else {
+        setErrorMessage(err.message || "Failed to load profile details.");
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isWorker]);
 
   useEffect(() => {
     loadProfile();
   }, [loadProfile]);
 
-  const showToast = (msg) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(""), 4000);
-  };
-
-  // Save General Profile
+  // Handle Save Profile
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     try {
       setSaving(true);
-      const res = await updateWorkerProfile(formData);
-      setProfile((prev) => ({ ...prev, ...res.user }));
+      setErrorMessage("");
+
+      let res;
+      if (isWorker) {
+        res = await updateWorkerProfile(formData);
+      } else {
+        res = await updateProfile(formData);
+      }
+
+      const updated = res.user || formData;
+      setProfile((prev) => ({ ...prev, ...updated }));
       setEditMode(false);
       showToast(res?.message || "Profile updated successfully!");
+
+      const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
+      localStorage.setItem("user", JSON.stringify({ ...currentUser, ...updated }));
+      window.dispatchEvent(new Event("auth-changed"));
     } catch (err) {
+      console.error("Save profile error:", err);
       setErrorMessage(err.message || "Failed to save profile.");
     } finally {
       setSaving(false);
     }
   };
 
-  // Add Skill
+  // Profile Photo Upload Handlers
+  const handlePhotoSelect = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // Client-side validation
+    const allowed = ["image/jpeg", "image/png", "image/webp"];
+    if (!allowed.includes(file.type)) {
+      setErrorMessage(t("invalidPhotoFormat") || "Choose a JPG, PNG, or WebP image.");
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setErrorMessage(t("photoTooLarge") || "The selected image must be smaller than 5 MB.");
+      return;
+    }
+
+    try {
+      setPhotoUploading(true);
+      setErrorMessage("");
+      const res = await uploadProfilePhoto(file);
+      const newAvatarUrl = res.avatar_url;
+
+      setProfile((prev) => ({ ...prev, avatar_url: newAvatarUrl }));
+
+      const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
+      currentUser.avatar_url = newAvatarUrl;
+      localStorage.setItem("user", JSON.stringify(currentUser));
+      window.dispatchEvent(new Event("auth-changed"));
+
+      showToast(t("photoUpdated") || "Profile photo updated successfully!");
+    } catch (err) {
+      console.error("Photo upload error:", err);
+      setErrorMessage(err.message || "Failed to upload photo.");
+    } finally {
+      setPhotoUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    if (!window.confirm(t("confirmRemovePhoto") || "Are you sure you want to remove your profile photo?")) {
+      return;
+    }
+
+    try {
+      setPhotoUploading(true);
+      await removeProfilePhoto();
+
+      setProfile((prev) => ({ ...prev, avatar_url: null }));
+
+      const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
+      delete currentUser.avatar_url;
+      localStorage.setItem("user", JSON.stringify(currentUser));
+      window.dispatchEvent(new Event("auth-changed"));
+
+      showToast(t("photoRemoved") || "Profile photo removed.");
+    } catch (err) {
+      console.error("Photo remove error:", err);
+      setErrorMessage(err.message || "Failed to remove photo.");
+    } finally {
+      setPhotoUploading(false);
+    }
+  };
+
+  // Skill Add / Delete
   const handleAddSkill = async (e) => {
     e.preventDefault();
-    if (!newSkill.skill_name.trim()) return;
     try {
+      setSaving(true);
       const res = await addWorkerSkill(newSkill);
-      showToast(res?.message || "Skill added!");
+      setProfile((prev) => ({
+        ...prev,
+        skills_structured: [...(prev?.skills_structured || []), res.skill],
+      }));
       setShowSkillModal(false);
       setNewSkill({ skill_name: "", category: "Plumbing", level: "Intermediate", years_experience: 2 });
-      loadProfile();
+      showToast(res.message || "Skill added!");
     } catch (err) {
-      alert(err.message || "Failed to add skill");
+      setErrorMessage(err.message || "Failed to add skill.");
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleDeleteSkill = async (skillName) => {
-    if (!window.confirm(`Remove skill '${skillName}'?`)) return;
     try {
       await deleteWorkerSkill(skillName);
-      showToast("Skill removed.");
-      loadProfile();
+      setProfile((prev) => ({
+        ...prev,
+        skills_structured: (prev?.skills_structured || []).filter((s) => s.skill_name !== skillName),
+      }));
+      showToast(`Skill '${skillName}' removed.`);
     } catch (err) {
-      alert(err.message || "Failed to delete skill");
+      setErrorMessage(err.message || "Failed to remove skill.");
     }
   };
 
-  // Add Portfolio
+  // Portfolio Add / Delete
   const handleAddPortfolio = async (e) => {
     e.preventDefault();
-    if (!newPortfolio.title.trim()) return;
     try {
+      setSaving(true);
       const res = await addWorkerPortfolio(newPortfolio);
-      showToast(res?.message || "Portfolio item added!");
+      setProfile((prev) => ({
+        ...prev,
+        portfolio: [...(prev?.portfolio || []), res.portfolio_item],
+      }));
       setShowPortfolioModal(false);
       setNewPortfolio({ title: "", description: "", category: "Plumbing", images: ["https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=500&auto=format&fit=crop"] });
-      loadProfile();
+      showToast("Portfolio item added!");
     } catch (err) {
-      alert(err.message || "Failed to add portfolio item");
+      setErrorMessage(err.message || "Failed to add portfolio item.");
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleDeletePortfolio = async (itemId) => {
-    if (!window.confirm("Delete this portfolio project?")) return;
+  const handleDeletePortfolio = async (id) => {
     try {
-      await deleteWorkerPortfolio(itemId);
-      showToast("Portfolio item deleted.");
-      loadProfile();
+      await deleteWorkerPortfolio(id);
+      setProfile((prev) => ({
+        ...prev,
+        portfolio: (prev?.portfolio || []).filter((p) => p.id !== id),
+      }));
+      showToast("Portfolio item removed.");
     } catch (err) {
-      alert(err.message || "Failed to delete portfolio");
+      setErrorMessage(err.message || "Failed to remove portfolio item.");
     }
   };
 
-  // Submit Certificate
+  // Certificate Add
   const handleAddCert = async (e) => {
     e.preventDefault();
-    if (!newCert.certificate_name.trim()) return;
     try {
+      setSaving(true);
       const res = await addWorkerCertificate(newCert);
-      showToast(res?.message || "Certificate submitted for review!");
+      setProfile((prev) => ({
+        ...prev,
+        certificates: [...(prev?.certificates || []), res.certificate],
+      }));
       setShowCertModal(false);
       setNewCert({ certificate_name: "", issuing_org: "NVQ / TVEC Sri Lanka", issue_date: "2024", credential_id: "" });
-      loadProfile();
+      showToast("Certificate added!");
     } catch (err) {
-      alert(err.message || "Failed to submit certificate");
+      setErrorMessage(err.message || "Failed to add certificate.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Availability Toggle
+  const handleToggleEmergency = async () => {
+    try {
+      const current = profile?.availability?.emergency_available ?? true;
+      const res = await updateWorkerAvailability({ emergency_available: !current });
+      setProfile((prev) => ({
+        ...prev,
+        availability: { ...(prev?.availability || {}), ...res.availability },
+      }));
+      showToast("Emergency availability updated!");
+    } catch (err) {
+      setErrorMessage(err.message || "Failed to update availability.");
     }
   };
 
@@ -228,609 +393,943 @@ export default function Profile() {
   const handleChangePassword = async (e) => {
     e.preventDefault();
     try {
-      const res = await changePassword(passData);
-      showToast(res?.message || "Password changed successfully!");
+      setSaving(true);
+      await changePassword(passData);
       setShowPasswordModal(false);
       setPassData({ current_password: "", new_password: "" });
+      showToast("Password changed successfully!");
     } catch (err) {
-      alert(err.message || "Failed to change password");
+      setErrorMessage(err.message || "Failed to change password.");
+    } finally {
+      setSaving(false);
     }
-  };
-
-  const handleLogout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-    navigate("/login", { replace: true });
   };
 
   if (loading) {
     return (
-      <div className="flex h-[calc(100vh-72px)] items-center justify-center bg-slate-50">
+      <div className="min-h-[80vh] flex items-center justify-center bg-slate-50">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-10 h-10 border-4 border-[#1F6E8C] border-t-transparent rounded-full animate-spin" />
-          <p className="text-sm font-semibold text-slate-600">{t("loading")}</p>
+          <div className="w-10 h-10 border-4 border-[#167D95] border-t-transparent rounded-full animate-spin" />
+          <p className="text-sm font-bold text-slate-600">{t("loading") || "Loading profile..."}</p>
         </div>
       </div>
     );
   }
 
-  // Format Helper: Sentence casing
-  const formattedName = `${profile?.first_name || ""} ${profile?.last_name || ""}`.trim() || "Worker Profile";
-  const formattedRole = (profile?.role || "WORKER").charAt(0).toUpperCase() + (profile?.role || "WORKER").slice(1).toLowerCase();
-  const formattedLocation = `${profile?.town ? profile.town.charAt(0).toUpperCase() + profile.town.slice(1) : "Moratuwa"}, ${profile?.district ? profile.district.charAt(0).toUpperCase() + profile.district.slice(1) : "Colombo"}`;
+  // Permission Denied View for Genuine 403
+  if (permissionDenied) {
+    return (
+      <div className="min-h-[80vh] flex items-center justify-center p-6 bg-slate-50">
+        <div className="max-w-md w-full bg-white p-8 rounded-3xl border border-slate-200 shadow-sm text-center space-y-4">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
+            <ShieldCheck className="w-7 h-7" />
+          </div>
+          <h2 className="text-xl font-bold text-slate-900">Access Restricted</h2>
+          <p className="text-xs text-slate-600 font-medium">
+            {t("workerExclusiveSection") || "This section is designed for service providers. You are currently logged in with a different account role."}
+          </p>
+          <div className="pt-2 flex justify-center gap-3">
+            <Link
+              to="/dashboard"
+              className="px-5 py-2.5 bg-[#0F566B] text-white rounded-xl text-xs font-bold hover:bg-[#0c4454] transition shadow-sm"
+            >
+              Go to Dashboard
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-  const tabs = [
-    { id: "overview", label: t("overviewTab"), icon: <User className="w-4 h-4" /> },
-    { id: "professional", label: t("professionalTab"), icon: <Briefcase className="w-4 h-4" /> },
-    { id: "skills", label: t("skillsTab"), icon: <Wrench className="w-4 h-4" /> },
-    { id: "areas", label: t("serviceAreasTab"), icon: <MapPin className="w-4 h-4" /> },
-    { id: "portfolio", label: t("portfolioTab"), icon: <ImageIcon className="w-4 h-4" /> },
-    { id: "certificates", label: t("certificatesTab"), icon: <Award className="w-4 h-4" /> },
-    { id: "performance", label: t("performanceTab"), icon: <TrendingUp className="w-4 h-4" /> },
-    { id: "career", label: t("careerInsightsTab"), icon: <Sparkles className="w-4 h-4" /> },
-    { id: "account", label: t("accountSecurityTab"), icon: <Lock className="w-4 h-4" /> },
-  ];
+  const trustScore = profile?.trust_score_data?.score || 85;
+  const displayName = `${profile?.first_name || ""} ${profile?.last_name || ""}`.trim() || profile?.email || "User";
 
   return (
-    <div className="min-h-[calc(100vh-72px)] bg-slate-50 py-6 px-4 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-7xl space-y-6">
+    <div className="min-h-screen bg-slate-50/60 pb-16 font-sans">
+      {/* Toast */}
+      {toastMessage && (
+        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white text-xs font-bold px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2 animate-in fade-in slide-in-from-bottom-4">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
 
-        {/* PROFILE HEADER CARD */}
-        <div className="rounded-3xl bg-white p-6 sm:p-8 shadow-sm border border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5 text-center sm:text-left">
-            <div className="relative">
-              <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl bg-gradient-to-tr from-[#1F6E8C] to-sky-400 text-white font-extrabold text-3xl flex items-center justify-center shadow-md">
-                {profile?.first_name?.[0]?.toUpperCase() || "W"}
-              </div>
-              <span className="absolute -bottom-2 -right-2 bg-emerald-500 text-white p-1.5 rounded-full ring-4 ring-white" title="Online & Available">
-                <CheckCircle2 className="w-4 h-4" />
-              </span>
+      {/* Error Alert */}
+      {errorMessage && (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6">
+          <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-rose-800 text-xs font-bold flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+              <span>{errorMessage}</span>
             </div>
-
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-                  {formattedName}
-                </h1>
-                <span className="text-xs bg-blue-50 text-[#1F6E8C] font-bold px-2.5 py-0.5 rounded-full border border-blue-100">
-                  {formattedRole}
-                </span>
-                <span className="text-xs bg-emerald-50 text-emerald-700 font-bold px-2.5 py-0.5 rounded-full border border-emerald-100 flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  {t("verifiedClient") || "Verified"}
-                </span>
-              </div>
-
-              <p className="text-sm font-semibold text-[#1F6E8C]">
-                {profile?.title || "Certified Technician & Service Professional"}
-              </p>
-
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4 text-xs text-slate-500 pt-1">
-                <span className="flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                  {formattedLocation}
-                </span>
-                <span className="flex items-center gap-1 font-bold text-amber-600">
-                  <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
-                  {profile?.performance?.average_rating || 5.0} ({profile?.performance?.review_count || 0} reviews)
-                </span>
-                <span className="flex items-center gap-1 font-bold text-slate-700">
-                  <Briefcase className="w-3.5 h-3.5 text-slate-400" />
-                  {profile?.performance?.completed_jobs || 0} Jobs Done
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center gap-3">
-            {/* TRUST SCORE BADGE */}
-            <div className="flex items-center gap-3 p-3 bg-gradient-to-r from-blue-50 to-sky-50 rounded-2xl border border-blue-100/80">
-              <div className="text-center">
-                <span className="text-xl font-extrabold text-[#1F6E8C]">
-                  {profile?.trust_score_data?.trust_score || 92}
-                </span>
-                <span className="text-[10px] text-slate-400 font-bold block">/ 100</span>
-              </div>
-              <div className="text-left text-xs">
-                <p className="font-bold text-slate-800">{t("trustScore")}</p>
-                <p className="text-[10px] text-emerald-700 font-bold">
-                  {profile?.trust_score_data?.rating_tier || "ELITE"} TIER
-                </p>
-              </div>
-            </div>
-
-            <button
-              onClick={() => {
-                setEditMode(!editMode);
-                setActiveTab("professional");
-              }}
-              className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-3 bg-[#1F6E8C] hover:bg-[#195a73] text-white text-xs font-bold rounded-2xl shadow-sm transition"
-            >
-              <Edit3 className="w-4 h-4" />
-              <span>{editMode ? t("cancel") : t("editProfile")}</span>
+            <button onClick={() => setErrorMessage("")} className="p-1 hover:bg-rose-100 rounded-lg">
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
+      )}
 
-        {/* TOAST / ERROR NOTIFICATIONS */}
-        {toastMessage && (
-          <div className="flex items-center gap-2 p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold rounded-2xl animate-in fade-in">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-            <span>{toastMessage}</span>
-          </div>
-        )}
-        {errorMessage && (
-          <div className="flex items-center gap-2 p-4 bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold rounded-2xl">
-            <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" />
-            <span>{errorMessage}</span>
-          </div>
-        )}
+      {/* HEADER HERO SECTION */}
+      <div className="bg-gradient-to-r from-[#0F566B] via-[#167D95] to-[#1F6E8C] text-white pt-8 pb-20 px-4 sm:px-6 lg:px-8 shadow-sm">
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
 
-        {/* TABS NAVIGATION */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-none">
-          {tabs.map((tab) => {
-            const isActive = activeTab === tab.id;
-            return (
+          {/* AVATAR & USER HEADLINE */}
+          <div className="flex items-center gap-5">
+            {/* Circular Profile Photo with Camera Upload Trigger */}
+            <div className="relative group">
+              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-white/20 border-2 border-white/40 overflow-hidden flex items-center justify-center shadow-lg relative">
+                {profile?.avatar_url ? (
+                  <img
+                    src={profile.avatar_url}
+                    alt={`${displayName} profile photo`}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="text-2xl sm:text-3xl font-black text-white">
+                    {getInitials(profile?.first_name, profile?.last_name)}
+                  </span>
+                )}
+
+                {/* Upload spinner overlay */}
+                {photoUploading && (
+                  <div className="absolute inset-0 bg-slate-900/60 flex items-center justify-center">
+                    <RefreshCw className="w-6 h-6 text-white animate-spin" />
+                  </div>
+                )}
+              </div>
+
+              {/* Hidden File Input */}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handlePhotoSelect}
+                className="hidden"
+                id="profile-photo-upload"
+              />
+
+              {/* Camera Icon Overlay */}
+              <label
+                htmlFor="profile-photo-upload"
+                className="absolute bottom-0 right-0 p-2 bg-[#0F566B] text-white rounded-full border-2 border-white shadow-md hover:bg-sky-600 transition cursor-pointer"
+                title={t("changePhoto") || "Change Photo"}
+                aria-label={t("changePhoto") || "Change Photo"}
+              >
+                <Camera className="w-3.5 h-3.5" />
+              </label>
+            </div>
+
+            {/* Name, Role & Location */}
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
+                  {displayName}
+                </h1>
+                <span className="px-2.5 py-0.5 rounded-full bg-white/20 text-[11px] font-extrabold backdrop-blur uppercase tracking-wider">
+                  {formatSentenceCase(profile?.role || rawRole || "Client")}
+                </span>
+                {profile?.verified && (
+                  <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/30 text-emerald-200 text-[11px] font-bold border border-emerald-400/30">
+                    <CheckCircle2 className="w-3 h-3" /> Verified
+                  </span>
+                )}
+              </div>
+
+              <p className="text-xs sm:text-sm text-sky-100 font-medium">
+                {profile?.title || (isWorker ? "Professional Service Provider" : "IWS.LK Platform Member")}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-4 text-xs text-sky-100/90 pt-1">
+                <span className="flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-sky-300" />
+                  {profile?.town ? `${profile.town}, ` : ""}{profile?.district || "Sri Lanka"}
+                </span>
+                <span className="flex items-center gap-1">
+                  <Mail className="w-3.5 h-3.5 text-sky-300" />
+                  {profile?.email}
+                </span>
+                {profile?.phone && (
+                  <span className="flex items-center gap-1">
+                    <Phone className="w-3.5 h-3.5 text-sky-300" />
+                    +94 {profile.phone}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* ACTION BUTTONS (PHOTO / EDIT) */}
+          <div className="flex items-center gap-2.5 w-full md:w-auto">
+            {profile?.avatar_url && (
               <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-bold whitespace-nowrap transition ${
-                  isActive
-                    ? "bg-[#1F6E8C] text-white shadow-sm"
-                    : "bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-slate-100"
+                type="button"
+                onClick={handleRemovePhoto}
+                disabled={photoUploading}
+                className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-rose-500/40 text-rose-200 border border-white/20 text-xs font-bold transition flex items-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{t("removePhoto") || "Remove Photo"}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setEditMode(!editMode)}
+              className="px-4 py-2 rounded-xl bg-white text-[#0F566B] hover:bg-sky-50 text-xs font-extrabold shadow-sm transition flex items-center gap-1.5"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>{editMode ? "Cancel Editing" : "Edit Profile"}</span>
+            </button>
+          </div>
+
+        </div>
+      </div>
+
+      {/* MAIN CONTENT AREA */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-10">
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+
+          {/* LEFT SIDEBAR: TAB NAVIGATION */}
+          <div className="lg:col-span-1 space-y-4">
+            <div className="bg-white rounded-3xl p-3 border border-slate-200/80 shadow-sm space-y-1">
+              <button
+                onClick={() => setActiveTab("overview")}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-xs font-extrabold transition ${
+                  activeTab === "overview"
+                    ? "bg-[#0F566B] text-white shadow-sm"
+                    : "text-slate-600 hover:bg-slate-50"
                 }`}
               >
-                {tab.icon}
-                <span>{tab.label}</span>
+                <User className="w-4 h-4" />
+                <span>Overview</span>
               </button>
-            );
-          })}
-        </div>
 
-        {/* TAB CONTENTS */}
-        <div className="rounded-3xl bg-white p-6 sm:p-8 shadow-sm border border-slate-100">
+              <button
+                onClick={() => setActiveTab("personal")}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-xs font-extrabold transition ${
+                  activeTab === "personal"
+                    ? "bg-[#0F566B] text-white shadow-sm"
+                    : "text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                <Briefcase className="w-4 h-4" />
+                <span>{isWorker ? "Professional Info" : "Personal Details"}</span>
+              </button>
 
-          {/* TAB 1: OVERVIEW */}
-          {activeTab === "overview" && (
-            <div className="space-y-6">
-              <div>
-                <h3 className="text-lg font-extrabold text-slate-900 mb-1">{t("personalInfo")}</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
-                  <InfoItem label="Full Name" value={formattedName} />
-                  <InfoItem label="Email" value={profile?.email} verified={profile?.email_verified} />
-                  <InfoItem label="Phone" value={profile?.phone || "Not set"} verified={profile?.phone_verified} />
-                  <InfoItem label="Primary Location" value={formattedLocation} />
-                  <InfoItem label="Hourly Rate" value={`Rs. ${Number(profile?.hourly_rate_lkr || 1500).toLocaleString()} LKR`} />
-                  <InfoItem label="Min Service Charge" value={`Rs. ${Number(profile?.min_service_charge_lkr || 2000).toLocaleString()} LKR`} />
+              {isWorker && (
+                <>
+                  <button
+                    onClick={() => setActiveTab("skills")}
+                    className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-xs font-extrabold transition ${
+                      activeTab === "skills"
+                        ? "bg-[#0F566B] text-white shadow-sm"
+                        : "text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    <Wrench className="w-4 h-4" />
+                    <span>Skills & Expertise</span>
+                  </button>
+
+                  <button
+                    onClick={() => setActiveTab("availability")}
+                    className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-xs font-extrabold transition ${
+                      activeTab === "availability"
+                        ? "bg-[#0F566B] text-white shadow-sm"
+                        : "text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    <Clock className="w-4 h-4" />
+                    <span>Availability & Hours</span>
+                  </button>
+
+                  <button
+                    onClick={() => setActiveTab("portfolio")}
+                    className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-xs font-extrabold transition ${
+                      activeTab === "portfolio"
+                        ? "bg-[#0F566B] text-white shadow-sm"
+                        : "text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    <ImageIcon className="w-4 h-4" />
+                    <span>Portfolio & Work</span>
+                  </button>
+
+                  <button
+                    onClick={() => setActiveTab("certificates")}
+                    className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-xs font-extrabold transition ${
+                      activeTab === "certificates"
+                        ? "bg-[#0F566B] text-white shadow-sm"
+                        : "text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    <Award className="w-4 h-4" />
+                    <span>Certificates</span>
+                  </button>
+
+                  <button
+                    onClick={() => setActiveTab("performance")}
+                    className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-xs font-extrabold transition ${
+                      activeTab === "performance"
+                        ? "bg-[#0F566B] text-white shadow-sm"
+                        : "text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    <TrendingUp className="w-4 h-4" />
+                    <span>Performance</span>
+                  </button>
+                </>
+              )}
+
+              <button
+                onClick={() => setActiveTab("security")}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-xs font-extrabold transition ${
+                  activeTab === "security"
+                    ? "bg-[#0F566B] text-white shadow-sm"
+                    : "text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                <Lock className="w-4 h-4" />
+                <span>Account & Security</span>
+              </button>
+            </div>
+
+            {/* TRUST & VERIFICATION CARD */}
+            {isWorker && (
+              <div className="bg-gradient-to-br from-slate-900 to-slate-800 text-white rounded-3xl p-5 shadow-sm space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-sky-400 uppercase tracking-wider">AI Trust Score</span>
+                  <Sparkles className="w-4 h-4 text-amber-400" />
                 </div>
-              </div>
-
-              <div className="pt-4 border-t border-slate-100">
-                <h3 className="text-lg font-extrabold text-slate-900 mb-2">{t("bio")}</h3>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                  {profile?.bio || "No biography added yet."}
+                <div className="flex items-baseline gap-2">
+                  <span className="text-3xl font-black">{trustScore}</span>
+                  <span className="text-xs text-slate-400 font-bold">/ 100</span>
+                </div>
+                <div className="w-full bg-slate-700 h-2 rounded-full overflow-hidden">
+                  <div className="bg-gradient-to-r from-sky-400 to-emerald-400 h-full rounded-full" style={{ width: `${trustScore}%` }} />
+                </div>
+                <p className="text-[11px] text-slate-300 font-medium">
+                  High trust score increases profile ranking and job match rate across Sri Lanka.
                 </p>
               </div>
+            )}
+          </div>
 
-              <div className="pt-4 border-t border-slate-100">
-                <h3 className="text-lg font-extrabold text-slate-900 mb-3">{t("skills")}</h3>
-                <div className="flex flex-wrap gap-2">
-                  {(profile?.skills || ["Plumbing", "Pipe Fitting", "PVC Repair"]).map((sk) => (
-                    <span key={sk} className="text-xs font-bold bg-slate-100 text-slate-800 px-3 py-1.5 rounded-xl border border-slate-200">
-                      {sk}
-                    </span>
+          {/* RIGHT MAIN CARD: ACTIVE TAB VIEW */}
+          <div className="lg:col-span-3 space-y-6">
+
+            {/* ── 1. OVERVIEW TAB ────────────────────────────────────────── */}
+            {activeTab === "overview" && (
+              <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm space-y-6">
+                <div>
+                  <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">Profile Overview</h2>
+                  <p className="text-xs text-slate-500 font-medium mt-0.5">
+                    {isWorker ? "Summary of your workforce profile and service capabilities" : "Your personal account profile on IWS.LK"}
+                  </p>
+                </div>
+
+                {/* BIO */}
+                <div className="p-5 bg-slate-50 rounded-2xl border border-slate-200/70 space-y-2">
+                  <h3 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider">About</h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {profile?.bio || (isWorker ? "No professional bio provided yet. Click 'Edit Profile' to add your bio and experience." : "Welcome to your IWS.LK account profile.")}
+                  </p>
+                </div>
+
+                {/* SUMMARY DETAILS GRID */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                  <div className="p-4 bg-white rounded-2xl border border-slate-200/80 space-y-1">
+                    <span className="text-[11px] font-bold text-slate-400 uppercase">District</span>
+                    <p className="text-xs font-extrabold text-slate-800">{profile?.district || "Colombo"}</p>
+                  </div>
+
+                  <div className="p-4 bg-white rounded-2xl border border-slate-200/80 space-y-1">
+                    <span className="text-[11px] font-bold text-slate-400 uppercase">Town / City</span>
+                    <p className="text-xs font-extrabold text-slate-800">{profile?.town || "Moratuwa"}</p>
+                  </div>
+
+                  <div className="p-4 bg-white rounded-2xl border border-slate-200/80 space-y-1">
+                    <span className="text-[11px] font-bold text-slate-400 uppercase">Role</span>
+                    <p className="text-xs font-extrabold text-slate-800">{formatSentenceCase(profile?.role || rawRole)}</p>
+                  </div>
+
+                  {isWorker && (
+                    <>
+                      <div className="p-4 bg-white rounded-2xl border border-slate-200/80 space-y-1">
+                        <span className="text-[11px] font-bold text-slate-400 uppercase">Primary Category</span>
+                        <p className="text-xs font-extrabold text-slate-800">{profile?.category || "Plumbing"}</p>
+                      </div>
+
+                      <div className="p-4 bg-white rounded-2xl border border-slate-200/80 space-y-1">
+                        <span className="text-[11px] font-bold text-slate-400 uppercase">Experience</span>
+                        <p className="text-xs font-extrabold text-slate-800">{profile?.experience_years || 3} Years</p>
+                      </div>
+
+                      <div className="p-4 bg-white rounded-2xl border border-slate-200/80 space-y-1">
+                        <span className="text-[11px] font-bold text-slate-400 uppercase">Hourly Rate</span>
+                        <p className="text-xs font-extrabold text-[#0F566B]">Rs. {profile?.hourly_rate_lkr || 1500} / hr</p>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* WORKER SKILLS BADGES PREVIEW */}
+                {isWorker && (
+                  <div className="space-y-2 pt-2">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-extrabold text-slate-800">Skills</h3>
+                      <button onClick={() => setActiveTab("skills")} className="text-[11px] font-bold text-[#0F566B] hover:underline">
+                        Manage Skills
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {(profile?.skills_structured?.length ? profile.skills_structured : [{ skill_name: "General Maintenance", level: "Expert" }]).map((sk, idx) => (
+                        <span key={idx} className="px-3 py-1.5 bg-sky-50 text-[#0F566B] border border-sky-200 text-xs font-bold rounded-xl flex items-center gap-1.5">
+                          <span>{sk.skill_name}</span>
+                          <span className="text-[10px] text-sky-600/80">({sk.level || "Intermediate"})</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ── 2. PERSONAL / PROFESSIONAL DETAILS FORM ────────────────── */}
+            {(activeTab === "personal" || editMode) && (
+              <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm space-y-6">
+                <div>
+                  <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
+                    {isWorker ? "Professional & Personal Details" : "Edit Personal Details"}
+                  </h2>
+                  <p className="text-xs text-slate-500 font-medium mt-0.5">
+                    Update your contact information, location, and service preferences.
+                  </p>
+                </div>
+
+                <form onSubmit={handleSaveProfile} className="space-y-4 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">First Name</label>
+                      <input
+                        type="text"
+                        value={formData.first_name}
+                        onChange={(e) => setFormData({ ...formData, first_name: e.target.value })}
+                        className="w-full px-3.5 py-3 rounded-2xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Last Name</label>
+                      <input
+                        type="text"
+                        value={formData.last_name}
+                        onChange={(e) => setFormData({ ...formData, last_name: e.target.value })}
+                        className="w-full px-3.5 py-3 rounded-2xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Phone Number</label>
+                      <input
+                        type="text"
+                        value={formData.phone}
+                        onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                        className="w-full px-3.5 py-3 rounded-2xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                        placeholder="0771234567"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">District</label>
+                      <select
+                        value={formData.district}
+                        onChange={(e) => setFormData({ ...formData, district: e.target.value })}
+                        className="w-full px-3.5 py-3 rounded-2xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B] bg-white cursor-pointer"
+                      >
+                        {SRI_LANKA_DISTRICTS.map((d) => (
+                          <option key={d} value={d}>{d}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Town / City</label>
+                      <input
+                        type="text"
+                        value={formData.town}
+                        onChange={(e) => setFormData({ ...formData, town: e.target.value })}
+                        className="w-full px-3.5 py-3 rounded-2xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                        placeholder="e.g. Moratuwa"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Street Address</label>
+                      <input
+                        type="text"
+                        value={formData.address}
+                        onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                        className="w-full px-3.5 py-3 rounded-2xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                        placeholder="Optional"
+                      />
+                    </div>
+                  </div>
+
+                  {isWorker && (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">Professional Title</label>
+                          <input
+                            type="text"
+                            value={formData.title}
+                            onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                            className="w-full px-3.5 py-3 rounded-2xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                            placeholder="e.g. Senior Electrician"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">Primary Category</label>
+                          <select
+                            value={formData.category}
+                            onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                            className="w-full px-3.5 py-3 rounded-2xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B] bg-white cursor-pointer"
+                          >
+                            {CATEGORIES.map((c) => (
+                              <option key={c} value={c}>{c}</option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">Hourly Rate (LKR)</label>
+                          <input
+                            type="number"
+                            value={formData.hourly_rate_lkr}
+                            onChange={(e) => setFormData({ ...formData, hourly_rate_lkr: Number(e.target.value) })}
+                            className="w-full px-3.5 py-3 rounded-2xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">Min Charge (LKR)</label>
+                          <input
+                            type="number"
+                            value={formData.min_service_charge_lkr}
+                            onChange={(e) => setFormData({ ...formData, min_service_charge_lkr: Number(e.target.value) })}
+                            className="w-full px-3.5 py-3 rounded-2xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">Service Radius (KM)</label>
+                          <input
+                            type="number"
+                            value={formData.service_radius_km}
+                            onChange={(e) => setFormData({ ...formData, service_radius_km: Number(e.target.value) })}
+                            className="w-full px-3.5 py-3 rounded-2xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                          />
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">About / Bio</label>
+                    <textarea
+                      rows={3}
+                      value={formData.bio}
+                      onChange={(e) => setFormData({ ...formData, bio: e.target.value })}
+                      className="w-full px-3.5 py-3 rounded-2xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                      placeholder="Write a brief description..."
+                    />
+                  </div>
+
+                  <div className="pt-2 flex items-center justify-end gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setEditMode(false)}
+                      className="px-5 py-2.5 rounded-2xl border border-slate-200 text-slate-700 font-bold hover:bg-slate-50 transition"
+                    >
+                      Cancel
+                    </button>
+
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="px-6 py-2.5 rounded-2xl bg-[#0F566B] hover:bg-[#0c4454] text-white font-extrabold shadow-md shadow-[#0F566B]/20 transition flex items-center gap-2"
+                    >
+                      {saving ? (
+                        <>
+                          <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                          <span>Saving...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Save className="w-4 h-4" />
+                          <span>Save Changes</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {/* ── 3. SKILLS & EXPERTISE (WORKER ONLY) ──────────────────────── */}
+            {isWorker && activeTab === "skills" && (
+              <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm space-y-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">Skills & Expertise</h2>
+                    <p className="text-xs text-slate-500 font-medium mt-0.5">
+                      Add verified competencies to improve your match score on available tasks.
+                    </p>
+                  </div>
+
+                  <button
+                    onClick={() => setShowSkillModal(true)}
+                    className="px-4 py-2 bg-[#0F566B] hover:bg-[#0c4454] text-white text-xs font-bold rounded-2xl shadow-sm transition flex items-center gap-1.5"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add Skill</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {(profile?.skills_structured || []).map((sk, idx) => (
+                    <div key={idx} className="p-4 rounded-2xl border border-slate-200/80 bg-slate-50/50 flex items-center justify-between">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-xs font-extrabold text-slate-900">{sk.skill_name}</h3>
+                          <span className="px-2 py-0.5 bg-sky-100 text-sky-800 text-[10px] font-bold rounded">
+                            {sk.level}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-400">
+                          {sk.category || "General"} • {sk.years_experience || 2} yrs exp
+                        </p>
+                      </div>
+
+                      <button
+                        onClick={() => handleDeleteSkill(sk.skill_name)}
+                        className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition"
+                        title="Remove Skill"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   ))}
                 </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* TAB 2: PROFESSIONAL INFORMATION */}
-          {activeTab === "professional" && (
-            <form onSubmit={handleSaveProfile} className="space-y-6">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <h3 className="text-lg font-extrabold text-slate-900">{t("professionalInfo")}</h3>
-                <span className="text-xs text-slate-400">Update rates, service radius & bio</span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* ── 4. AVAILABILITY & HOURS (WORKER ONLY) ───────────────────── */}
+            {isWorker && activeTab === "availability" && (
+              <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm space-y-6">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">{t("professionalTitle")}</label>
-                  <input
-                    type="text"
-                    value={formData.title}
-                    onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                    className="w-full p-3 text-xs rounded-xl border border-slate-200 outline-none focus:border-[#1F6E8C]"
-                  />
+                  <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">Availability & Working Hours</h2>
+                  <p className="text-xs text-slate-500 font-medium mt-0.5">
+                    Manage your daily working hours and emergency response mode.
+                  </p>
                 </div>
 
+                {/* EMERGENCY CALLOUT TOGGLE */}
+                <div className="p-5 bg-sky-50 border border-sky-200/80 rounded-2xl flex items-center justify-between">
+                  <div className="space-y-1">
+                    <span className="text-xs font-extrabold text-sky-900 flex items-center gap-1.5">
+                      <Zap className="w-4 h-4 text-amber-500" />
+                      Emergency Callout Availability
+                    </span>
+                    <p className="text-[11px] text-sky-700 font-medium">
+                      Accept urgent 24/7 service requests with priority surge pricing.
+                    </p>
+                  </div>
+
+                  <button
+                    onClick={handleToggleEmergency}
+                    className={`px-4 py-2 rounded-xl text-xs font-extrabold transition shadow-sm ${
+                      profile?.availability?.emergency_available
+                        ? "bg-emerald-600 text-white"
+                        : "bg-slate-200 text-slate-600"
+                    }`}
+                  >
+                    {profile?.availability?.emergency_available ? "Active" : "Disabled"}
+                  </button>
+                </div>
+
+                {/* WEEKLY SCHEDULE */}
+                <div className="space-y-2">
+                  <h3 className="text-xs font-extrabold text-slate-800">Weekly Schedule</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((day) => (
+                      <div key={day} className="p-3 bg-slate-50 rounded-xl border border-slate-200/70 flex items-center justify-between text-xs font-semibold">
+                        <span className="text-slate-700">{day}</span>
+                        <span className="text-slate-500 text-[11px] font-bold">
+                          {profile?.availability?.schedule?.[day] || (day === "Sunday" ? "Unavailable" : "08:00 - 18:00")}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ── 5. PORTFOLIO & WORK SAMPLES (WORKER ONLY) ────────────────── */}
+            {isWorker && activeTab === "portfolio" && (
+              <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm space-y-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">Portfolio & Past Projects</h2>
+                    <p className="text-xs text-slate-500 font-medium mt-0.5">
+                      Showcase before/after photos of completed client tasks.
+                    </p>
+                  </div>
+
+                  <button
+                    onClick={() => setShowPortfolioModal(true)}
+                    className="px-4 py-2 bg-[#0F566B] hover:bg-[#0c4454] text-white text-xs font-bold rounded-2xl shadow-sm transition flex items-center gap-1.5"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add Project</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {(profile?.portfolio || []).map((p, idx) => (
+                    <div key={idx} className="rounded-2xl border border-slate-200 overflow-hidden bg-slate-50 flex flex-col">
+                      <div className="h-40 bg-slate-200 relative overflow-hidden">
+                        <img src={p.images?.[0] || "https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=500&auto=format&fit=crop"} alt={p.title} className="w-full h-full object-cover" />
+                        <span className="absolute top-2 left-2 px-2.5 py-0.5 bg-black/60 text-white backdrop-blur text-[10px] font-bold rounded-lg">
+                          {p.category || "General"}
+                        </span>
+                      </div>
+                      <div className="p-4 flex-1 flex flex-col justify-between space-y-2">
+                        <div>
+                          <h3 className="text-xs font-extrabold text-slate-900">{p.title}</h3>
+                          <p className="text-[11px] text-slate-500 line-clamp-2 mt-1">{p.description}</p>
+                        </div>
+                        <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 text-[11px] text-slate-400">
+                          <span>{p.completion_date || "Completed"}</span>
+                          <button onClick={() => handleDeletePortfolio(p.id)} className="text-rose-600 hover:underline font-bold">
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* ── 6. CERTIFICATES & LICENSES (WORKER ONLY) ────────────────── */}
+            {isWorker && activeTab === "certificates" && (
+              <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm space-y-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">Certifications & Licenses</h2>
+                    <p className="text-xs text-slate-500 font-medium mt-0.5">
+                      Accredited technical credentials (NVQ, TVEC, City & Guilds).
+                    </p>
+                  </div>
+
+                  <button
+                    onClick={() => setShowCertModal(true)}
+                    className="px-4 py-2 bg-[#0F566B] hover:bg-[#0c4454] text-white text-xs font-bold rounded-2xl shadow-sm transition flex items-center gap-1.5"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add Certificate</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {(profile?.certificates || []).map((c, idx) => (
+                    <div key={idx} className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-start gap-3.5">
+                      <div className="p-2.5 rounded-xl bg-amber-100 text-amber-800">
+                        <Award className="w-5 h-5" />
+                      </div>
+                      <div className="space-y-0.5 flex-1">
+                        <h3 className="text-xs font-extrabold text-slate-900">{c.certificate_name}</h3>
+                        <p className="text-[11px] text-slate-500 font-medium">{c.issuing_org}</p>
+                        <p className="text-[10px] text-slate-400">Issued: {c.issue_date || "2024"}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* ── 7. PERFORMANCE & METRICS (WORKER ONLY) ─────────────────── */}
+            {isWorker && activeTab === "performance" && (
+              <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm space-y-6">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">{t("category")}</label>
+                  <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">Performance Metrics</h2>
+                  <p className="text-xs text-slate-500 font-medium mt-0.5">
+                    Platform reliability statistics, customer ratings, and completion records.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-100 space-y-1">
+                    <span className="text-[10px] font-bold text-emerald-800 uppercase">Completed Jobs</span>
+                    <p className="text-2xl font-black text-emerald-950">{profile?.performance?.completed_jobs || 0}</p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-sky-50 border border-sky-100 space-y-1">
+                    <span className="text-[10px] font-bold text-sky-800 uppercase">Average Rating</span>
+                    <p className="text-2xl font-black text-sky-950 flex items-center gap-1">
+                      <span>{profile?.performance?.average_rating || "5.0"}</span>
+                      <Star className="w-4 h-4 text-amber-500 fill-amber-500" />
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-purple-50 border border-purple-100 space-y-1">
+                    <span className="text-[10px] font-bold text-purple-800 uppercase">On-Time Rate</span>
+                    <p className="text-2xl font-black text-purple-950">{profile?.performance?.on_time_rate || "98%"}</p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-amber-50 border border-amber-100 space-y-1">
+                    <span className="text-[10px] font-bold text-amber-800 uppercase">Completion Rate</span>
+                    <p className="text-2xl font-black text-amber-950">{profile?.performance?.completion_rate || "99%"}</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ── 8. ACCOUNT & SECURITY (ALL ROLES) ───────────────────────── */}
+            {activeTab === "security" && (
+              <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm space-y-6">
+                <div>
+                  <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">Account & Security</h2>
+                  <p className="text-xs text-slate-500 font-medium mt-0.5">
+                    Manage your credentials, password, and session security.
+                  </p>
+                </div>
+
+                <div className="space-y-4">
+                  <div className="p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
+                    <div className="space-y-0.5">
+                      <h3 className="text-xs font-extrabold text-slate-800">Password</h3>
+                      <p className="text-[11px] text-slate-400">Keep your password updated with strong encryption.</p>
+                    </div>
+
+                    <button
+                      onClick={() => setShowPasswordModal(true)}
+                      className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition"
+                    >
+                      Change Password
+                    </button>
+                  </div>
+
+                  <div className="p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
+                    <div className="space-y-0.5">
+                      <h3 className="text-xs font-extrabold text-slate-800">Email Address</h3>
+                      <p className="text-[11px] text-slate-400">{profile?.email}</p>
+                    </div>
+
+                    <span className="px-3 py-1 bg-emerald-100 text-emerald-800 text-[11px] font-extrabold rounded-lg">
+                      Verified
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+          </div>
+
+        </div>
+      </div>
+
+      {/* ── MODALS ────────────────────────────────────────────────────────── */}
+
+      {/* SKILL MODAL */}
+      {showSkillModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl animate-in zoom-in-95">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-slate-900">Add New Skill</h3>
+              <button onClick={() => setShowSkillModal(false)} className="p-1 hover:bg-slate-100 rounded-lg">
+                <X className="w-5 h-5 text-slate-400" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddSkill} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Skill Name</label>
+                <input
+                  type="text"
+                  value={newSkill.skill_name}
+                  onChange={(e) => setNewSkill({ ...newSkill, skill_name: e.target.value })}
+                  placeholder="e.g. Inverter AC Installation"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Category</label>
                   <select
-                    value={formData.category}
-                    onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                    className="w-full p-3 text-xs rounded-xl border border-slate-200 outline-none focus:border-[#1F6E8C] bg-white font-semibold"
+                    value={newSkill.category}
+                    onChange={(e) => setNewSkill({ ...newSkill, category: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B] bg-white"
                   >
                     {CATEGORIES.map((c) => (
                       <option key={c} value={c}>{c}</option>
                     ))}
                   </select>
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">{t("hourlyRateLkr")}</label>
-                  <input
-                    type="number"
-                    value={formData.hourly_rate_lkr}
-                    onChange={(e) => setFormData({ ...formData, hourly_rate_lkr: Number(e.target.value) })}
-                    className="w-full p-3 text-xs rounded-xl border border-slate-200 outline-none focus:border-[#1F6E8C]"
-                  />
-                </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">{t("minServiceChargeLkr")}</label>
-                  <input
-                    type="number"
-                    value={formData.min_service_charge_lkr}
-                    onChange={(e) => setFormData({ ...formData, min_service_charge_lkr: Number(e.target.value) })}
-                    className="w-full p-3 text-xs rounded-xl border border-slate-200 outline-none focus:border-[#1F6E8C]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">{t("serviceRadiusKm")}</label>
-                  <input
-                    type="number"
-                    value={formData.service_radius_km}
-                    onChange={(e) => setFormData({ ...formData, service_radius_km: Number(e.target.value) })}
-                    className="w-full p-3 text-xs rounded-xl border border-slate-200 outline-none focus:border-[#1F6E8C]"
-                  />
+                  <label className="block font-bold text-slate-700 mb-1">Proficiency Level</label>
+                  <select
+                    value={newSkill.level}
+                    onChange={(e) => setNewSkill({ ...newSkill, level: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B] bg-white"
+                  >
+                    <option value="Beginner">Beginner</option>
+                    <option value="Intermediate">Intermediate</option>
+                    <option value="Advanced">Advanced</option>
+                    <option value="Expert">Expert</option>
+                  </select>
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">{t("bio")}</label>
-                <textarea
-                  rows={4}
-                  value={formData.bio}
-                  onChange={(e) => setFormData({ ...formData, bio: e.target.value })}
-                  className="w-full p-3 text-xs rounded-xl border border-slate-200 outline-none focus:border-[#1F6E8C]"
-                />
-              </div>
-
-              <div className="flex items-center gap-3 p-4 bg-blue-50/50 rounded-2xl border border-blue-100">
+                <label className="block font-bold text-slate-700 mb-1">Years of Experience</label>
                 <input
-                  type="checkbox"
-                  id="emergency_toggle"
-                  checked={formData.emergency_available}
-                  onChange={(e) => setFormData({ ...formData, emergency_available: e.target.checked })}
-                  className="w-4 h-4 text-[#1F6E8C] rounded"
+                  type="number"
+                  min="1"
+                  max="40"
+                  value={newSkill.years_experience}
+                  onChange={(e) => setNewSkill({ ...newSkill, years_experience: Number(e.target.value) })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
                 />
-                <label htmlFor="emergency_toggle" className="text-xs font-bold text-slate-800 cursor-pointer">
-                  {t("emergencyAvailable")} (Receive instant notifications for emergency dispatch)
-                </label>
               </div>
 
-              <div className="flex justify-end gap-3 pt-3">
+              <div className="pt-3 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSkillModal(false)}
+                  className="px-4 py-2 border rounded-xl font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex items-center gap-2 px-6 py-3 bg-[#1F6E8C] hover:bg-[#195a73] text-white text-xs font-bold rounded-xl shadow-sm transition disabled:opacity-50"
+                  className="px-5 py-2 bg-[#0F566B] text-white rounded-xl font-extrabold shadow-sm hover:bg-[#0c4454]"
                 >
-                  <Save className="w-4 h-4" />
-                  <span>{saving ? "Saving..." : t("saveChanges")}</span>
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* TAB 3: SKILLS */}
-          {activeTab === "skills" && (
-            <div className="space-y-6">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div>
-                  <h3 className="text-lg font-extrabold text-slate-900">{t("skillsTab")}</h3>
-                  <p className="text-xs text-slate-500">Verified skills increase job matching accuracy.</p>
-                </div>
-                <button
-                  onClick={() => setShowSkillModal(true)}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-[#1F6E8C] text-white text-xs font-bold rounded-xl hover:bg-[#195a73] transition"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>{t("addSkill")}</span>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {(profile?.skills_structured || []).map((sk) => (
-                  <div
-                    key={sk.skill_name}
-                    className="p-4 rounded-2xl border border-slate-100 bg-slate-50/60 flex items-center justify-between hover:bg-white hover:border-[#1F6E8C]/30 transition"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h4 className="font-bold text-sm text-slate-900">{sk.skill_name}</h4>
-                        {sk.verified && (
-                          <span className="text-[10px] bg-emerald-50 text-emerald-700 font-bold px-1.5 py-0.5 rounded">
-                            Verified
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        {sk.level} • {sk.years_experience || 2} yrs exp
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => handleDeleteSkill(sk.skill_name)}
-                      className="p-2 text-slate-400 hover:text-rose-600 rounded-lg transition"
-                      title="Remove skill"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* TAB 4: SERVICE AREAS & AVAILABILITY */}
-          {activeTab === "areas" && (
-            <div className="space-y-6">
-              <div className="pb-3 border-b border-slate-100">
-                <h3 className="text-lg font-extrabold text-slate-900">{t("serviceAreasTab")}</h3>
-                <p className="text-xs text-slate-500">Configure your operating radius and working hours.</p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <div className="p-4 bg-slate-50 rounded-2xl space-y-2 border border-slate-100">
-                  <span className="font-bold text-slate-700">Primary Operating District</span>
-                  <p className="text-sm font-extrabold text-slate-900">{profile?.district || "Colombo"}</p>
-                  <p className="text-slate-500">Town: {profile?.town || "Moratuwa"}</p>
-                  <p className="text-slate-500">Max Radius: {profile?.service_radius_km || 25} km</p>
-                </div>
-
-                <div className="p-4 bg-slate-50 rounded-2xl space-y-2 border border-slate-100">
-                  <span className="font-bold text-slate-700">{t("weeklySchedule")}</span>
-                  <div className="space-y-1 text-slate-600 pt-1">
-                    <p className="flex justify-between"><span>Mon – Fri:</span> <strong className="text-slate-800">08:00 – 18:00</strong></p>
-                    <p className="flex justify-between"><span>Saturday:</span> <strong className="text-slate-800">09:00 – 16:00</strong></p>
-                    <p className="flex justify-between"><span>Sunday:</span> <strong className="text-slate-400">Unavailable</strong></p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 5: PORTFOLIO */}
-          {activeTab === "portfolio" && (
-            <div className="space-y-6">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div>
-                  <h3 className="text-lg font-extrabold text-slate-900">{t("portfolioTab")}</h3>
-                  <p className="text-xs text-slate-500">Showcase past completed projects.</p>
-                </div>
-                <button
-                  onClick={() => setShowPortfolioModal(true)}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-[#1F6E8C] text-white text-xs font-bold rounded-xl hover:bg-[#195a73] transition"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>{t("addPortfolio")}</span>
-                </button>
-              </div>
-
-              {(profile?.portfolio || []).length === 0 ? (
-                <div className="p-12 text-center text-slate-400 text-xs">
-                  No portfolio items added yet. Click &quot;Add Portfolio Project&quot; to showcase your craftsmanship!
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {profile.portfolio.map((item) => (
-                    <div key={item.id} className="rounded-2xl border border-slate-100 overflow-hidden bg-white shadow-sm flex flex-col justify-between">
-                      <img src={item.images?.[0]} alt={item.title} className="h-40 w-full object-cover" />
-                      <div className="p-4 space-y-2">
-                        <div className="flex items-start justify-between">
-                          <div>
-                            <span className="text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded">
-                              {item.category}
-                            </span>
-                            <h4 className="font-bold text-sm text-slate-900 mt-1">{item.title}</h4>
-                          </div>
-                          <button
-                            onClick={() => handleDeletePortfolio(item.id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                        <p className="text-xs text-slate-500 line-clamp-2">{item.description}</p>
-                        <p className="text-[10px] text-slate-400">Completed: {item.completion_date}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB 6: CERTIFICATES */}
-          {activeTab === "certificates" && (
-            <div className="space-y-6">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div>
-                  <h3 className="text-lg font-extrabold text-slate-900">{t("certificatesTab")}</h3>
-                  <p className="text-xs text-slate-500">Admin-verified trade qualifications boost your Trust Score.</p>
-                </div>
-                <button
-                  onClick={() => setShowCertModal(true)}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-[#1F6E8C] text-white text-xs font-bold rounded-xl hover:bg-[#195a73] transition"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>{t("addCertificate")}</span>
-                </button>
-              </div>
-
-              {(profile?.certificates || []).length === 0 ? (
-                <div className="p-12 text-center text-slate-400 text-xs">
-                  No trade certificates submitted yet.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {profile.certificates.map((c) => (
-                    <div key={c.id} className="p-4 rounded-2xl border border-slate-100 bg-slate-50/60 flex items-start justify-between">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <h4 className="font-bold text-sm text-slate-900">{c.certificate_name}</h4>
-                          <span className="text-[10px] font-bold bg-amber-50 text-amber-700 px-2 py-0.5 rounded border border-amber-200">
-                            {c.status}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-500">{c.issuing_org} • Issued {c.issue_date}</p>
-                        {c.credential_id && <p className="text-[10px] text-slate-400">ID: {c.credential_id}</p>}
-                      </div>
-                      <Award className="w-6 h-6 text-amber-500 flex-shrink-0" />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB 7: PERFORMANCE METRICS */}
-          {activeTab === "performance" && (
-            <div className="space-y-6">
-              <div className="pb-3 border-b border-slate-100">
-                <h3 className="text-lg font-extrabold text-slate-900">{t("performanceTab")}</h3>
-                <p className="text-xs text-slate-500">Real verified metrics computed from completed jobs and reviews.</p>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
-                <MetricCard title="Completed Jobs" value={profile?.performance?.completed_jobs ?? 0} />
-                <MetricCard title="Average Rating" value={`⭐ ${profile?.performance?.average_rating ?? 5.0}`} />
-                <MetricCard title="Completion Rate" value={profile?.performance?.completion_rate || "98%"} />
-                <MetricCard title="On-Time Rate" value={profile?.performance?.on_time_rate || "95%"} />
-              </div>
-
-              <div className="p-5 bg-gradient-to-r from-emerald-50 to-teal-50 rounded-2xl border border-emerald-100 flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-bold text-emerald-800 uppercase">Total Platform Earnings</p>
-                  <p className="text-2xl font-extrabold text-emerald-900 mt-1">
-                    Rs. {Number(profile?.performance?.total_earnings_lkr || 0).toLocaleString()} LKR
-                  </p>
-                </div>
-                <DollarSign className="w-8 h-8 text-emerald-600" />
-              </div>
-            </div>
-          )}
-
-          {/* TAB 8: AI CAREER INSIGHTS */}
-          {activeTab === "career" && (
-            <div className="space-y-6">
-              <div className="pb-3 border-b border-slate-100 flex items-center justify-between">
-                <div>
-                  <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-amber-500" />
-                    <span>{t("careerInsightsTab")}</span>
-                  </h3>
-                  <p className="text-xs text-slate-500">AI-driven skill-gap and local demand recommendations.</p>
-                </div>
-                <span className="text-[10px] bg-blue-50 text-[#1F6E8C] font-bold px-2 py-0.5 rounded">
-                  Model v2.0 (Sri Lanka Taxonomy)
-                </span>
-              </div>
-
-              <div className="p-5 bg-amber-50/60 border border-amber-200/80 rounded-2xl space-y-2">
-                <span className="text-xs font-bold text-amber-900">Recommended Growth Opportunity</span>
-                <p className="text-sm font-extrabold text-slate-900">
-                  Add &quot;Bathroom Commode Fitting&quot; &amp; &quot;Solar Water Heater Piping&quot;
-                </p>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Technicians in {profile?.district || "Colombo"} with verified solar plumbing skills earn up to +24% higher average ticket values.
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 9: ACCOUNT & SECURITY */}
-          {activeTab === "account" && (
-            <div className="space-y-6">
-              <div className="pb-3 border-b border-slate-100">
-                <h3 className="text-lg font-extrabold text-slate-900">{t("accountSecurityTab")}</h3>
-                <p className="text-xs text-slate-500">Manage login credentials and account actions.</p>
-              </div>
-
-              <div className="space-y-4">
-                <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100">
-                  <div>
-                    <h4 className="font-bold text-xs text-slate-900">Password &amp; Authentication</h4>
-                    <p className="text-xs text-slate-500">Last updated securely</p>
-                  </div>
-                  <button
-                    onClick={() => setShowPasswordModal(true)}
-                    className="px-4 py-2 bg-white text-slate-700 text-xs font-bold rounded-xl border border-slate-200 hover:bg-slate-100"
-                  >
-                    Change Password
-                  </button>
-                </div>
-
-                <div className="flex items-center justify-between p-4 bg-rose-50/60 rounded-2xl border border-rose-100">
-                  <div>
-                    <h4 className="font-bold text-xs text-rose-900">Sign Out</h4>
-                    <p className="text-xs text-rose-700">End your active session on this device</p>
-                  </div>
-                  <button
-                    onClick={handleLogout}
-                    className="flex items-center gap-1 px-4 py-2 bg-rose-600 text-white text-xs font-bold rounded-xl hover:bg-rose-700 transition"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span>{t("logout")}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-        </div>
-
-      </div>
-
-      {/* MODAL 1: ADD SKILL */}
-      {showSkillModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl space-y-4">
-            <h3 className="text-base font-bold text-slate-900">{t("addSkill")}</h3>
-            <form onSubmit={handleAddSkill} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">{t("skillName")}</label>
-                <input
-                  type="text"
-                  value={newSkill.skill_name}
-                  onChange={(e) => setNewSkill({ ...newSkill, skill_name: e.target.value })}
-                  placeholder="e.g. Copper Pipe Brazing"
-                  className="w-full p-2.5 rounded-xl border border-slate-200"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">{t("skillLevel")}</label>
-                <select
-                  value={newSkill.level}
-                  onChange={(e) => setNewSkill({ ...newSkill, level: e.target.value })}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 bg-white"
-                >
-                  <option value="Beginner">Beginner (1 yr)</option>
-                  <option value="Intermediate">Intermediate (2–4 yrs)</option>
-                  <option value="Advanced">Advanced (5–8 yrs)</option>
-                  <option value="Expert">Expert (8+ yrs)</option>
-                </select>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowSkillModal(false)} className="px-4 py-2 text-slate-600">
-                  {t("cancel")}
-                </button>
-                <button type="submit" className="px-5 py-2 bg-[#1F6E8C] text-white font-bold rounded-xl">
-                  Add Skill
+                  {saving ? "Adding..." : "Add Skill"}
                 </button>
               </div>
             </form>
@@ -838,101 +1337,17 @@ export default function Profile() {
         </div>
       )}
 
-      {/* MODAL 2: ADD PORTFOLIO */}
-      {showPortfolioModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl space-y-4">
-            <h3 className="text-base font-bold text-slate-900">{t("addPortfolio")}</h3>
-            <form onSubmit={handleAddPortfolio} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">{t("projectTitle")}</label>
-                <input
-                  type="text"
-                  value={newPortfolio.title}
-                  onChange={(e) => setNewPortfolio({ ...newPortfolio, title: e.target.value })}
-                  placeholder="e.g. Full Bathroom Fitting in Rajagiriya"
-                  className="w-full p-2.5 rounded-xl border border-slate-200"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">{t("description")}</label>
-                <textarea
-                  rows={3}
-                  value={newPortfolio.description}
-                  onChange={(e) => setNewPortfolio({ ...newPortfolio, description: e.target.value })}
-                  placeholder="Briefly describe what materials were installed and work done..."
-                  className="w-full p-2.5 rounded-xl border border-slate-200"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowPortfolioModal(false)} className="px-4 py-2 text-slate-600">
-                  {t("cancel")}
-                </button>
-                <button type="submit" className="px-5 py-2 bg-[#1F6E8C] text-white font-bold rounded-xl">
-                  Save Project
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL 3: ADD CERTIFICATE */}
-      {showCertModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl space-y-4">
-            <h3 className="text-base font-bold text-slate-900">{t("addCertificate")}</h3>
-            <form onSubmit={handleAddCert} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">{t("certName")}</label>
-                <input
-                  type="text"
-                  value={newCert.certificate_name}
-                  onChange={(e) => setNewCert({ ...newCert, certificate_name: e.target.value })}
-                  placeholder="e.g. NVQ Level 4 Plumber"
-                  className="w-full p-2.5 rounded-xl border border-slate-200"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">{t("issuingOrg")}</label>
-                <input
-                  type="text"
-                  value={newCert.issuing_org}
-                  onChange={(e) => setNewCert({ ...newCert, issuing_org: e.target.value })}
-                  className="w-full p-2.5 rounded-xl border border-slate-200"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">{t("credentialId")}</label>
-                <input
-                  type="text"
-                  value={newCert.credential_id}
-                  onChange={(e) => setNewCert({ ...newCert, credential_id: e.target.value })}
-                  placeholder="e.g. NVQ-2024-8849"
-                  className="w-full p-2.5 rounded-xl border border-slate-200"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowCertModal(false)} className="px-4 py-2 text-slate-600">
-                  {t("cancel")}
-                </button>
-                <button type="submit" className="px-5 py-2 bg-[#1F6E8C] text-white font-bold rounded-xl">
-                  Submit Certificate
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL 4: CHANGE PASSWORD */}
+      {/* CHANGE PASSWORD MODAL */}
       {showPasswordModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl space-y-4">
-            <h3 className="text-base font-bold text-slate-900">Change Password</h3>
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl animate-in zoom-in-95">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-slate-900">Change Password</h3>
+              <button onClick={() => setShowPasswordModal(false)} className="p-1 hover:bg-slate-100 rounded-lg">
+                <X className="w-5 h-5 text-slate-400" />
+              </button>
+            </div>
+
             <form onSubmit={handleChangePassword} className="space-y-3 text-xs">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Current Password</label>
@@ -940,26 +1355,37 @@ export default function Profile() {
                   type="password"
                   value={passData.current_password}
                   onChange={(e) => setPassData({ ...passData, current_password: e.target.value })}
-                  className="w-full p-2.5 rounded-xl border border-slate-200"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
                   required
                 />
               </div>
+
               <div>
                 <label className="block font-bold text-slate-700 mb-1">New Password</label>
                 <input
                   type="password"
                   value={passData.new_password}
                   onChange={(e) => setPassData({ ...passData, new_password: e.target.value })}
-                  className="w-full p-2.5 rounded-xl border border-slate-200"
+                  placeholder="Min 8 chars with uppercase, number & symbol"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
                   required
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowPasswordModal(false)} className="px-4 py-2 text-slate-600">
-                  {t("cancel")}
+
+              <div className="pt-3 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPasswordModal(false)}
+                  className="px-4 py-2 border rounded-xl font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
                 </button>
-                <button type="submit" className="px-5 py-2 bg-[#1F6E8C] text-white font-bold rounded-xl">
-                  Update Password
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 bg-[#0F566B] text-white rounded-xl font-extrabold shadow-sm hover:bg-[#0c4454]"
+                >
+                  {saving ? "Updating..." : "Update Password"}
                 </button>
               </div>
             </form>
@@ -967,31 +1393,153 @@ export default function Profile() {
         </div>
       )}
 
-    </div>
-  );
-}
+      {/* PORTFOLIO MODAL */}
+      {showPortfolioModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl animate-in zoom-in-95">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-slate-900">Add Portfolio Project</h3>
+              <button onClick={() => setShowPortfolioModal(false)} className="p-1 hover:bg-slate-100 rounded-lg">
+                <X className="w-5 h-5 text-slate-400" />
+              </button>
+            </div>
 
-function InfoItem({ label, value, verified = null }) {
-  return (
-    <div className="p-3.5 bg-slate-50/80 rounded-2xl border border-slate-100">
-      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{label}</p>
-      <div className="flex items-center gap-1.5 mt-0.5">
-        <p className="font-bold text-xs sm:text-sm text-slate-800 truncate">{value || "-"}</p>
-        {verified !== null && (
-          <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${verified ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
-            {verified ? "Verified" : "Unverified"}
-          </span>
-        )}
-      </div>
-    </div>
-  );
-}
+            <form onSubmit={handleAddPortfolio} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Project Title</label>
+                <input
+                  type="text"
+                  value={newPortfolio.title}
+                  onChange={(e) => setNewPortfolio({ ...newPortfolio, title: e.target.value })}
+                  placeholder="e.g. Commercial 3-Phase Wiring"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                  required
+                />
+              </div>
 
-function MetricCard({ title, value }) {
-  return (
-    <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-100">
-      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{title}</p>
-      <p className="text-lg sm:text-xl font-extrabold text-slate-900 mt-1">{value}</p>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Category</label>
+                <select
+                  value={newPortfolio.category}
+                  onChange={(e) => setNewPortfolio({ ...newPortfolio, category: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B] bg-white"
+                >
+                  {CATEGORIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Description</label>
+                <textarea
+                  rows={2}
+                  value={newPortfolio.description}
+                  onChange={(e) => setNewPortfolio({ ...newPortfolio, description: e.target.value })}
+                  placeholder="Describe the problem, tools used, and solution delivered..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Image URL</label>
+                <input
+                  type="url"
+                  value={newPortfolio.images[0]}
+                  onChange={(e) => setNewPortfolio({ ...newPortfolio, images: [e.target.value] })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                />
+              </div>
+
+              <div className="pt-3 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPortfolioModal(false)}
+                  className="px-4 py-2 border rounded-xl font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 bg-[#0F566B] text-white rounded-xl font-extrabold shadow-sm hover:bg-[#0c4454]"
+                >
+                  {saving ? "Saving..." : "Save Project"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* CERTIFICATE MODAL */}
+      {showCertModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl animate-in zoom-in-95">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-slate-900">Add Certificate</h3>
+              <button onClick={() => setShowCertModal(false)} className="p-1 hover:bg-slate-100 rounded-lg">
+                <X className="w-5 h-5 text-slate-400" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddCert} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Certificate Name</label>
+                <input
+                  type="text"
+                  value={newCert.certificate_name}
+                  onChange={(e) => setNewCert({ ...newCert, certificate_name: e.target.value })}
+                  placeholder="e.g. NVQ Level 4 Electrician"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Issuing Organization</label>
+                <input
+                  type="text"
+                  value={newCert.issuing_org}
+                  onChange={(e) => setNewCert({ ...newCert, issuing_org: e.target.value })}
+                  placeholder="e.g. TVEC Sri Lanka"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Issue Year</label>
+                <input
+                  type="text"
+                  value={newCert.issue_date}
+                  onChange={(e) => setNewCert({ ...newCert, issue_date: e.target.value })}
+                  placeholder="2024"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                />
+              </div>
+
+              <div className="pt-3 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCertModal(false)}
+                  className="px-4 py-2 border rounded-xl font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 bg-[#0F566B] text-white rounded-xl font-extrabold shadow-sm hover:bg-[#0c4454]"
+                >
+                  {saving ? "Saving..." : "Save Certificate"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

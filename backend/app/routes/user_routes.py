@@ -42,6 +42,137 @@ def update_profile(
     return {"message": "Profile updated successfully", "user": serialize_user(updated)}
 
 
+# ── Profile Photo Upload & Remove ──────────────────────────────────────────────
+import os
+import io
+import uuid
+from fastapi import UploadFile, File
+from PIL import Image
+
+UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "uploads", "profile-photos")
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+ALLOWED_PHOTO_TYPES = ("image/jpeg", "image/png", "image/webp")
+MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
+
+
+@router.post("/profile-photo")
+async def upload_profile_photo(
+    file: UploadFile = File(...),
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Secure profile photo upload:
+    - Validates MIME type and max size (5 MB)
+    - Validates image stream via Pillow
+    - Strips EXIF metadata and resizes if needed
+    - Saves unique webp file and updates user avatar_url
+    """
+    if file.content_type not in ALLOWED_PHOTO_TYPES:
+        raise HTTPException(
+            status_code=415,
+            detail="Unsupported image format. Please upload a JPEG, PNG, or WebP file."
+        )
+
+    contents = await file.read()
+    if len(contents) > MAX_FILE_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail="File size exceeds maximum limit of 5 MB."
+        )
+
+    try:
+        image = Image.open(io.BytesIO(contents))
+        image.verify()  # verify integrity
+        # Reopen for transformation
+        image = Image.open(io.BytesIO(contents))
+    except Exception:
+        raise HTTPException(
+            status_code=400,
+            detail="Corrupted or invalid image file."
+        )
+
+    # Convert to RGB if RGBA/P
+    if image.mode in ("RGBA", "P"):
+        image = image.convert("RGB")
+
+    # Resize if excessively large
+    max_dim = 1200
+    if image.width > max_dim or image.height > max_dim:
+        image.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+
+    # Generate unique filename
+    filename = f"{uuid.uuid4().hex}.webp"
+    filepath = os.path.join(UPLOAD_DIR, filename)
+
+    # Save optimized image
+    image.save(filepath, format="WEBP", quality=85, optimize=True)
+
+    # Clean up old custom local photo if present
+    old_avatar = current_user.get("avatar_url", "")
+    if old_avatar and "/uploads/profile-photos/" in old_avatar:
+        old_filename = old_avatar.split("/uploads/profile-photos/")[-1]
+        old_path = os.path.join(UPLOAD_DIR, old_filename)
+        if os.path.exists(old_path) and os.path.isfile(old_path):
+            try:
+                os.remove(old_path)
+            except Exception:
+                pass
+
+    avatar_url = f"http://127.0.0.1:8000/uploads/profile-photos/{filename}"
+    now = datetime.utcnow()
+
+    users_collection.update_one(
+        {"_id": current_user["_id"]},
+        {
+            "$set": {
+                "avatar_url": avatar_url,
+                "profile_photo_url": avatar_url,
+                "profile_photo_updated_at": now,
+                "updated_at": now,
+            }
+        },
+    )
+
+    return {
+        "message": "Profile photo updated successfully",
+        "avatar_url": avatar_url,
+    }
+
+
+@router.delete("/profile-photo")
+def remove_profile_photo(current_user: dict = Depends(get_current_user)):
+    """
+    Removes custom uploaded profile photo.
+    """
+    old_avatar = current_user.get("avatar_url", "")
+    if old_avatar and "/uploads/profile-photos/" in old_avatar:
+        old_filename = old_avatar.split("/uploads/profile-photos/")[-1]
+        old_path = os.path.join(UPLOAD_DIR, old_filename)
+        if os.path.exists(old_path) and os.path.isfile(old_path):
+            try:
+                os.remove(old_path)
+            except Exception:
+                pass
+
+    users_collection.update_one(
+        {"_id": current_user["_id"]},
+        {
+            "$unset": {
+                "avatar_url": "",
+                "profile_photo_url": "",
+            },
+            "$set": {
+                "updated_at": datetime.utcnow(),
+            }
+        },
+    )
+
+    return {
+        "message": "Profile photo removed successfully",
+        "avatar_url": None,
+    }
+
+
 @router.put("/change-password")
 def change_password(
     data: ChangePasswordSchema,

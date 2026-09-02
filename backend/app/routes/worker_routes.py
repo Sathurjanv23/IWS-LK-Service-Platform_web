@@ -32,12 +32,12 @@ from app.ml.inference import calculate_trust_score, get_skill_recommendations
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/worker", tags=["Worker"])
 
-WORKER_OR_ADMIN = require_roles(["WORKER", "ADMIN", "CLIENT", "BUSINESS"])
+WORKER_OR_ADMIN = require_roles(["WORKER", "ADMIN", "SUPER_ADMIN"])
 
 
 # ── 1. Full Worker Profile ───────────────────────────────────────────────────
 @router.get("/profile")
-def get_worker_profile(current_user: dict = Depends(get_current_user)):
+def get_worker_profile(current_user: dict = Depends(WORKER_OR_ADMIN)):
     """
     Returns full structured profile of the authenticated worker.
     """
@@ -107,7 +107,7 @@ def get_worker_profile(current_user: dict = Depends(get_current_user)):
 @router.put("/profile")
 def update_worker_profile(
     payload: dict = Body(...),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(WORKER_OR_ADMIN),
 ):
     """
     Updates editable personal and professional details of the worker.
@@ -144,34 +144,52 @@ def add_worker_skill(
     current_user: dict = Depends(WORKER_OR_ADMIN),
 ):
     """
-    Add a structured skill to the worker profile.
+    Add a structured skill to the worker profile:
+    - Validates name (2-50 chars)
+    - Prevents case-insensitive duplicates
+    - Limits total skills to 25
     """
     skill_name = str(payload.get("skill_name", "")).strip()
-    if not skill_name:
-        raise HTTPException(status_code=400, detail="Skill name is required")
+    if not skill_name or len(skill_name) < 2:
+        raise HTTPException(status_code=400, detail="Skill name must be at least 2 characters")
+    if len(skill_name) > 50:
+        raise HTTPException(status_code=400, detail="Skill name must not exceed 50 characters")
+
+    user_id = current_user["_id"]
+    db_user = users_collection.find_one({"_id": user_id}) or {}
+    existing_skills = db_user.get("skills_structured", [])
+
+    if len(existing_skills) >= 25:
+        raise HTTPException(status_code=400, detail="Maximum limit of 25 skills reached")
+
+    for sk in existing_skills:
+        if sk.get("skill_name", "").strip().lower() == skill_name.lower():
+            raise HTTPException(status_code=400, detail=f"Skill '{skill_name}' already exists in your profile")
 
     skill_entry = {
         "skill_name": skill_name,
-        "category": payload.get("category", "General"),
-        "level": payload.get("level", "Intermediate"),
+        "category": str(payload.get("category", "General")).strip() or "General",
+        "level": str(payload.get("level", "Intermediate")).strip() or "Intermediate",
         "years_experience": int(payload.get("years_experience", 2)),
         "verified": False,
         "added_at": datetime.utcnow().isoformat(),
     }
 
-    user_id = current_user["_id"]
     # Update structured skills & flat skills list for search matching
     users_collection.update_one(
         {"_id": user_id},
         {
-            "$addToSet": {
-                "skills": skill_name,
-                "skills_structured": skill_entry,
-            }
+            "$addToSet": {"skills": skill_name},
+            "$push": {"skills_structured": skill_entry},
         },
     )
 
-    return {"message": f"Skill '{skill_name}' added successfully", "skill": skill_entry}
+    updated_user = users_collection.find_one({"_id": user_id})
+    return {
+        "message": f"Skill '{skill_name}' added successfully",
+        "skill": skill_entry,
+        "skills_structured": updated_user.get("skills_structured", []),
+    }
 
 
 @router.delete("/skills/{skill_name}")

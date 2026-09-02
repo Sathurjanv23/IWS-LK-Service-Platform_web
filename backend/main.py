@@ -82,6 +82,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# ── Static Uploads ────────────────────────────────────────────────────────────
+import os
+from fastapi.staticfiles import StaticFiles
+
+UPLOAD_DIR = os.path.join(os.path.dirname(__file__), "uploads")
+PROFILE_PHOTO_DIR = os.path.join(UPLOAD_DIR, "profile-photos")
+os.makedirs(PROFILE_PHOTO_DIR, exist_ok=True)
+
+app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
+
 # ── Routers ───────────────────────────────────────────────────────────────────
 app.include_router(auth_router)
 app.include_router(client_router)

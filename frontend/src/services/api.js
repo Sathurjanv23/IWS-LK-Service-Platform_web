@@ -30,15 +30,20 @@ export function logoutUser() {
 }
 
 // ---------------- HEADERS ----------------
-function getHeaders(extraHeaders = {}) {
+function getHeaders(extraHeaders = {}, isFormData = false) {
   const token = getToken();
 
-  return {
-    "Content-Type": "application/json",
+  const headers = {
     "Accept-Language": getStoredLanguage(),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...extraHeaders,
   };
+
+  if (!isFormData && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  return headers;
 }
 
 // ---------------- RESPONSE PARSER ----------------
@@ -125,10 +130,12 @@ async function request(url, options = {}, fallbackMessage = "Request failed") {
     throw new Error("Not authenticated. Please login first.");
   }
 
+  const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
+
   const config = {
     method: "GET",
     ...options,
-    headers: getHeaders(options.headers || {}),
+    headers: getHeaders(options.headers || {}, isFormData),
   };
 
   try {
@@ -544,6 +551,28 @@ export const updateProfile = (data) =>
       body: JSON.stringify(data),
     },
     "Update profile failed"
+  );
+
+export const uploadProfilePhoto = (file) => {
+  const formData = new FormData();
+  formData.append("file", file);
+  return request(
+    `${API_BASE}/user/profile-photo`,
+    {
+      method: "POST",
+      body: formData,
+    },
+    "Upload profile photo failed"
+  );
+};
+
+export const removeProfilePhoto = () =>
+  request(
+    `${API_BASE}/user/profile-photo`,
+    {
+      method: "DELETE",
+    },
+    "Remove profile photo failed"
   );
 
 //////////////////////////// AI CHAT ///////////////////////////////////////////
