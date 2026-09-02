@@ -1,6 +1,3 @@
-ஆம் 👍 உன் project-க்கு **GitHub-ல் நேரடியாக `README.md` ஆக paste பண்ணக்கூடிய final version** கீழே.
-நான் formatting-ஐ சரி பண்ணி, claims-ஐ technically honest-ஆ வைத்து, tables, architecture, setup, OTP, API, AI/ML, security, roadmap எல்லாம் clean-ஆ சேர்த்திருக்கிறேன்.
-
 ````markdown
 # IWS.LK — AI-Powered Workforce Intelligence & Trusted Services Platform
 
