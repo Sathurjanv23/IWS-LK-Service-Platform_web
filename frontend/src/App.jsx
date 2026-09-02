@@ -81,6 +81,10 @@ export default function App() {
 
   const isAuthPage = [
     "/login",
+    "/register",
+    "/verify-otp",
+    "/forgot-password",
+    "/reset-password",
     "/admin/login",
     "/admin/accept-invite",
   ].includes(location.pathname);

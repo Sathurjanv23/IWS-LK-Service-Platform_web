@@ -53,8 +53,8 @@ class RegisterSchema(BaseModel):
     @classmethod
     def role_valid(cls, v: str) -> str:
         v = v.strip().upper()
-        if v not in ("CLIENT", "WORKER"):
-            raise ValueError("Role must be CLIENT or WORKER (ADMIN registration is not permitted)")
+        if v not in ("CLIENT", "WORKER", "BUSINESS"):
+            raise ValueError("Role must be CLIENT, WORKER, or BUSINESS (ADMIN registration is not permitted)")
         return v
 
     @field_validator("password")
