@@ -1,119 +1,43 @@
 """
-MongoDB connection and collection handles.
-Call create_indexes() once at application startup.
+MongoDB connection, centralized lifecycle manager, and collection handles.
 """
 
 import logging
-from pymongo import MongoClient, ASCENDING, DESCENDING
-from pymongo.errors import OperationFailure
+from pymongo.database import Database
 from app.config import settings
+from app.infrastructure.database.mongo import MongoDatabaseManager, ensure_indexes
 
 logger = logging.getLogger(__name__)
 
-client = MongoClient(settings.MONGODB_URL)
-db = client[settings.DATABASE_NAME]
+db_manager = MongoDatabaseManager(settings.database)
+client = db_manager.connect()
+db = db_manager.get_database()
 
-# ── Collections ────────────────────────────────────────────────────────────────
-users_collection         = db["users"]
-tasks_collection         = db["tasks"]
-applications_collection  = db["applications"]
-notifications_collection = db["notifications"]
-messages_collection      = db["messages"]
-reviews_collection       = db["reviews"]
-tokens_collection        = db["tokens"]       # auth tokens + reset tokens
-invoices_collection      = db["invoices"]     # digital invoices & transactions
-job_otp_collection       = db["job_otps"]     # job start & complete OTPs with TTL
-ai_predictions_collection = db["ai_predictions"] # model logs & user feedback
-emergency_collection     = db["emergency_requests"] # emergency SOS dispatches
-audit_collection         = db["audit_log"]
+
+def get_db() -> Database:
+    """FastAPI dependency provider returning the managed MongoDB database."""
+    return db_manager.get_database()
+
+
+# ── Legacy Compatibility Collection Handles ───────────────────────────────────
+users_collection          = db["users"]
+tasks_collection          = db["tasks"]
+applications_collection   = db["applications"]
+notifications_collection  = db["notifications"]
+messages_collection       = db["messages"]
+reviews_collection        = db["reviews"]
+tokens_collection         = db["tokens"]
+invoices_collection       = db["invoices"]
+job_otp_collection        = db["job_otps"]
+ai_predictions_collection = db["ai_predictions"]
+emergency_collection      = db["emergency_requests"]
+audit_collection          = db["audit_log"]
 
 
 def create_indexes():
-    """Create required database indexes. Safe to call multiple times."""
-    try:
-        # Users
-        users_collection.create_index([("email", ASCENDING)], unique=True)
-        users_collection.create_index([("role", ASCENDING)])
-        users_collection.create_index([("status", ASCENDING)])
-        users_collection.create_index([("district", ASCENDING), ("town", ASCENDING)])
-        users_collection.create_index([("average_rating", DESCENDING)])
-
-        # Tasks
-        tasks_collection.create_index([("status", ASCENDING)])
-        tasks_collection.create_index([("client_id", ASCENDING)])
-        tasks_collection.create_index([("assigned_worker_id", ASCENDING)])
-        tasks_collection.create_index([("category", ASCENDING)])
-        tasks_collection.create_index([("district", ASCENDING)])
-        tasks_collection.create_index([("created_at", DESCENDING)])
-
-        # Applications — unique: one application per worker per task
-        applications_collection.create_index(
-            [("task_id", ASCENDING), ("worker_id", ASCENDING)],
-            unique=True,
-        )
-        applications_collection.create_index([("worker_id", ASCENDING)])
-        applications_collection.create_index([("client_id", ASCENDING)])
-        applications_collection.create_index([("status", ASCENDING)])
-
-        # Notifications
-        notifications_collection.create_index([("user_id", ASCENDING)])
-        notifications_collection.create_index([("read", ASCENDING)])
-        notifications_collection.create_index([("created_at", DESCENDING)])
-
-        # Messages
-        messages_collection.create_index([("task_id", ASCENDING)])
-        messages_collection.create_index([("sender_id", ASCENDING)])
-        messages_collection.create_index([("created_at", ASCENDING)])
-
-        # Reviews — unique: one review per reviewer per task
-        reviews_collection.create_index(
-            [("task_id", ASCENDING), ("reviewer_id", ASCENDING)],
-            unique=True,
-        )
-        reviews_collection.create_index([("reviewee_id", ASCENDING)])
-
-        # Tokens (magic links / reset tokens)
-        tokens_collection.create_index([("token", ASCENDING)], unique=True)
-        tokens_collection.create_index([("email", ASCENDING)])
-        tokens_collection.create_index(
-            [("expires_at", ASCENDING)],
-            expireAfterSeconds=0,  # TTL index
-        )
-
-        # Job OTPs (Job Start / Completion verification with auto-expiry TTL)
-        job_otp_collection.create_index([("task_id", ASCENDING), ("otp_type", ASCENDING)])
-        job_otp_collection.create_index(
-            [("expires_at", ASCENDING)],
-            expireAfterSeconds=0,  # TTL auto deletion
-        )
-
-        # Invoices
-        invoices_collection.create_index([("invoice_number", ASCENDING)], unique=True)
-        invoices_collection.create_index([("task_id", ASCENDING)])
-        invoices_collection.create_index([("client_id", ASCENDING)])
-        invoices_collection.create_index([("worker_id", ASCENDING)])
-
-        # AI Predictions Log & Feedback
-        ai_predictions_collection.create_index([("prediction_type", ASCENDING)])
-        ai_predictions_collection.create_index([("created_at", DESCENDING)])
-
-        # Emergency requests
-        emergency_collection.create_index([("client_id", ASCENDING)])
-        emergency_collection.create_index([("status", ASCENDING)])
-        emergency_collection.create_index([("created_at", DESCENDING)])
-
-        # Audit log
-        audit_collection.create_index([("admin_id", ASCENDING)])
-        audit_collection.create_index([("created_at", DESCENDING)])
-
-        logger.info("MongoDB indexes created/verified successfully.")
-        normalize_task_statuses()
-
-    except OperationFailure as exc:
-        logger.warning("Index creation warning (may already exist): %s", exc)
-    except Exception as exc:
-        logger.error("Failed to create indexes: %s", exc)
-        raise
+    """Create required database indexes and normalize legacy statuses."""
+    ensure_indexes(db)
+    normalize_task_statuses()
 
 
 def normalize_task_statuses():

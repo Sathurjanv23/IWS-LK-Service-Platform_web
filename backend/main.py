@@ -22,7 +22,7 @@ except ValueError as exc:
     sys.exit(1)
 
 # ── Database ──────────────────────────────────────────────────────────────────
-from app.database import create_indexes
+from app.database import create_indexes, db_manager
 
 # ── Routers ───────────────────────────────────────────────────────────────────
 from app.routes.auth_routes         import router as auth_router
@@ -51,12 +51,14 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Starting IWS.LK backend…")
+    db_manager.connect()
     create_indexes()
     logger.info("MongoDB indexes created/verified.")
     load_models()
     logger.info("AI & ML models loaded into memory.")
     yield
-    logger.info("IWS.LK backend shutting down.")
+    db_manager.close()
+    logger.info("IWS.LK backend shut down cleanly.")
 
 
 # ── Application ───────────────────────────────────────────────────────────────

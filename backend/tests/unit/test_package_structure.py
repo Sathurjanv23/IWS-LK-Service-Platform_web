@@ -2,7 +2,8 @@
 
 
 def test_enterprise_package_exports():
-    from app.infrastructure.database import client, create_indexes, db
+    from app.database import client, create_indexes, db
+    from app.infrastructure.database import MongoDatabaseManager, ensure_indexes, translate_mongo_error
     from app.infrastructure.security import create_access_token, get_current_user, require_roles
     from app.modules.administration.presentation import admin_router
     from app.modules.identity.presentation import auth_router, user_router
