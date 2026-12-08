@@ -8,7 +8,7 @@ Reviewed against OWASP ASVS, OWASP Top 10, and API Security Top 10. No intrusive
 ## Verified Finding Register
 | ID | Severity | Affected File / Line | Evidence | Impact | Remediation | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| SEC-001 | **Critical** | `.github/workflows/ci.yml:40-41` | Plaintext `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` committed in CI workflow | Credential exposure in git history and CI logs | Rotate Google OAuth secret immediately; use GitHub Actions Secrets or dummy test values | Open |
+| SEC-001 | **Critical** | `.github/workflows/ci.yml:40-41` | Plaintext Google OAuth client ID & secret committed in CI workflow (redacted) | Credential exposure in git history and CI logs | Removed plaintext credentials from `.github/workflows/ci.yml`; replaced with dummy test placeholders. **Production deployment remains BLOCKED until owner rotates Google OAuth secret in Google Cloud Console.** | Remediated in code / Rotation Pending |
 | SEC-002 | **High** | `backend/main.py:93` | `app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")` | Unauthenticated public access to all uploaded files | Serve uploads via authenticated/signed endpoints with ownership checks | Open |
 | SEC-003 | **Medium** | `backend/app/config.py:73` | `ACCESS_TOKEN_EXPIRE_MINUTES` defaults to `1440` (24h); no refresh token rotation or revocation list | Long-lived compromised tokens cannot be revoked | Short-lived access tokens (15m) + rotating refresh tokens + revocation | Open |
 | SEC-004 | **Medium** | `backend/main.py:77-83` | `CORSMiddleware` configured with `allow_methods=["*"]` and `allow_headers=["*"]` | Overly permissive CORS surface | Restrict `allow_methods` and `allow_headers` to explicit allowlists | Open |

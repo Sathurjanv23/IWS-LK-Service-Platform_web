@@ -37,8 +37,8 @@ jobs:
           OTP_PEPPER: test-pepper-key-that-is-at-least-64-characters-long-for-ci-testing
           MONGODB_URL: mongodb://localhost:27017
           DATABASE_NAME: test_iws_db
-          GOOGLE_CLIENT_ID: "22541357609-0f76tdq0dqt6198j22ft5fm78j3hqhss.apps.googleusercontent.com"
-          GOOGLE_CLIENT_SECRET: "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"
+          GOOGLE_CLIENT_ID: "test-google-client-id.apps.googleusercontent.com"
+          GOOGLE_CLIENT_SECRET: "test-google-client-secret-placeholder"
           GOOGLE_REDIRECT_URI: "http://127.0.0.1:8000/auth/google/callback"
         run: |
           pytest -p no:cacheprovider -v
