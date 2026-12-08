@@ -718,3 +718,18 @@ export const getTaskInvoice = (taskId) =>
     {},
     "Fetch invoice failed"
   );
+
+export async function fetchAuthenticatedAssetUrl(assetUrl) {
+  if (!assetUrl) return null;
+  if (!assetUrl.includes("/uploads/profile-photos/") && !assetUrl.includes("/uploads/private/")) {
+    return assetUrl;
+  }
+  const response = await fetch(assetUrl, {
+    headers: getHeaders({}, true),
+  });
+  if (!response.ok) {
+    throw new Error("Failed to load protected file");
+  }
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
+}
