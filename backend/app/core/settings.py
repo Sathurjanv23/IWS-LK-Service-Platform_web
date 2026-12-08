@@ -1,0 +1,201 @@
+"""
+Environment-aware enterprise configuration with fail-fast validation and redaction.
+Supports: development, testing, staging, production.
+"""
+
+from dataclasses import dataclass
+from enum import Enum
+import os
+from pathlib import Path
+from typing import Dict, List, Mapping, Optional
+from dotenv import load_dotenv
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+load_dotenv(BACKEND_DIR / ".env")
+
+_ALLOWED_ALGORITHMS = ("HS256", "HS384", "HS512")
+_INSECURE_PREFIXES = ("change_this", "CHANGE_ME", "replace_with_")
+_TEST_KEY_PREFIXES = ("test-", "test_")
+
+
+class Environment(str, Enum):
+    DEVELOPMENT = "development"
+    TESTING = "testing"
+    STAGING = "staging"
+    PRODUCTION = "production"
+
+    @classmethod
+    def parse(cls, raw: str) -> "Environment":
+        normalized = (raw or "development").strip().lower()
+        aliases = {"dev": "development", "test": "testing", "stage": "staging", "prod": "production"}
+        normalized = aliases.get(normalized, normalized)
+        try:
+            return cls(normalized)
+        except ValueError as exc:
+            raise ValueError(f"[CONFIG ERROR] Invalid APP_ENV '{raw}'. Expected development|testing|staging|production.") from exc
+
+
+@dataclass(frozen=True)
+class DatabaseSettings:
+    url: str
+    name: str
+    connect_timeout_ms: int = 5000
+    server_selection_timeout_ms: int = 5000
+    max_pool_size: int = 50
+    min_pool_size: int = 0
+
+
+@dataclass(frozen=True)
+class AuthSettings:
+    secret_key: str
+    algorithm: str
+    access_token_expire_minutes: int
+    otp_pepper: str
+    otp_expire_minutes: int
+    otp_resend_cooldown_seconds: int
+    otp_max_attempts: int
+    otp_max_resends_per_hour: int
+    otp_lock_minutes: int
+    magic_link_expire_minutes: int = 10
+    reset_token_expire_minutes: int = 10
+
+
+@dataclass(frozen=True)
+class CorsSettings:
+    frontend_url: str
+    allowed_origins: List[str]
+
+
+@dataclass(frozen=True)
+class StorageSettings:
+    upload_dir: str
+    max_profile_photo_bytes: int = 5 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class LoggingSettings:
+    level: str = "INFO"
+    json_format: bool = False
+
+
+class EnterpriseSettings:
+    """Validated, environment-aware settings preserving backward-compatible attributes."""
+
+    def __init__(self, env_map: Optional[Mapping[str, str]] = None) -> None:
+        env = os.environ if env_map is None else env_map
+        self.APP_ENV: Environment = Environment.parse(env.get("APP_ENV") or env.get("ENV") or "development")
+
+        # Database
+        db_url = (env.get("MONGODB_URL") or env.get("MONGODB_URI") or "mongodb://localhost:27017").strip()
+        db_name = (env.get("DATABASE_NAME") or "iws_db").strip()
+        self.database = DatabaseSettings(
+            url=db_url,
+            name=db_name,
+            connect_timeout_ms=int((env.get("DB_CONNECT_TIMEOUT_MS") or "5000").strip()),
+            server_selection_timeout_ms=int((env.get("DB_SERVER_SELECTION_TIMEOUT_MS") or "5000").strip()),
+            max_pool_size=int((env.get("DB_MAX_POOL_SIZE") or "50").strip()),
+            min_pool_size=int((env.get("DB_MIN_POOL_SIZE") or "0").strip()),
+        )
+        self.MONGODB_URL = self.database.url
+        self.DATABASE_NAME = self.database.name
+
+        # Security / JWT / OTP
+        secret_key = (env.get("SECRET_KEY") or "").strip()
+        if len(secret_key) < 32 or secret_key.startswith(_INSECURE_PREFIXES):
+            raise ValueError(
+                "[CONFIG ERROR] SECRET_KEY is missing, insecure placeholder, or shorter than 32 characters."
+            )
+        if self.APP_ENV in (Environment.PRODUCTION, Environment.STAGING) and secret_key.startswith(_TEST_KEY_PREFIXES):
+            raise ValueError("[CONFIG ERROR] Test SECRET_KEY cannot be used in staging or production.")
+
+        algorithm = (env.get("ALGORITHM") or "HS256").strip()
+        if algorithm not in _ALLOWED_ALGORITHMS:
+            raise ValueError(f"[CONFIG ERROR] Unsupported JWT algorithm '{algorithm}'.")
+
+        otp_pepper = (env.get("OTP_PEPPER") or "").strip() or secret_key
+        if self.APP_ENV == Environment.PRODUCTION and otp_pepper == secret_key:
+            raise ValueError("[CONFIG ERROR] OTP_PEPPER must be set separately from SECRET_KEY in production.")
+
+        self.auth = AuthSettings(
+            secret_key=secret_key,
+            algorithm=algorithm,
+            access_token_expire_minutes=int((env.get("ACCESS_TOKEN_EXPIRE_MINUTES") or "60").strip()),
+            otp_pepper=otp_pepper,
+            otp_expire_minutes=int((env.get("OTP_EXPIRE_MINUTES") or "5").strip()),
+            otp_resend_cooldown_seconds=int((env.get("OTP_RESEND_COOLDOWN_SECONDS") or "60").strip()),
+            otp_max_attempts=int((env.get("OTP_MAX_ATTEMPTS") or "5").strip()),
+            otp_max_resends_per_hour=int((env.get("OTP_MAX_RESENDS_PER_HOUR") or "5").strip()),
+            otp_lock_minutes=int((env.get("OTP_LOCK_MINUTES") or "15").strip()),
+        )
+        self.SECRET_KEY = self.auth.secret_key
+        self.ALGORITHM = self.auth.algorithm
+        self.ACCESS_TOKEN_EXPIRE_MINUTES = self.auth.access_token_expire_minutes
+        self.OTP_PEPPER = self.auth.otp_pepper
+        self.OTP_EXPIRE_MINUTES = self.auth.otp_expire_minutes
+        self.OTP_RESEND_COOLDOWN_SECONDS = self.auth.otp_resend_cooldown_seconds
+        self.OTP_MAX_ATTEMPTS = self.auth.otp_max_attempts
+        self.OTP_MAX_RESENDS_PER_HOUR = self.auth.otp_max_resends_per_hour
+        self.OTP_LOCK_MINUTES = self.auth.otp_lock_minutes
+        self.MAGIC_LINK_EXPIRE_MINUTES = self.auth.magic_link_expire_minutes
+        self.RESET_TOKEN_EXPIRE_MINUTES = self.auth.reset_token_expire_minutes
+
+        # CORS
+        frontend_url = (env.get("FRONTEND_URL") or "http://localhost:5173").strip()
+        raw_origins = env.get("ALLOWED_ORIGINS") or "http://localhost:5173,http://127.0.0.1:5173"
+        origins = [o.strip() for o in raw_origins.split(",") if o.strip()]
+        if "*" in origins:
+            raise ValueError("[CONFIG ERROR] Wildcard '*' in ALLOWED_ORIGINS is not permitted with credentials.")
+        if self.APP_ENV == Environment.PRODUCTION and any("localhost" in o or "127.0.0.1" in o for o in origins):
+            raise ValueError("[CONFIG ERROR] Localhost CORS origins are not allowed in production.")
+        self.cors = CorsSettings(frontend_url=frontend_url, allowed_origins=origins)
+        self.FRONTEND_URL = self.cors.frontend_url
+        self.ALLOWED_ORIGINS = self.cors.allowed_origins
+
+        # Email / SMTP
+        self.SMTP_HOST = (env.get("SMTP_HOST") or env.get("MAIL_HOST") or "smtp.gmail.com").strip()
+        self.SMTP_PORT = int((env.get("SMTP_PORT") or env.get("MAIL_PORT") or "587").strip() or "587")
+        self.MAIL_USERNAME = (env.get("SMTP_USERNAME") or env.get("MAIL_USERNAME") or "").strip()
+        self.MAIL_PASSWORD = (env.get("SMTP_PASSWORD") or env.get("MAIL_PASSWORD") or "").strip()
+        self.MAIL_FROM = (
+            env.get("SMTP_FROM_EMAIL")
+            or env.get("MAIL_FROM")
+            or env.get("SMTP_USERNAME")
+            or env.get("MAIL_USERNAME")
+            or ""
+        ).strip()
+        self.SMTP_FROM_NAME = (env.get("SMTP_FROM_NAME") or "IWS.LK").strip()
+        self.SMTP_USE_TLS = (env.get("SMTP_USE_TLS") or "true").lower() in ("true", "1", "yes")
+        self.SMTP_USE_SSL = (env.get("SMTP_USE_SSL") or "false").lower() in ("true", "1", "yes") or self.SMTP_PORT == 465
+
+        # Admin, ML, OAuth, Storage, Logging
+        self.ADMIN_EMAIL = (env.get("ADMIN_EMAIL") or "").strip()
+        self.OLLAMA_URL = (env.get("OLLAMA_URL") or "http://localhost:11434/api/generate").strip()
+        self.OLLAMA_MODEL = (env.get("OLLAMA_MODEL") or "llama3").strip()
+        self.OLLAMA_TIMEOUT = int((env.get("OLLAMA_TIMEOUT") or "15").strip())
+        self.GOOGLE_CLIENT_ID = (env.get("GOOGLE_CLIENT_ID") or "").strip()
+        self.GOOGLE_CLIENT_SECRET = (env.get("GOOGLE_CLIENT_SECRET") or "").strip()
+        self.GOOGLE_REDIRECT_URI = (env.get("GOOGLE_REDIRECT_URI") or "http://127.0.0.1:8000/auth/google/callback").strip()
+        self.storage = StorageSettings(upload_dir=str(BACKEND_DIR / "uploads"))
+        self.logging = LoggingSettings(
+            level=(env.get("LOG_LEVEL") or "INFO").strip().upper(),
+            json_format=(env.get("LOG_JSON") or ("true" if self.APP_ENV == Environment.PRODUCTION else "false")).lower() in ("true", "1", "yes"),
+        )
+
+    def redacted_summary(self) -> Dict[str, object]:
+        """Return safe non-secret configuration diagnostics for startup/logging."""
+        return {
+            "app_env": self.APP_ENV.value,
+            "database_name": self.DATABASE_NAME,
+            "jwt_algorithm": self.ALGORITHM,
+            "access_token_expire_minutes": self.ACCESS_TOKEN_EXPIRE_MINUTES,
+            "allowed_origins_count": len(self.ALLOWED_ORIGINS),
+            "log_level": self.logging.level,
+            "log_json": self.logging.json_format,
+            "secret_key": "***REDACTED***",
+            "otp_pepper": "***REDACTED***",
+            "google_client_secret": "***REDACTED***" if self.GOOGLE_CLIENT_SECRET else "",
+        }
+
+
+def build_settings(env_map: Optional[Mapping[str, str]] = None) -> EnterpriseSettings:
+    return EnterpriseSettings(env_map=env_map)
