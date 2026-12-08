@@ -10,4 +10,5 @@
 | 004 | `feat/002-04-domain-boundaries` | `334e0cd` | `1c9f76a` | #16 | `03` | Bounded contexts, shared kernel, domain entities/invariants, context map | 65/65 pytest PASS | Triggered |
 | 005 | `feat/002-05-configuration-management` | `1c9f76a` | `a747a15` | #17 | `04` | Environment-aware validated settings (`core/settings.py`), prod safeguards, `.env.example` | 67/67 pytest PASS | Triggered |
 | 006 | `feat/002-06-database-infrastructure` | `a747a15` | `fc2f8c9` | #18 | `05` | Centralized `MongoDatabaseManager`, pooling/timeouts, shutdown, `get_db()`, error translation | 70/70 pytest PASS | Triggered |
-| 007 | `feat/002-07-repository-abstractions` | `fc2f8c9` | Pending | Pending | `06` | Repository protocols & MongoDB adapters (`users`, `tasks`, `applications`, `reviews`) | `test_repositories.py` + full pytest | Pending |
+| 007 | `feat/002-07-repository-abstractions` | `fc2f8c9` | `9c7a111` | #19 | `06` | Repository protocols & MongoDB adapters (`users`, `tasks`, `applications`, `reviews`) | 71/71 pytest PASS | Triggered |
+| 008 | `feat/002-08-application-services` | `9c7a111` | Pending | Pending | `07` | Pure application use-case services (`IdentityProfileService`, `TaskApplicationService`) | `test_application_services.py` + full pytest | Pending |
