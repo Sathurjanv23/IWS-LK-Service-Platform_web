@@ -1,25 +1,26 @@
 # 02 | Feature inventory and product scope
 
-**Status:** Provisional blueprint / pending repository verification.
+**Status:** Verified baseline inventory (FEAT-001 Increment 008).
 
-## Product vision
-Build IWS.LK as a secure, multilingual marketplace connecting clients, skilled workers and organizations across Sri Lanka. Support English, Tamil and Sinhala with accessible, mobile-friendly interfaces. B2C service bookings and B2B workforce management are proposed product directions, not verified current capabilities.
-## Proposed capability inventory
-| Domain | Target capabilities |
-| --- | --- |
-| Identity | Registration, OTP, OAuth/OIDC, MFA, recovery, sessions, RBAC |
-| Worker | Skills, qualifications, portfolio, identity verification, availability, rates, earnings |
-| Marketplace | Categories, search, filters, location, favourites, recurring and urgent requests |
-| Jobs | Posting, applications, shortlisting, quotations, contracts, progress, completion, cancellation |
-| Booking | Slot holds, conflicts, scheduling, reminders, check-in/out, rescheduling |
-| Finance | Payment authorization, settlement, ledger, payouts, invoices, refunds, reconciliation |
-| Communication | Private chat, attachments, presence, read receipts, notification preferences |
-| Organizations | Tenancy, branches, teams, approvals, bulk jobs, contracts, billing |
-| Trust | Reviews, moderation, verification, complaints, disputes, appeals, fraud signals |
-| Admin | Operational dashboards, reports, user management, audit and system configuration |
-| AI and analytics | Matching, multilingual NLP, pricing, forecasting, trust signals, skill recommendations |
-| Mobile and commerce | Mobile app, premium plans, entitlements, accessibility and localization |
-## Inventory rules
-For each capability record feature ID, owner, UI route, API endpoint, data model, test evidence, status, dependency, security classification and next action. Current status for every row is pending repository verification. A UI screen or mocked response alone does not prove completion.
-## Core lifecycle
-Draft > Published > Applications > Selection/Contract > Confirmed Booking > In Progress > Completion Submitted > Client Approved > Settlement > Closed. Model cancellation, expiration and dispute as explicit alternate transitions; authorize every transition on the server.
+## Verified Capability Inventory
+Classifications: `VERIFIED_IMPLEMENTED`, `PARTIALLY_IMPLEMENTED`, `NOT_IMPLEMENTED`, `BLOCKED`, `NOT_VERIFIED`.
+
+| Domain / Capability | Classification | Repository Evidence | Gaps / Next Target |
+| --- | --- | --- | --- |
+| Identity: Register, Email OTP, Login, Magic Link, Reset Password | `VERIFIED_IMPLEMENTED` | `backend/app/routes/auth_routes.py`, `backend/tests/test_auth_flow.py`, `frontend/src/pages/{Login,Register,VerifyOtp,MagicLogin,ForgotPassword,ResetPassword}.jsx` | Short-lived JWT default `60m` set in Inc 006; refresh rotation & MFA deferred to FEAT-004 |
+| Identity: Google OAuth | `PARTIALLY_IMPLEMENTED` | `backend/app/routes/auth_routes.py:378-480`, `test_google_oauth_url` | Callback/live provider not verified end-to-end; **exposed CI secret requires rotation (BLOCKED for prod)** |
+| Authorization: Role checks (`CLIENT`, `WORKER`, `ADMIN`) | `VERIFIED_IMPLEMENTED` | `backend/app/utils/auth.py:108-117`, `backend/tests/test_profile_photo_and_roles.py`, `test_admin_auth.py` | Fine-grained permission matrix & tenant isolation deferred to FEAT-005/006 |
+| Worker Profile, Skills, Portfolio, Certificates, Availability | `VERIFIED_IMPLEMENTED` | `backend/app/routes/worker_routes.py`, `frontend/src/pages/{WorkerDashboard,Profile}.jsx` | Certificate & portfolio upload currently metadata/URL-based; binary doc verification in FEAT-007 |
+| Secure Profile Photo & Private File Authorization | `VERIFIED_IMPLEMENTED` | `backend/main.py:85-160`, `backend/app/routes/user_routes.py:58-173`, `backend/tests/test_file_access_security.py`, `frontend/src/pages/Profile.jsx` | S3 object storage & AV scanning deferred to FEAT-007/009 |
+| Tasks & Applications Marketplace | `VERIFIED_IMPLEMENTED` | `backend/app/routes/{task_routes,application_routes,client_routes}.py`, `frontend/src/pages/{TasksPage,PostTask,MyJobs,ClientDashboard}.jsx`, `test_available_tasks.py`, `test_profile_and_myjobs.py` | Unmocked DB tests require isolated MongoDB fixture (Inc 009) |
+| Job Start/Complete OTP & Digital Invoices | `PARTIALLY_IMPLEMENTED` | `backend/app/routes/task_routes.py:451-570`, `backend/app/services/job_otp_service.py`, `test_ml_and_lifecycle.py` | Invoices exist without real payment settlement or ledger (FEAT-014) |
+| Chat & Chatbot | `PARTIALLY_IMPLEMENTED` | `backend/app/routes/chat_routes.py`, `frontend/src/components/ChatBot.jsx` | Polling-based HTTP; WebSocket/SSE real-time chat in FEAT-012 |
+| Notifications | `VERIFIED_IMPLEMENTED` | `backend/app/routes/notification_routes.py`, `frontend/src/components/Navbar.jsx` | Background outbox/DLQ/email/SMS preferences in FEAT-013 |
+| Reviews & Ratings | `VERIFIED_IMPLEMENTED` | `backend/app/routes/review_routes.py`, `backend/app/database.py:69-73` | Moderation/appeals UI in FEAT-015 |
+| Admin Dashboard, Invites & Audit Log | `VERIFIED_IMPLEMENTED` | `backend/app/routes/admin_routes.py`, `frontend/src/pages/AdminDashboard.jsx`, `AdminLogin.jsx`, `AdminAcceptInvite.jsx`, `test_admin_auth.py` | Enterprise reporting & scoped sub-admin RBAC in FEAT-016 |
+| AI/ML Task NLP, Fair Pricing, Recommendations, Sentiment, Forecast | `PARTIALLY_IMPLEMENTED` | `backend/app/ml/{data_generator,train_models,inference}.py`, `backend/app/routes/{ai_routes,recommendation_routes}.py`, `test_ml_smoke.py` | Trained on synthetic data (`urgency_macro_f1: 0.2342`); production dataset/MLOps in FEAT-017–021 |
+| Localization (EN / TA / SI) | `PARTIALLY_IMPLEMENTED` | `frontend/src/context/LanguageContext.jsx`, `frontend/src/utils/translations.js` | Key parity & WCAG 2.2 AA audit ongoing |
+| Multi-Tenancy / Organizations | `NOT_IMPLEMENTED` | None | Assigned to FEAT-006 |
+| Quotations, Contracts & Conflict-Free Slot Booking | `NOT_IMPLEMENTED` | None | Assigned to FEAT-010 & FEAT-011 |
+| Payments, Escrow, Ledger & Subscriptions | `NOT_IMPLEMENTED` | None (only `invoices` collection metadata) | Assigned to FEAT-014 & FEAT-022 (requires legal/gateway confirmation) |
+| Mobile Application & Microservices Extraction | `NOT_IMPLEMENTED` | None | Assigned to FEAT-023 & FEAT-024 |

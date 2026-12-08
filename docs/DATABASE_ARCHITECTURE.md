@@ -1,23 +1,26 @@
 # 04 | Database architecture and data ownership
 
-**Status:** Provisional blueprint / pending repository verification.
+**Status:** Verified baseline inventory (FEAT-001 Increment 008).
 
-## Design decision (proposed)
-Preserve the existing database until its schema, indexes and access paths are verified. Prefer PostgreSQL for transactional booking, organization and finance domains; retain MongoDB for flexible profiles and communication if justified. Avoid introducing a second database until a documented consistency or query requirement warrants it.
-| Domain | Proposed storage / invariants |
-| --- | --- |
-| Identity and organization | PostgreSQL; unique normalized identity; scoped memberships; last-owner protection |
-| Jobs and bookings | PostgreSQL; state version; atomic slot reservation; non-overlapping active bookings |
-| Payment and billing | PostgreSQL; decimal/minor-unit money, currency, append-only journal, unique provider event |
-| Worker and service catalog | MongoDB or PostgreSQL; skill/category indexes; approved profile visibility |
-| Chat and notifications | MongoDB or PostgreSQL; conversation membership; message deduplication |
-| Cache and coordination | Redis; bounded TTL, quotas, cache invalidation; never sole financial source of truth |
-| Evidence and attachments | Private S3-compatible storage; metadata, checksum, scan state, retention |
-## Data modeling rules
-Every tenant-owned record includes tenant scope; uniqueness and foreign keys include scope where appropriate. Shared marketplace records require explicit public visibility rules. Use stable IDs, UTC timestamps, optimistic concurrency, versioned schemas and documented retention/deletion. Each service owns its logical data and credentials; other services use APIs/events, not cross-service database writes.
-## Migration and recovery
-- Inventory existing collections/tables, indexes, schema validation and representative anonymized data. Define source-to-target mapping and data quality checks.
-- Use expand/contract migrations, backfill with checkpointing, reconciliation and reversible cutover; no destructive migration without explicit approval and tested backup.
-- Test duplicate bookings, concurrent acceptance, financial balance, tenant isolation, restore and migration rollback. Record RPO/RTO targets and actual drill results.
-## Deliverable evidence
-Produce actual ERD, collection/index inventory, data dictionary, ownership map, migration ADR and backup runbook after source inspection.
+## Confirmed Current Storage (`backend/app/database.py`)
+Single MongoDB instance (`client = MongoClient(settings.MONGODB_URL)`, database `settings.DATABASE_NAME`, default `iws_db`) with 12 core collections + `files` metadata collection introduced in Increment 005:
+
+| Collection | Purpose | Verified Indexes (`database.py:31-110`) | Ownership / Scope |
+| --- | --- | --- | --- |
+| `users` | Clients, workers, admins, skills, portfolio, certificates | `email` (unique), `role`, `status`, `(district, town)`, `average_rating` (-1) | User-owned; role-scoped |
+| `tasks` | Service tasks & lifecycle state | `status`, `client_id`, `assigned_worker_id`, `category`, `district`, `created_at` (-1) | `client_id` owner + `assigned_worker_id` |
+| `applications` | Worker bids/applications | `(task_id, worker_id)` (unique), `worker_id`, `client_id`, `status` | `worker_id` applicant / `client_id` task owner |
+| `notifications` | User notifications | `user_id`, `read`, `created_at` (-1) | `user_id` scoped |
+| `messages` | Task-scoped chat messages | `task_id`, `sender_id`, `created_at` | Task participants (`client_id` / `assigned_worker_id`) |
+| `reviews` | Post-completion ratings | `(task_id, reviewer_id)` (unique), `reviewee_id` | Reviewer + reviewee |
+| `tokens` | Magic links & reset tokens | `token` (unique), `email`, `expires_at` (TTL `expireAfterSeconds=0`) | Token holder |
+| `job_otps` | Job start/complete OTPs | `(task_id, otp_type)`, `expires_at` (TTL `expireAfterSeconds=0`) | Task participants |
+| `invoices` | Digital invoice records | `invoice_number` (unique), `task_id`, `client_id`, `worker_id` | Client + worker (no payment ledger yet) |
+| `ai_predictions` | ML prediction logs & feedback | `prediction_type`, `created_at` (-1) | Platform / internal |
+| `emergency_requests` | Emergency SOS dispatches | `client_id`, `status`, `created_at` (-1) | Client / admin |
+| `audit_log` | Admin action audit trail | `admin_id`, `created_at` (-1) | Admin only |
+| `files` | Private file authorization metadata (Inc 005) | `file_id`, `owner_id`, `task_id` | `owner_id`, `ADMIN`, or task participant |
+
+## Planned Target Architecture & Deferred Decisions (FEAT-002+)
+- **No secondary databases introduced during FEAT-001.** PostgreSQL (for ACID booking, tenant, and double-entry payment ledger), Redis (rate limits/session revocation/cache), and S3-compatible object storage (quarantined uploads) remain planned Architecture Decision Records (ADRs) for FEAT-002, FEAT-006, FEAT-011, and FEAT-014.
+- **No multi-tenant `tenant_id` / `organization_id` fields exist yet** on `users`, `tasks`, or `applications` (assigned to FEAT-006).
