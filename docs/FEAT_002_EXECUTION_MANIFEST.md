@@ -23,4 +23,5 @@
 | 017 | `feat/002-17-frontend-architecture` | `caa309f` | `6fc5b24` | #29 | `16` | Frontend `config/env.js`, `httpClient.js`, `AsyncState.jsx`, feature map, `npm test` | 2/2 frontend tests, 0 lint errs, build PASS | Triggered |
 | 018 | `feat/002-18-container-foundation` | `6fc5b24` | `118a6cc` | #30 | `17` | `Dockerfile`s, `.dockerignore`, `nginx.conf`, `docker-compose.yml` (private Mongo net) | `docker compose config` PASS; `build` TLS timeout | Triggered |
 | 019 | `feat/002-19-architecture-enforcement` | `118a6cc` | `7fff20d` | #31 | `18` | AST dependency-direction, cycle, shared-kernel & secret tests + CI `npm test` | 89/89 pytest PASS | Triggered |
-| 020 | `feat/002-20-microservices-blueprint` | `7fff20d` | Pending | Pending | `19` | Grounded 12-service extraction blueprint & updated architecture/roadmap docs | Docs validated | Pending |
+| 020 | `feat/002-20-microservices-blueprint` | `7fff20d` | `b085aff` | #32 | `19` | Grounded 12-service extraction blueprint & updated architecture/roadmap docs | Docs validated | Triggered |
+| 021 | `feat/002-21-final-verification` | `b085aff` | Pending | #33 / #34 | `20` / `main` | Fixed secret-scan self-match in `test_architecture_rules.py`, cumulative gate & closure reports | 89/89 pytest, 2/2 frontend, 0 lint errs, `0` prod vulns | Pending |
