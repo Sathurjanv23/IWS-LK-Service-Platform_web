@@ -11,4 +11,5 @@
 | 005 | `feat/002-05-configuration-management` | `1c9f76a` | `a747a15` | #17 | `04` | Environment-aware validated settings (`core/settings.py`), prod safeguards, `.env.example` | 67/67 pytest PASS | Triggered |
 | 006 | `feat/002-06-database-infrastructure` | `a747a15` | `fc2f8c9` | #18 | `05` | Centralized `MongoDatabaseManager`, pooling/timeouts, shutdown, `get_db()`, error translation | 70/70 pytest PASS | Triggered |
 | 007 | `feat/002-07-repository-abstractions` | `fc2f8c9` | `9c7a111` | #19 | `06` | Repository protocols & MongoDB adapters (`users`, `tasks`, `applications`, `reviews`) | 71/71 pytest PASS | Triggered |
-| 008 | `feat/002-08-application-services` | `9c7a111` | Pending | Pending | `07` | Pure application use-case services (`IdentityProfileService`, `TaskApplicationService`) | `test_application_services.py` + full pytest | Pending |
+| 008 | `feat/002-08-application-services` | `9c7a111` | `369ca6a` | #20 | `07` | Pure application use-case services (`IdentityProfileService`, `TaskApplicationService`) | 73/73 pytest PASS | Triggered |
+| 009 | `feat/002-09-dependency-injection` | `369ca6a` | Pending | Pending | `08` | Composition root (`bootstrap/providers.py`, `create_app()`) & `main.py` factory | `test_dependency_injection.py` + full pytest | Pending |
