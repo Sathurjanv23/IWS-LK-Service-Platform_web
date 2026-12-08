@@ -4,6 +4,11 @@ from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
 from app.modules.jobs.domain import ALLOWED_TASK_TRANSITIONS, TaskStatus
+from app.modules.jobs.events import (
+    application_submitted_event,
+    task_created_event,
+    task_status_changed_event,
+)
 from app.modules.jobs.repositories import ApplicationRepository, TaskRepository
 from app.shared.clock import Clock, UtcClock
 from app.shared.context import ActorContext
@@ -14,6 +19,7 @@ from app.shared.errors import (
     NotFoundError,
     ValidationError,
 )
+from app.shared.events import EventPublisher
 from app.shared.pagination import PageRequest, PageResult
 
 
@@ -41,10 +47,12 @@ class TaskApplicationService:
         task_repo: TaskRepository,
         application_repo: ApplicationRepository,
         clock: Optional[Clock] = None,
+        event_publisher: Optional[EventPublisher] = None,
     ) -> None:
         self._tasks = task_repo
         self._apps = application_repo
         self._clock = clock or UtcClock()
+        self._events = event_publisher
 
     def create_task(self, actor: ActorContext, cmd: CreateTaskCommand) -> Dict[str, Any]:
         if actor.role.upper() not in ("CLIENT", "ADMIN", "SUPER_ADMIN"):
@@ -54,7 +62,7 @@ class TaskApplicationService:
         if cmd.budget_lkr < 0:
             raise ValidationError("Budget cannot be negative")
         now = self._clock.now()
-        return self._tasks.create({
+        created = self._tasks.create({
             "title": cmd.title.strip(),
             "description": cmd.description.strip(),
             "category": cmd.category.strip(),
@@ -67,6 +75,16 @@ class TaskApplicationService:
             "created_at": now,
             "updated_at": now,
         })
+        if self._events:
+            self._events.publish(
+                task_created_event(
+                    str(created["id"]),
+                    client_id=actor.user_id,
+                    category=created["category"],
+                    district=created["district"],
+                )
+            )
+        return created
 
     def list_available_tasks(
         self,
@@ -98,7 +116,7 @@ class TaskApplicationService:
             raise AuthorizationError("Clients cannot apply to their own task")
         if cmd.proposed_price_lkr < 0:
             raise ValidationError("Proposed price cannot be negative")
-        return self._apps.create({
+        created_app = self._apps.create({
             "task_id": cmd.task_id,
             "worker_id": actor.user_id,
             "client_id": task.get("client_id", ""),
@@ -107,6 +125,15 @@ class TaskApplicationService:
             "status": "PENDING",
             "created_at": self._clock.now(),
         })
+        if self._events:
+            self._events.publish(
+                application_submitted_event(
+                    str(created_app["id"]),
+                    task_id=cmd.task_id,
+                    worker_id=actor.user_id,
+                )
+            )
+        return created_app
 
     def transition_task_status(
         self,
@@ -139,4 +166,12 @@ class TaskApplicationService:
         )
         if not updated:
             raise ConflictError("Task status changed concurrently; please retry")
+        if self._events:
+            self._events.publish(
+                task_status_changed_event(
+                    task_id,
+                    from_status=current_status.value,
+                    to_status=target_status.value,
+                )
+            )
         return updated
