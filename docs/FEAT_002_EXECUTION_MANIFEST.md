@@ -17,4 +17,5 @@
 | 011 | `feat/002-11-api-standards` | `d188866` | `9014e25` | #23 | `10` | Enterprise API contract standards (`standards.py`), pagination bounds, safe DTOs | 77/77 pytest PASS | Triggered |
 | 012 | `feat/002-12-api-versioning` | `9014e25` | `8c43a12` | #24 | `11` | Versioned `/api/v1` router using shared application services + backward compatibility | 78/78 pytest PASS | Triggered |
 | 013 | `feat/002-13-structured-logging` | `8c43a12` | `4443025` | #25 | `12` | Structured JSON/text logging, secret redaction, `CorrelationMiddleware` | 80/80 pytest PASS | Triggered |
-| 014 | `feat/002-14-domain-events` | `4443025` | Pending | Pending | `13` | Versioned `DomainEvent` envelope, non-durable `InMemoryEventDispatcher`, jobs events | 82/82 pytest PASS | Pending |
+| 014 | `feat/002-14-domain-events` | `4443025` | `484c95f` | #26 | `13` | Versioned `DomainEvent` envelope, non-durable `InMemoryEventDispatcher`, jobs events | 82/82 pytest PASS | Triggered |
+| 015 | `feat/002-15-consistency-foundation` | `484c95f` | Pending | Pending | `14` | `MongoIdempotencyStore`, optimistic CAS (`atomic_versioned_update`), outbox spec | 84/84 pytest PASS | Pending |
