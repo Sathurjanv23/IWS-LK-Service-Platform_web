@@ -28,6 +28,23 @@ _BENCHMARK_WORKERS = None
 _METADATA = None
 
 
+def _safe_load_joblib(filename: str):
+    """Load a trusted .joblib artifact strictly from ARTIFACTS_DIR (no symlinks or path escape)."""
+    safe_name = os.path.basename(filename)
+    if safe_name != filename or not safe_name.endswith(".joblib"):
+        raise ValueError(f"Untrusted ML artifact filename: {filename}")
+    candidate = os.path.join(ARTIFACTS_DIR, safe_name)
+    if not os.path.exists(candidate):
+        return None
+    if os.path.islink(candidate):
+        raise ValueError(f"Refusing to load symlinked ML artifact: {filename}")
+    real_candidate = os.path.realpath(candidate)
+    real_base = os.path.realpath(ARTIFACTS_DIR)
+    if not real_candidate.startswith(real_base + os.sep):
+        raise ValueError(f"ML artifact path escapes artifacts directory: {filename}")
+    return joblib.load(real_candidate)
+
+
 def load_models():
     """Load all serialized ML artifacts into memory once."""
     global _CATEGORY_MODEL, _URGENCY_MODEL, _PRICE_MODEL_DATA, _SENTIMENT_MODEL, _BENCHMARK_WORKERS, _METADATA
@@ -36,23 +53,12 @@ def load_models():
         return
 
     try:
-        cat_path = os.path.join(ARTIFACTS_DIR, "task_category_model.joblib")
-        urg_path = os.path.join(ARTIFACTS_DIR, "task_urgency_model.joblib")
-        price_path = os.path.join(ARTIFACTS_DIR, "price_estimator_model.joblib")
-        sent_path = os.path.join(ARTIFACTS_DIR, "review_sentiment_model.joblib")
-        workers_path = os.path.join(ARTIFACTS_DIR, "benchmark_workers.joblib")
+        _CATEGORY_MODEL = _safe_load_joblib("task_category_model.joblib")
+        _URGENCY_MODEL = _safe_load_joblib("task_urgency_model.joblib")
+        _PRICE_MODEL_DATA = _safe_load_joblib("price_estimator_model.joblib")
+        _SENTIMENT_MODEL = _safe_load_joblib("review_sentiment_model.joblib")
+        _BENCHMARK_WORKERS = _safe_load_joblib("benchmark_workers.joblib")
         meta_path = os.path.join(ARTIFACTS_DIR, "model_metadata.json")
-
-        if os.path.exists(cat_path):
-            _CATEGORY_MODEL = joblib.load(cat_path)
-        if os.path.exists(urg_path):
-            _URGENCY_MODEL = joblib.load(urg_path)
-        if os.path.exists(price_path):
-            _PRICE_MODEL_DATA = joblib.load(price_path)
-        if os.path.exists(sent_path):
-            _SENTIMENT_MODEL = joblib.load(sent_path)
-        if os.path.exists(workers_path):
-            _BENCHMARK_WORKERS = joblib.load(workers_path)
         if os.path.exists(meta_path):
             with open(meta_path, "r", encoding="utf-8") as f:
                 _METADATA = json.load(f)
