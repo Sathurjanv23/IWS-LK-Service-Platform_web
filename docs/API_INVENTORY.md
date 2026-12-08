@@ -1,11 +1,13 @@
 # 05 | API inventory and contract standard
 
-**Status:** Verified baseline inventory (FEAT-001 Increment 008).
+**Status:** Verified post-FEAT-002 inventory (`/api/v1` + legacy parity).
 
-## Verified FastAPI Routers & Endpoints (`backend/main.py` & `backend/app/routes/*.py`)
+## Verified FastAPI Routers & Endpoints (`backend/app/bootstrap/app_factory.py` & `app/api/v1/router.py`)
 | Router / Prefix | Source File | Key Endpoints | Auth / Role Dependency |
 | --- | --- | --- | --- |
-| Root / Health / Files | `backend/main.py` | `GET /`, `GET /health`, `GET /uploads/profile-photos/{filename}`, `GET /uploads/private/{file_id}` | `/health` public; `/uploads/*` requires `get_current_user` (+ ownership/admin/task-participant on `/uploads/private/{file_id}`) |
+| `/api/v1` | `backend/app/api/v1/router.py` | `GET/PUT /api/v1/user/profile`, `GET /api/v1/tasks/available`, `POST /api/v1/tasks`, plus `/api/v1/*` mounts of all 12 domain routers | `get_actor_context`, `IdentityProfileService`, `TaskApplicationService`, `PaginationQuery` (`max 100`) |
+| Health Probes | `backend/app/infrastructure/observability/health.py` | `GET /`, `GET /health`, `GET /health/live`, `GET /health/ready`, `GET /health/startup`, `GET /health/diagnostics` | Public probes (no secrets leaked); `/health/diagnostics` requires `ADMIN`/`SUPER_ADMIN` |
+| File Endpoints | `backend/main.py` | `GET /uploads/profile-photos/{filename}`, `GET /uploads/private/{file_id}` | `get_current_user` (+ ownership/admin/task-participant on `/uploads/private/{file_id}`) |
 | `/auth` | `backend/app/routes/auth_routes.py` | `POST /register`, `POST /verify-otp`, `POST /resend-otp`, `POST /login`, `GET /me`, `POST /send-magic-link`, `POST /verify-magic-link`, `POST /forgot-password`, `POST /reset-password`, `POST /admin/login`, `POST /admin/accept-invite`, `GET /google/url`, `GET /google/login`, `GET /google/callback` | Public for auth entrypoints (rate-limited via `slowapi`); `GET /me` requires `get_current_user` |
 | `/user` | `backend/app/routes/user_routes.py` | `GET /profile`, `PUT /profile`, `POST /profile-photo`, `DELETE /profile-photo`, `PUT /change-password`, `GET /assigned-jobs`, `GET /dashboard/worker`, `GET /dashboard/client` | `get_current_user` |
 | `/worker` | `backend/app/routes/worker_routes.py` | `GET/PUT /profile`, `POST /skills`, `DELETE /skills/{skill_name}`, `POST /portfolio`, `DELETE /portfolio/{item_id}`, `POST /certificates`, `PUT /availability`, `GET /dashboard`, `GET /jobs`, `GET /assigned-jobs`, `GET /applications`, `POST /tasks/{task_id}/apply`, `POST /jobs/{task_id}/progress`, `POST /jobs/{task_id}/request-completion`, `POST /jobs/{task_id}/dispute` | `WORKER` or `ADMIN` (`WORKER_OR_ADMIN`) |

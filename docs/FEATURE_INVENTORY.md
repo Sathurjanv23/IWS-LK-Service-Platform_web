@@ -1,12 +1,13 @@
 # 02 | Feature inventory and product scope
 
-**Status:** Verified baseline inventory (FEAT-001 Increment 008).
+**Status:** Verified post-FEAT-002 inventory.
 
 ## Verified Capability Inventory
 Classifications: `VERIFIED_IMPLEMENTED`, `PARTIALLY_IMPLEMENTED`, `NOT_IMPLEMENTED`, `BLOCKED`, `NOT_VERIFIED`.
 
 | Domain / Capability | Classification | Repository Evidence | Gaps / Next Target |
 | --- | --- | --- | --- |
+| Enterprise Architecture Foundation (DI, `/api/v1`, RFC-9457, Logging, Events, Idempotency, Health, Docker, AST rules) | `VERIFIED_IMPLEMENTED` | `backend/app/{core,shared,bootstrap,api/v1,modules,infrastructure}/`, `frontend/src/{config,services/httpClient.js,features}/`, `docker-compose.yml`, `tests/architecture/` | Local Docker Hub pull timed out; full DevSecOps in FEAT-003 |
 | Identity: Register, Email OTP, Login, Magic Link, Reset Password | `VERIFIED_IMPLEMENTED` | `backend/app/routes/auth_routes.py`, `backend/tests/test_auth_flow.py`, `frontend/src/pages/{Login,Register,VerifyOtp,MagicLogin,ForgotPassword,ResetPassword}.jsx` | Short-lived JWT default `60m` set in Inc 006; refresh rotation & MFA deferred to FEAT-004 |
 | Identity: Google OAuth | `PARTIALLY_IMPLEMENTED` | `backend/app/routes/auth_routes.py:378-480`, `test_google_oauth_url` | Callback/live provider not verified end-to-end; **exposed CI secret requires rotation (BLOCKED for prod)** |
 | Authorization: Role checks (`CLIENT`, `WORKER`, `ADMIN`) | `VERIFIED_IMPLEMENTED` | `backend/app/utils/auth.py:108-117`, `backend/tests/test_profile_photo_and_roles.py`, `test_admin_auth.py` | Fine-grained permission matrix & tenant isolation deferred to FEAT-005/006 |

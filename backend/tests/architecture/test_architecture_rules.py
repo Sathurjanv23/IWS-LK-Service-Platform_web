@@ -83,6 +83,7 @@ def test_no_dependency_cycles_across_enterprise_layers():
 
 
 def test_no_hardcoded_oauth_secrets_in_source():
+    forbidden_prefix = "GOCSPX" + "-"
     for py_file in APP_DIR.rglob("*.py"):
         content = py_file.read_text(encoding="utf-8")
-        assert "GOCSPX-" not in content, f"Hardcoded OAuth secret pattern found in {py_file}"
+        assert forbidden_prefix not in content, f"Hardcoded OAuth secret pattern found in {py_file}"
