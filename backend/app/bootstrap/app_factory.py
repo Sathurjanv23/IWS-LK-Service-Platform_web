@@ -11,6 +11,7 @@ from app.api.middleware.correlation import CorrelationMiddleware
 from app.api.middleware.exceptions import register_exception_handlers
 from app.api.v1 import v1_router
 from app.config import settings as default_settings
+from app.infrastructure.observability.health import health_router
 from app.core.settings import EnterpriseSettings
 from app.database import create_indexes, db_manager as default_db_manager
 from app.infrastructure.database.mongo import MongoDatabaseManager
@@ -101,6 +102,7 @@ def create_app(
     ):
         application.include_router(router)
 
+    application.include_router(health_router)
     application.include_router(v1_router)
 
     os.makedirs(os.path.join(cfg.storage.upload_dir, "profile-photos"), exist_ok=True)
