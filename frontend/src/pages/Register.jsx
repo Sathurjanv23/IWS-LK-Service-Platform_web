@@ -69,7 +69,7 @@ export default function Register() {
   const pwHasUpper = /[A-Z]/.test(formData.password);
   const pwHasLower = /[a-z]/.test(formData.password);
   const pwHasNumber = /\d/.test(formData.password);
-  const pwHasSpecial = /[@$!%*?&#^()_\-+=\[\]{}|]/.test(formData.password);
+  const pwHasSpecial = /[@$!%*?&#^()_\-+=[{}|]/.test(formData.password);
   const isPasswordValid =
     pwHasLength && pwHasUpper && pwHasLower && pwHasNumber && pwHasSpecial;
   const isPasswordMatch =

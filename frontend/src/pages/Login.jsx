@@ -91,17 +91,19 @@ export default function Login() {
     const errorFromUrl = searchParams.get("error");
 
     if (errorFromUrl) {
-      if (errorFromUrl === "google_oauth_cancelled") {
-        showToast("Google sign-in was cancelled.");
-      } else if (errorFromUrl === "account_suspended") {
-        setErrorType("GENERIC");
-        setCustomError("Your account has been suspended. Please contact IWS.LK support.");
-      } else {
-        setErrorType("GENERIC");
-        setCustomError("Authentication with Google failed. Please try again or use your password.");
-      }
       window.history.replaceState({}, document.title, "/login");
-      return;
+      const timer = setTimeout(() => {
+        if (errorFromUrl === "google_oauth_cancelled") {
+          showToast("Google sign-in was cancelled.");
+        } else if (errorFromUrl === "account_suspended") {
+          setErrorType("GENERIC");
+          setCustomError("Your account has been suspended. Please contact IWS.LK support.");
+        } else {
+          setErrorType("GENERIC");
+          setCustomError("Authentication with Google failed. Please try again or use your password.");
+        }
+      }, 0);
+      return () => clearTimeout(timer);
     }
 
     async function bootstrapLogin() {
