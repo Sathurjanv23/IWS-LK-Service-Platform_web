@@ -70,7 +70,7 @@ class Settings:
     GOOGLE_REDIRECT_URI: str = os.getenv("GOOGLE_REDIRECT_URI", "http://127.0.0.1:8000/auth/google/callback").strip()
 
     # ── Token & OTP TTLs ──────────────────────────────────────────────────────
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))  # 24 h
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60"))  # 1 h default; refresh tokens in FEAT-004
     OTP_PEPPER: str = os.getenv("OTP_PEPPER", "").strip() or SECRET_KEY
     OTP_EXPIRE_MINUTES: int = int(os.getenv("OTP_EXPIRE_MINUTES", "5"))
     OTP_RESEND_COOLDOWN_SECONDS: int = int(os.getenv("OTP_RESEND_COOLDOWN_SECONDS", "60"))
@@ -81,12 +81,20 @@ class Settings:
     RESET_TOKEN_EXPIRE_MINUTES: int = 10
 
 
-# validate dangerous default
-_raw_sk = os.getenv("SECRET_KEY", "")
-if _raw_sk in ("change_this_secret_key", "CHANGE_ME_generate_a_64_char_hex_secret", ""):
+# validate dangerous default or weak signing configuration
+_raw_sk = os.getenv("SECRET_KEY", "").strip()
+if (
+    len(_raw_sk) < 32
+    or _raw_sk.startswith(("change_this", "CHANGE_ME", "replace_with_"))
+):
     raise ValueError(
-        "[CONFIG ERROR] SECRET_KEY is missing or set to an insecure default. "
+        "[CONFIG ERROR] SECRET_KEY is missing, insecure placeholder, or shorter than 32 characters. "
         "Generate one with: python -c \"import secrets; print(secrets.token_hex(32))\""
     )
 
 settings = Settings()
+
+if settings.ALGORITHM not in ("HS256", "HS384", "HS512"):
+    raise ValueError(f"[CONFIG ERROR] Unsupported JWT algorithm '{settings.ALGORITHM}'.")
+if "*" in settings.ALLOWED_ORIGINS:
+    raise ValueError("[CONFIG ERROR] Wildcard '*' in ALLOWED_ORIGINS is not permitted with credentials.")

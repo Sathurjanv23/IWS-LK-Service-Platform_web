@@ -125,9 +125,11 @@ def test_unrelated_health_route(client):
     assert api.get("/health").status_code == 200
 
 
-def test_google_oauth_url(client):
+def test_google_oauth_url(client, monkeypatch):
     api, _, _ = client
+    monkeypatch.setattr(auth_routes.settings, "GOOGLE_CLIENT_ID", "test-google-client-id.apps.googleusercontent.com")
+    monkeypatch.setattr(auth_routes.settings, "GOOGLE_CLIENT_SECRET", "test-google-client-secret-placeholder")
     res = api.get("/auth/google/url")
     assert res.status_code == 200
     assert "accounts.google.com" in res.json()["url"]
-    assert "22541357609-0f76tdq0dqt6198j22ft5fm78j3hqhss" in res.json()["url"]
+    assert "test-google-client-id.apps.googleusercontent.com" in res.json()["url"]
