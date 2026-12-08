@@ -116,14 +116,3 @@ def get_private_file(file_id: str, current_user: dict = Depends(get_current_user
             "Content-Disposition": f'attachment; filename="{os.path.basename(record.get("original_name", storage_name))}"',
         },
     )
-
-
-@app.get("/", tags=["Health"])
-def root():
-    return {"message": "IWS.LK backend running", "version": "2.0.0"}
-
-
-@app.get("/health", tags=["Health"])
-def health():
-    """Liveness probe — returns 200 if the process is alive."""
-    return {"status": "healthy", "version": "2.0.0"}
