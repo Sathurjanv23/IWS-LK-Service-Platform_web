@@ -1,9 +1,9 @@
 # 04 | Database architecture and data ownership
 
-**Status:** Verified baseline inventory (FEAT-001 Increment 008).
+**Status:** Verified post-FEAT-002 baseline (MongoDB lifecycle centralized).
 
-## Confirmed Current Storage (`backend/app/database.py`)
-Single MongoDB instance (`client = MongoClient(settings.MONGODB_URL)`, database `settings.DATABASE_NAME`, default `iws_db`) with 12 core collections + `files` metadata collection introduced in Increment 005:
+## Confirmed Current Storage (`backend/app/infrastructure/database/mongo.py` & `app/database.py`)
+Single MongoDB instance managed via `MongoDatabaseManager` (`connectTimeoutMS`, `serverSelectionTimeoutMS`, `maxPoolSize`, `minPoolSize`, graceful lifespan `close()`, and `get_db()` DI provider) with 12 core collections + `files` + `idempotency_keys`:
 
 | Collection | Purpose | Verified Indexes (`database.py:31-110`) | Ownership / Scope |
 | --- | --- | --- | --- |
