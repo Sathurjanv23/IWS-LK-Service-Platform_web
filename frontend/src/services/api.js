@@ -1,12 +1,7 @@
-const configuredApiBase = import.meta.env.VITE_API_BASE_URL?.trim();
+import { API_BASE_URL } from "../config/env";
+export { ApiError, fetchWithTimeout, normalizeApiErrorPayload } from "./httpClient";
 
-if (!configuredApiBase) {
-  throw new Error(
-    "VITE_API_BASE_URL is not configured. Add it to frontend/.env and restart Vite."
-  );
-}
-
-const API_BASE = configuredApiBase.replace(/\/+$/, "");
+const API_BASE = API_BASE_URL;
 
 // ---------------- LANGUAGE ----------------
 export function getStoredLanguage() {

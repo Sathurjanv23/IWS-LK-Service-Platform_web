@@ -19,4 +19,5 @@
 | 013 | `feat/002-13-structured-logging` | `8c43a12` | `4443025` | #25 | `12` | Structured JSON/text logging, secret redaction, `CorrelationMiddleware` | 80/80 pytest PASS | Triggered |
 | 014 | `feat/002-14-domain-events` | `4443025` | `484c95f` | #26 | `13` | Versioned `DomainEvent` envelope, non-durable `InMemoryEventDispatcher`, jobs events | 82/82 pytest PASS | Triggered |
 | 015 | `feat/002-15-consistency-foundation` | `484c95f` | `e96c73e` | #27 | `14` | `MongoIdempotencyStore`, optimistic CAS (`atomic_versioned_update`), outbox spec | 84/84 pytest PASS | Triggered |
-| 016 | `feat/002-16-health-readiness` | `e96c73e` | Pending | Pending | `15` | `/health/live`, `/health/ready`, `/health/startup`, admin `/health/diagnostics` | 85/85 pytest PASS | Pending |
+| 016 | `feat/002-16-health-readiness` | `e96c73e` | `caa309f` | #28 | `15` | `/health/live`, `/health/ready`, `/health/startup`, admin `/health/diagnostics` | 85/85 pytest PASS | Triggered |
+| 017 | `feat/002-17-frontend-architecture` | `caa309f` | Pending | Pending | `16` | Frontend `config/env.js`, `httpClient.js`, `AsyncState.jsx`, feature map, `npm test` | 2/2 frontend tests, 0 lint errs, build PASS | Pending |
