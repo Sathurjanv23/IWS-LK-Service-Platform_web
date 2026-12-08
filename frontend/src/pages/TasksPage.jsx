@@ -117,7 +117,8 @@ export default function TasksPage() {
   }, [debouncedSearch, category, district, urgency, minPrice, maxPrice, sort, page]);
 
   useEffect(() => {
-    loadTasks();
+    const timer = setTimeout(loadTasks, 0);
+    return () => clearTimeout(timer);
   }, [loadTasks]);
 
   // Reset Filters

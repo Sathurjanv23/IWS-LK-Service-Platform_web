@@ -111,10 +111,13 @@ export default function Navbar() {
   }, [token]);
 
   useEffect(() => {
-    fetchNotifications();
+    const initialTimer = setTimeout(fetchNotifications, 0);
     // Poll notifications every 60 seconds
     const interval = setInterval(fetchNotifications, 60000);
-    return () => clearInterval(interval);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(interval);
+    };
   }, [fetchNotifications]);
 
   // Click Outside & Escape handler
@@ -150,10 +153,13 @@ export default function Navbar() {
 
   // Close mobile menu on route change
   useEffect(() => {
-    setMobileMenuOpen(false);
-    setLangMenuOpen(false);
-    setNotifMenuOpen(false);
-    setUserMenuOpen(false);
+    const timer = setTimeout(() => {
+      setMobileMenuOpen(false);
+      setLangMenuOpen(false);
+      setNotifMenuOpen(false);
+      setUserMenuOpen(false);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [location.pathname]);
 
   const handleMarkAllRead = async () => {

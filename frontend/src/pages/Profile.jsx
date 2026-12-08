@@ -192,7 +192,8 @@ export default function Profile() {
   }, [isWorker]);
 
   useEffect(() => {
-    loadProfile();
+    const timer = setTimeout(loadProfile, 0);
+    return () => clearTimeout(timer);
   }, [loadProfile]);
 
   useEffect(() => {
@@ -201,8 +202,13 @@ export default function Profile() {
     const rawUrl = profile?.avatar_url;
 
     if (!rawUrl) {
-      setAvatarSrc(null);
-      return undefined;
+      const timer = setTimeout(() => {
+        if (active) setAvatarSrc(null);
+      }, 0);
+      return () => {
+        active = false;
+        clearTimeout(timer);
+      };
     }
 
     fetchAuthenticatedAssetUrl(rawUrl)
