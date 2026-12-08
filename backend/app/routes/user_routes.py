@@ -110,9 +110,10 @@ async def upload_profile_photo(
     # Clean up old custom local photo if present
     old_avatar = current_user.get("avatar_url", "")
     if old_avatar and "/uploads/profile-photos/" in old_avatar:
-        old_filename = old_avatar.split("/uploads/profile-photos/")[-1]
-        old_path = os.path.join(UPLOAD_DIR, old_filename)
-        if os.path.exists(old_path) and os.path.isfile(old_path):
+        old_filename = os.path.basename(old_avatar.split("/uploads/profile-photos/")[-1])
+        old_path = os.path.realpath(os.path.join(UPLOAD_DIR, old_filename))
+        real_upload_dir = os.path.realpath(UPLOAD_DIR)
+        if old_path.startswith(real_upload_dir + os.sep) and os.path.isfile(old_path):
             try:
                 os.remove(old_path)
             except Exception:
@@ -146,9 +147,10 @@ def remove_profile_photo(current_user: dict = Depends(get_current_user)):
     """
     old_avatar = current_user.get("avatar_url", "")
     if old_avatar and "/uploads/profile-photos/" in old_avatar:
-        old_filename = old_avatar.split("/uploads/profile-photos/")[-1]
-        old_path = os.path.join(UPLOAD_DIR, old_filename)
-        if os.path.exists(old_path) and os.path.isfile(old_path):
+        old_filename = os.path.basename(old_avatar.split("/uploads/profile-photos/")[-1])
+        old_path = os.path.realpath(os.path.join(UPLOAD_DIR, old_filename))
+        real_upload_dir = os.path.realpath(UPLOAD_DIR)
+        if old_path.startswith(real_upload_dir + os.sep) and os.path.isfile(old_path):
             try:
                 os.remove(old_path)
             except Exception:
