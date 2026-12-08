@@ -13,4 +13,5 @@
 | 007 | `feat/002-07-repository-abstractions` | `fc2f8c9` | `9c7a111` | #19 | `06` | Repository protocols & MongoDB adapters (`users`, `tasks`, `applications`, `reviews`) | 71/71 pytest PASS | Triggered |
 | 008 | `feat/002-08-application-services` | `9c7a111` | `369ca6a` | #20 | `07` | Pure application use-case services (`IdentityProfileService`, `TaskApplicationService`) | 73/73 pytest PASS | Triggered |
 | 009 | `feat/002-09-dependency-injection` | `369ca6a` | `8258485` | #21 | `08` | Composition root (`bootstrap/providers.py`, `create_app()`) & `main.py` factory | 74/74 pytest PASS | Triggered |
-| 010 | `feat/002-10-exception-handling` | `8258485` | Pending | Pending | `09` | Global exception middleware & RFC-9457 problem details with 500 redaction | 75/75 pytest PASS | Pending |
+| 010 | `feat/002-10-exception-handling` | `8258485` | `d188866` | #22 | `09` | Global exception middleware & RFC-9457 problem details with 500 redaction | 75/75 pytest PASS | Triggered |
+| 011 | `feat/002-11-api-standards` | `d188866` | Pending | Pending | `10` | Enterprise API contract standards (`standards.py`), pagination bounds, safe DTOs | 77/77 pytest PASS | Pending |
