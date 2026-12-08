@@ -92,7 +92,6 @@ export const translations = {
     adminPortal: "Admin Portal",
     secureAdminAccess: "Secure administrative access & management",
     backToMainSite: "Back to Main Site",
-    signingIn: "Authenticating...",
     invalidAdminCredentials: "Invalid admin credentials or account access is unavailable.",
     accountTemporarilyLocked: "Account is temporarily locked due to consecutive failed attempts.",
     sessionExpired: "Your administrative session has expired. Please sign in again.",

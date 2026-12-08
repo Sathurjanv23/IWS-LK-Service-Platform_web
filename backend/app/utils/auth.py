@@ -45,13 +45,16 @@ def create_access_token(
     expires_minutes: Optional[int] = None,
 ) -> str:
     """Create a signed JWT that embeds user_id, email, and role."""
-    expires = datetime.now(timezone.utc) + timedelta(
+    now = datetime.now(timezone.utc)
+    expires = now + timedelta(
         minutes=expires_minutes or settings.ACCESS_TOKEN_EXPIRE_MINUTES
     )
     payload = {
         "sub": user_id,          # subject = user _id string
         "email": email,
         "role": role,
+        "iss": "iws.lk",
+        "iat": now,
         "exp": expires,
     }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
@@ -79,6 +82,7 @@ def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
             token,
             settings.SECRET_KEY,
             algorithms=[settings.ALGORITHM],
+            options={"require_sub": True, "require_exp": True},
         )
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")

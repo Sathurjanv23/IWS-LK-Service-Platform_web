@@ -4,13 +4,35 @@ on:
   push:
     branches: [ main, master ]
   pull_request:
-    branches: [ main, master ]
+    branches: [ main, master, "feat/**" ]
 
 jobs:
+  # ─── SECRET SCANNING GATE ──────────────────────────────────────────────────
+  secret-scan:
+    name: Secret Scanning Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Scan Tracked Files for Secret Patterns
+        run: |
+          if git grep -nE "GOCSPX[-]|AKIA[0-9A-Z]{16}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----" -- ':!docs/'; then
+            echo "::error::Potential secret pattern detected in tracked files."
+            exit 1
+          fi
+          echo "No exposed secret patterns detected in tracked files."
+
   # ─── BACKEND TEST & LINT JOB ───────────────────────────────────────────────
   backend-ci:
     name: Backend CI (FastAPI & Pytest)
     runs-on: ubuntu-latest
+
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
 
     defaults:
       run:
@@ -25,6 +47,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: "pip"
+          cache-dependency-path: backend/requirements.txt
 
       - name: Install Backend Dependencies
         run: |
@@ -37,15 +60,15 @@ jobs:
           OTP_PEPPER: test-pepper-key-that-is-at-least-64-characters-long-for-ci-testing
           MONGODB_URL: mongodb://localhost:27017
           DATABASE_NAME: test_iws_db
-          GOOGLE_CLIENT_ID: "22541357609-0f76tdq0dqt6198j22ft5fm78j3hqhss.apps.googleusercontent.com"
-          GOOGLE_CLIENT_SECRET: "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"
+          GOOGLE_CLIENT_ID: "test-google-client-id.apps.googleusercontent.com"
+          GOOGLE_CLIENT_SECRET: "test-google-client-secret-placeholder"
           GOOGLE_REDIRECT_URI: "http://127.0.0.1:8000/auth/google/callback"
         run: |
-          pytest -p no:cacheprovider -v
+          python -m pytest -p no:cacheprovider -v
 
   # ─── FRONTEND BUILD & TEST JOB ─────────────────────────────────────────────
   frontend-ci:
-    name: Frontend CI (React, Vite & Build)
+    name: Frontend CI (React, Vite & Lint)
     runs-on: ubuntu-latest
 
     defaults:
@@ -65,6 +88,9 @@ jobs:
 
       - name: Install Frontend Dependencies
         run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
 
       - name: Build Production Frontend
         env:

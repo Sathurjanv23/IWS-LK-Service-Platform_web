@@ -45,6 +45,7 @@ import {
   changePassword,
   uploadProfilePhoto,
   removeProfilePhoto,
+  fetchAuthenticatedAssetUrl,
   clearAuth,
 } from "../services/api";
 import { useLanguage } from "../context/LanguageContext";
@@ -93,6 +94,7 @@ export default function Profile() {
 
   const [activeTab, setActiveTab] = useState("overview");
   const [profile, setProfile] = useState(null);
+  const [avatarSrc, setAvatarSrc] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [photoUploading, setPhotoUploading] = useState(false);
@@ -190,8 +192,43 @@ export default function Profile() {
   }, [isWorker]);
 
   useEffect(() => {
-    loadProfile();
+    const timer = setTimeout(loadProfile, 0);
+    return () => clearTimeout(timer);
   }, [loadProfile]);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl = null;
+    const rawUrl = profile?.avatar_url;
+
+    if (!rawUrl) {
+      const timer = setTimeout(() => {
+        if (active) setAvatarSrc(null);
+      }, 0);
+      return () => {
+        active = false;
+        clearTimeout(timer);
+      };
+    }
+
+    fetchAuthenticatedAssetUrl(rawUrl)
+      .then((resolved) => {
+        if (!active) {
+          if (resolved && resolved.startsWith("blob:")) URL.revokeObjectURL(resolved);
+          return;
+        }
+        if (resolved && resolved.startsWith("blob:")) objectUrl = resolved;
+        setAvatarSrc(resolved);
+      })
+      .catch(() => {
+        if (active) setAvatarSrc(null);
+      });
+
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [profile?.avatar_url]);
 
   // Handle Save Profile
   const handleSaveProfile = async (e) => {
@@ -478,9 +515,9 @@ export default function Profile() {
             {/* Circular Profile Photo with Camera Upload Trigger */}
             <div className="relative group">
               <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-white/20 border-2 border-white/40 overflow-hidden flex items-center justify-center shadow-lg relative">
-                {profile?.avatar_url ? (
+                {avatarSrc ? (
                   <img
-                    src={profile.avatar_url}
+                    src={avatarSrc}
                     alt={`${displayName} profile photo`}
                     className="w-full h-full object-cover"
                   />
