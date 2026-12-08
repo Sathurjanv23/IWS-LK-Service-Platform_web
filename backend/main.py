@@ -22,12 +22,10 @@ except ValueError as exc:
 
 from app.bootstrap.app_factory import create_app
 from app.database import db, tasks_collection
+from app.infrastructure.observability import configure_logging
 from app.utils.auth import get_current_user
 
-logging.basicConfig(
-    level=getattr(logging, settings.logging.level, logging.INFO),
-    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
-)
+configure_logging(settings.logging.level, json_format=settings.logging.json_format)
 
 app = create_app(settings)
 

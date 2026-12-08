@@ -7,6 +7,7 @@ from typing import Optional
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.middleware.correlation import CorrelationMiddleware
 from app.api.middleware.exceptions import register_exception_handlers
 from app.api.v1 import v1_router
 from app.config import settings as default_settings
@@ -66,6 +67,7 @@ def create_app(
 
     application.state.settings = cfg
     application.state.db_manager = mgr
+    application.add_middleware(CorrelationMiddleware)
     register_exception_handlers(application)
 
     application.add_middleware(

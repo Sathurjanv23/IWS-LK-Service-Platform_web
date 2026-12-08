@@ -15,4 +15,5 @@
 | 009 | `feat/002-09-dependency-injection` | `369ca6a` | `8258485` | #21 | `08` | Composition root (`bootstrap/providers.py`, `create_app()`) & `main.py` factory | 74/74 pytest PASS | Triggered |
 | 010 | `feat/002-10-exception-handling` | `8258485` | `d188866` | #22 | `09` | Global exception middleware & RFC-9457 problem details with 500 redaction | 75/75 pytest PASS | Triggered |
 | 011 | `feat/002-11-api-standards` | `d188866` | `9014e25` | #23 | `10` | Enterprise API contract standards (`standards.py`), pagination bounds, safe DTOs | 77/77 pytest PASS | Triggered |
-| 012 | `feat/002-12-api-versioning` | `9014e25` | Pending | Pending | `11` | Versioned `/api/v1` router using shared application services + backward compatibility | 78/78 pytest PASS | Pending |
+| 012 | `feat/002-12-api-versioning` | `9014e25` | `8c43a12` | #24 | `11` | Versioned `/api/v1` router using shared application services + backward compatibility | 78/78 pytest PASS | Triggered |
+| 013 | `feat/002-13-structured-logging` | `8c43a12` | Pending | Pending | `12` | Structured JSON/text logging, secret redaction, `CorrelationMiddleware` | 80/80 pytest PASS | Pending |
