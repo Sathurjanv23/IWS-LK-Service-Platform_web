@@ -21,4 +21,5 @@
 | 015 | `feat/002-15-consistency-foundation` | `484c95f` | `e96c73e` | #27 | `14` | `MongoIdempotencyStore`, optimistic CAS (`atomic_versioned_update`), outbox spec | 84/84 pytest PASS | Triggered |
 | 016 | `feat/002-16-health-readiness` | `e96c73e` | `caa309f` | #28 | `15` | `/health/live`, `/health/ready`, `/health/startup`, admin `/health/diagnostics` | 85/85 pytest PASS | Triggered |
 | 017 | `feat/002-17-frontend-architecture` | `caa309f` | `6fc5b24` | #29 | `16` | Frontend `config/env.js`, `httpClient.js`, `AsyncState.jsx`, feature map, `npm test` | 2/2 frontend tests, 0 lint errs, build PASS | Triggered |
-| 018 | `feat/002-18-container-foundation` | `6fc5b24` | Pending | Pending | `17` | `Dockerfile`s, `.dockerignore`, `nginx.conf`, `docker-compose.yml` (private Mongo net) | `docker compose config` PASS; `build` TLS timeout | Pending |
+| 018 | `feat/002-18-container-foundation` | `6fc5b24` | `118a6cc` | #30 | `17` | `Dockerfile`s, `.dockerignore`, `nginx.conf`, `docker-compose.yml` (private Mongo net) | `docker compose config` PASS; `build` TLS timeout | Triggered |
+| 019 | `feat/002-19-architecture-enforcement` | `118a6cc` | Pending | Pending | `18` | AST dependency-direction, cycle, shared-kernel & secret tests + CI `npm test` | 89/89 pytest PASS | Pending |
