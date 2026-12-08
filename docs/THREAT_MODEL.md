@@ -1,9 +1,10 @@
 # 12 | Threat model and privacy requirements
 
-**Status:** Verified baseline threat register (FEAT-001 Increment 008).
+**Status:** Verified post-FEAT-002 threat register.
 
 ## Verified Trust Boundaries & Assets
-- **Boundaries:** Untrusted browser SPA (`frontend/`) -> FastAPI Monolith (`backend/main.py`) -> MongoDB (`iws_db`) + local disk (`backend/uploads/`) + external SMTP / Google OAuth / optional Ollama LLM + GitHub Actions CI.
+- **Boundaries:** Untrusted browser SPA (`frontend/`) -> API Middleware (`CorrelationMiddleware`, CORS, RFC-9457 redaction) -> FastAPI Modular Monolith -> MongoDB (`iws_db`) + confined local storage (`backend/uploads/`) + external SMTP / Google OAuth / optional Ollama + Docker private bridge (`iws-internal`).
+- **Additional Controls Verified in FEAT-002:** Production fail-fast config (`EnterpriseSettings`), automatic secret/OTP/Bearer log redaction & CR/LF injection prevention (`test_logging_and_correlation.py`), 500 error internal-stack redaction (`test_exception_handling.py`), non-root containers + unexposed MongoDB port in `docker-compose.yml`, and `0` production npm audit vulnerabilities (`SEC-006` prod resolved).
 - **Sensitive Assets:** User credentials/OTP hashes, JWT signing secret, Google OAuth credentials, private uploaded files (`uploads/private/`), chat messages, admin audit logs.
 
 ## STRIDE Threat Register (Baseline Evidence)

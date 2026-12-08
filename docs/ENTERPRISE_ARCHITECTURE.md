@@ -1,25 +1,22 @@
 # 08 | Enterprise architecture and product design
 
-**Status:** Verified baseline & staged evolution blueprint (FEAT-001 Increment 008).
+**Status:** FEAT-002 Enterprise Modular Monolith Implemented (Verified).
 
-## 1. Current-State Architecture (Verified Modular Monolith)
+## 1. Current Implemented Architecture (Post-FEAT-002)
 ```mermaid
-flowchart LR
-    SPA["React 19 + Vite 8 SPA\n(frontend/src/pages/*)"] -->|"REST JSON + Bearer JWT"| API["FastAPI 0.115 Monolith\n(backend/main.py + 12 routers)"]
-    API -->|"PyMongo 4.12"| MDB[("MongoDB\n13 collections")]
-    API -->|"joblib.load (confined)"| ML["In-Process ML Engine\n(5 synthetic .joblib models)"]
-    API -->|"Local Disk (auth-gated)"| FS["backend/uploads/\n(profile-photos, private)"]
-    API -.->|"Optional HTTP"| OLL["Ollama LLM (llama3)"]
-    API -.->|"SMTP / Google OAuth"| EXT["External Mail & Google OAuth"]
+flowchart TB
+    SPA["React 19 + Vite 8 SPA\n(config/env.js, services/httpClient.js, features/)"] -->|"REST JSON + X-Correlation-ID + Bearer JWT"| MW["API Middleware\n(CorrelationMiddleware + RFC-9457 Exceptions + CORS)"]
+    MW --> V1["/api/v1/* Versioned Routers\n+ Legacy Compatibility Routes"]
+    V1 --> DI["Composition Root\n(app/bootstrap/providers.py & create_app)"]
+    DI --> APP["Application Services\n(IdentityProfileService, TaskApplicationService)"]
+    APP --> DOM["Pure Domain & Shared Kernel\n(domain.py, shared/*, DomainEvent)"]
+    DI --> REPO["MongoDB Adapters & Consistency\n(Mongo*Repository, IdempotencyStore, CAS)"]
+    REPO --> MDB[("MongoDB\n14 collections")]
+    V1 --> ML["Confined ML Engine\n(5 .joblib models)"]
+    V1 --> FS["Authenticated Storage\n(/uploads/profile-photos & /uploads/private)"]
 ```
 
-## 2. Explicit Architecture Evolution Stages
-1. **Existing Modular Monolith (Current Verified Baseline):** FastAPI single process (`backend/main.py`), 12 route modules, MongoDB, in-process scikit-learn `.joblib` inference, local `uploads/` with bearer + resource-level auth (Inc 005).
-2. **Proposed Enterprise Modular Monolith (FEAT-002 – FEAT-016):** Clean Architecture layers inside the existing FastAPI service (domain/application/infrastructure/presentation), versioned `/api/v1` contracts, structured JSON logging, health/readiness probes, tenant isolation (`FEAT-006`), and ADRs before adding PostgreSQL, Redis, or S3 storage.
-3. **Hybrid Microservices Migration (FEAT-017 – FEAT-024):** Extract async background jobs/notifications and ML inference behind versioned contracts + transactional outbox once traffic/ownership justify extraction (`MICROSERVICES_MIGRATION_PLAN.md`).
-4. **Long-Term Independently Deployable Domain Services:** Separate Identity/Organization, Marketplace/Booking, Payment Ledger, Trust/Files, and AI/Analytics services only when load, compliance, and operational budgets warrant.
-
-## Platform & Nonfunctional Targets (Provisional until Load Baseline)
-- Local orchestration via Docker Compose; CI/CD via GitHub Actions (`.github/workflows/ci.yml`).
-- Accessibility target: WCAG 2.2 AA; multilingual support: English, Tamil, Sinhala.
-- Candidate SLOs (pending load test): 99.9% monthly availability, p95 read latency < 500 ms.
+## 2. Explicit Separation of Architecture Stages
+1. **Existing Modular Monolith (Pre-FEAT-002):** Legacy route handlers (`app/routes/*.py`) directly using `app.database` globals. Preserved for 100% backward compatibility.
+2. **FEAT-002 Deliverables (Implemented Now):** `core/settings.py`, `shared/` kernel, `modules/*/domain.py` + `application.py` + `repositories.py`, `infrastructure/database/` lifecycle + Mongo adapters + idempotency/CAS, `infrastructure/observability/` logging + `/health/live|ready|startup|diagnostics`, `infrastructure/messaging/` in-memory events, `bootstrap/` composition root, `api/v1/`, RFC-9457 exception handlers, frontend `httpClient.js` + `AsyncState.jsx`, Docker Compose, and AST architecture enforcement tests.
+3. **Planned Future Enterprise & Microservices Stages (`FEAT-003`–`FEAT-025`):** CI/CD DevSecOps (`FEAT-003`), MFA/refresh rotation (`FEAT-004`), multi-tenancy (`FEAT-006`), PostgreSQL booking/ledger (`FEAT-011`/`014`), RabbitMQ transactional outbox (`FEAT-013`), and strangler-fig service extraction (`FEAT-024`).

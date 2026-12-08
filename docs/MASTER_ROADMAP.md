@@ -6,8 +6,8 @@
 Validated against existing FastAPI/React/MongoDB modular monolith. Cross-cutting security, privacy, testing, accessibility and observability start immediately. Dependencies and readiness gates take precedence over numbering.
 | ID | Main feature | Exit evidence |
 | --- | --- | --- |
-| FEAT-001 | Repository audit & gap analysis | **Closing (Inc 001–010):** Evidence-linked baseline, SEC-001–004 remediation, CI green |
-| FEAT-002 | Enterprise architecture foundation | Bounded contexts, ADRs, configuration, local setup |
+| FEAT-001 | Repository audit & gap analysis | **MERGED** (`fa676a1` / `3860d02`): Baseline, SEC-001–004, CI green |
+| FEAT-002 | Enterprise architecture foundation | **Closing (Inc 001–021):** Clean Architecture monolith, `/api/v1`, DI, logging, Docker, AST tests |
 | FEAT-003 | CI/CD & DevSecOps foundation | Build/test/scan gates, protected integration |
 | FEAT-004 | Identity & authentication | Registration, session lifecycle, MFA, recovery |
 | FEAT-005 | Authorization & permissions | Scoped RBAC and negative security tests |
