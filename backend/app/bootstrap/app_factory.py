@@ -7,6 +7,7 @@ from typing import Optional
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.middleware.exceptions import register_exception_handlers
 from app.config import settings as default_settings
 from app.core.settings import EnterpriseSettings
 from app.database import create_indexes, db_manager as default_db_manager
@@ -64,6 +65,7 @@ def create_app(
 
     application.state.settings = cfg
     application.state.db_manager = mgr
+    register_exception_handlers(application)
 
     application.add_middleware(
         CORSMiddleware,
