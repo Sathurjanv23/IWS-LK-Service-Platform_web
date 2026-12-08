@@ -1,0 +1,72 @@
+services:
+  mongodb:
+    image: mongo:7
+    restart: unless-stopped
+    expose:
+      - "27017"
+    volumes:
+      - iws_mongo_data:/data/db
+    networks:
+      - iws-internal
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env.example
+    environment:
+      APP_ENV: development
+      MONGODB_URL: mongodb://mongodb:27017
+      DATABASE_NAME: iws_db
+      SECRET_KEY: ${IWS_DEV_SECRET_KEY:-local-dev-only-nonprod-secret-key-at-least-64-characters-long-change-me}
+      OTP_PEPPER: ${IWS_DEV_OTP_PEPPER:-local-dev-only-nonprod-otp-pepper-at-least-64-characters-long-change-me}
+      ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+    ports:
+      - "8000:8000"
+    volumes:
+      - iws_uploads:/app/uploads
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    networks:
+      - iws-internal
+      - iws-edge
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: http://127.0.0.1:8000
+    restart: unless-stopped
+    ports:
+      - "5173:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - iws-edge
+
+networks:
+  iws-internal:
+    internal: true
+  iws-edge:
+    driver: bridge
+
+volumes:
+  iws_mongo_data:
+  iws_uploads:
