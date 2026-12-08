@@ -1,0 +1,9 @@
+"""Repository contracts for Identity & Worker profile persistence."""
+
+from typing import Any, Dict, Optional, Protocol
+
+
+class UserRepository(Protocol):
+    def get_by_id(self, user_id: str) -> Optional[Dict[str, Any]]: ...
+    def get_by_email(self, email: str) -> Optional[Dict[str, Any]]: ...
+    def update_profile(self, user_id: str, fields: Dict[str, Any]) -> Optional[Dict[str, Any]]: ...
