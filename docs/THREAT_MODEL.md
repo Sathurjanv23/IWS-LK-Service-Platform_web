@@ -1,20 +1,18 @@
 # 12 | Threat model and privacy requirements
 
-**Status:** Provisional blueprint / pending repository verification.
+**Status:** Verified baseline threat register (FEAT-001 Increment 008).
 
-## Scope and assets
-Proposed trust boundaries: untrusted browser/mobile; public gateway; authenticated services; message broker; data stores; object storage; external identity/payment/AI providers; admin operations and CI/CD. Sensitive assets include identity records, worker certificates, tenant data, chat, job addresses, payment ledger, credentials, model data and audit logs.
-| Threat / STRIDE category | Mitigation and test |
-| --- | --- |
-| Account takeover / spoofing | MFA, session rotation, throttling, recovery controls; replay and revocation tests |
-| Booking or payment manipulation / tampering | State machine, signed events, atomic reservation, ledger; concurrency tests |
-| Denied action history / repudiation | Append-only audit trail, actor/time/request IDs; audit completeness tests |
-| Cross-tenant leak / disclosure | Scoped access and storage, field minimization; BOLA and tenant tests |
-| Resource exhaustion / denial of service | Quotas, timeouts, bounded uploads/queues; load and abuse tests |
-| Admin privilege abuse / elevation | Least privilege, separation of duties, MFA, approvals; role escalation tests |
-| Malicious file or dependency | Quarantine, scanner, signed artifacts, secret scanning; negative tests |
-| AI misuse / unfair ranking | Input validation, consent, subgroup checks, human appeal, fallback |
-## Privacy-by-design
-Collect only necessary data, define purpose and retention, isolate sensitive identity documents, redact logs and restrict staff access. Provide accessible consent/notice, correction and deletion workflows subject to lawful retention obligations. Review applicable Sri Lankan personal data protection requirements and payment regulations with qualified counsel before production; do not assume compliance from design alone.
-## Threat register and incident response
-Record ID, boundary, asset, actor, scenario, likelihood, impact, existing evidence, mitigation, test, residual risk and accountable owner. Define incident detection, containment, credential rotation, evidence preservation, recovery, notification review and postmortem. Review at each feature and before production. Threat model is preliminary until actual data flows and code are inspected.
+## Verified Trust Boundaries & Assets
+- **Boundaries:** Untrusted browser SPA (`frontend/`) -> FastAPI Monolith (`backend/main.py`) -> MongoDB (`iws_db`) + local disk (`backend/uploads/`) + external SMTP / Google OAuth / optional Ollama LLM + GitHub Actions CI.
+- **Sensitive Assets:** User credentials/OTP hashes, JWT signing secret, Google OAuth credentials, private uploaded files (`uploads/private/`), chat messages, admin audit logs.
+
+## STRIDE Threat Register (Baseline Evidence)
+| ID | Category | Asset / Boundary | Verified Control / Status | Residual Risk & Next Target |
+| --- | --- | --- | --- | --- |
+| THR-001 | Information Disclosure (Credentials) | `.github/workflows/ci.yml` Google OAuth | Removed plaintext credentials in Inc 002; test placeholders only | **Production BLOCKED** until owner rotates exposed Google OAuth secret |
+| THR-002 | Elevation / Disclosure (Files) | `backend/uploads/` | Replaced public `StaticFiles` with auth + resource checks + symlink/traversal confinement (`test_file_access_security.py`) | Add private S3 + AV malware scan in FEAT-007/009 |
+| THR-003 | Spoofing / Session Hijacking | JWT Auth (`auth.py`, `config.py`) | Default TTL reduced 24h -> 60m; `iss`/`iat`/`require_exp` validated; key >=32 chars (`test_api_security_baseline.py`) | Refresh token rotation, revocation & MFA in FEAT-004 |
+| THR-004 | Cross-Origin Abuse | CORS (`main.py`) | Explicit origins (`ALLOWED_ORIGINS`), methods, headers; wildcard `*` rejected | Monitor production origin configuration in FEAT-003 |
+| THR-005 | Unsafe Deserialization | ML `.joblib` loading (`inference.py`) | `_safe_load_joblib` confines loads to `ARTIFACTS_DIR` without symlinks (`test_ml_smoke.py`) | Add SHA-256 manifest verification in FEAT-017 |
+| THR-006 | Cross-Tenant Leak | Multi-tenant isolation | No tenant model implemented yet | Must implement tenant scoping & BOLA tests in FEAT-006 |
+| THR-007 | Financial Tampering | Payments & ledger | No payment integration implemented yet | Must implement signed webhooks, idempotency & ledger in FEAT-014 |

@@ -23,8 +23,9 @@
 | AI and integrations | Confirmed | `backend/app/ml/` with 5 `.joblib` artifacts, `model_metadata.json`, and optional Ollama |
 | CI/CD and deployment | Confirmed with findings | `.github/workflows/ci.yml` present; hardcoded OAuth credentials in CI env |
 
-## Notable Issues Identified
-1. **Case-sensitive import risk:** `frontend/src/App.jsx` imports `./pages/AdminDashboard`, whereas the file on disk is `frontend/src/pages/adminDashboard.jsx` (will fail on Linux CI/builds).
-2. **Hardcoded OAuth secrets in CI:** `.github/workflows/ci.yml` lines 40–41 contain plaintext `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
-3. **No multi-tenancy / organization model:** All users, tasks, and applications are flat; no tenant/organization isolation exists yet.
-4. **No real payment gateway or ledger:** `invoices_collection` exists for digital invoices, but no payment provider integration or double-entry ledger is implemented.
+## Notable Issues Identified & Baseline Remediation Progress
+1. **Case-sensitive import risk (`BUILD-001`):** `frontend/src/App.jsx` imported `./pages/AdminDashboard` while disk had `adminDashboard.jsx`. **Remediated in Inc 004** via `git mv`.
+2. **Hardcoded OAuth secrets in CI (`SEC-001`):** `.github/workflows/ci.yml` lines 40–41 had plaintext OAuth credentials. **Removed from tracked files in Inc 002** (`test_auth_flow.py` also cleaned in Inc 006); **owner rotation remains a production blocker.**
+3. **Public `/uploads` mount (`SEC-002`):** **Remediated in Inc 005** with authenticated `/uploads/profile-photos/{filename}`, resource-authorized `/uploads/private/{file_id}`, and `Profile.jsx` bearer blob fetch.
+4. **JWT/CORS hardening (`SEC-003/004`):** **Remediated in Inc 006** (`ACCESS_TOKEN_EXPIRE_MINUTES=60`, `SECRET_KEY >= 32`, explicit CORS allowlists).
+5. **No multi-tenancy or payment ledger yet:** Assigned to FEAT-006 and FEAT-014.

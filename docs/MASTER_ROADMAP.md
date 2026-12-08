@@ -1,12 +1,12 @@
 # 10 | Master feature roadmap
 
-**Status:** Provisional blueprint / pending repository verification.
+**Status:** Validated against FEAT-001 repository audit (Increment 008).
 
 ## Delivery sequence
-Proposed roadmap; adjust after FEAT-001 without losing traceability. Cross-cutting security, privacy, testing, accessibility and observability start immediately. Dependencies and readiness gates take precedence over numbering.
+Validated against existing FastAPI/React/MongoDB modular monolith. Cross-cutting security, privacy, testing, accessibility and observability start immediately. Dependencies and readiness gates take precedence over numbering.
 | ID | Main feature | Exit evidence |
 | --- | --- | --- |
-| FEAT-001 | Repository audit & gap analysis | Evidence-linked baseline and transformation blueprint |
+| FEAT-001 | Repository audit & gap analysis | **Closing (Inc 001–010):** Evidence-linked baseline, SEC-001–004 remediation, CI green |
 | FEAT-002 | Enterprise architecture foundation | Bounded contexts, ADRs, configuration, local setup |
 | FEAT-003 | CI/CD & DevSecOps foundation | Build/test/scan gates, protected integration |
 | FEAT-004 | Identity & authentication | Registration, session lifecycle, MFA, recovery |
