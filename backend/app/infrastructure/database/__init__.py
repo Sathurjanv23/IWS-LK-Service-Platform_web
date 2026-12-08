@@ -1,5 +1,13 @@
-"""Database infrastructure compatibility exports."""
+"""Database infrastructure exports (pure, no back-import to app.database)."""
 
-from app.database import client, create_indexes, db
+from app.infrastructure.database.mongo import (
+    MongoDatabaseManager,
+    ensure_indexes,
+    translate_mongo_error,
+)
 
-__all__ = ["client", "db", "create_indexes"]
+__all__ = [
+    "MongoDatabaseManager",
+    "ensure_indexes",
+    "translate_mongo_error",
+]

@@ -8,4 +8,5 @@
 | 002 | `feat/002-02-architecture-governance` | `23cce64` | `7b172df` | #14 | `01` | Architecture rules & 7 ADRs (`docs/architecture/`) | Docs validated | Triggered |
 | 003 | `feat/002-03-backend-structure` | `7b172df` | `334e0cd` | #15 | `02` | Enterprise `backend/app/` package layout & compatibility facades | 62/62 pytest PASS | Triggered |
 | 004 | `feat/002-04-domain-boundaries` | `334e0cd` | `1c9f76a` | #16 | `03` | Bounded contexts, shared kernel, domain entities/invariants, context map | 65/65 pytest PASS | Triggered |
-| 005 | `feat/002-05-configuration-management` | `1c9f76a` | Pending | Pending | `04` | Environment-aware validated settings (`core/settings.py`), prod safeguards, `.env.example` | `test_configuration_management.py` + full pytest | Pending |
+| 005 | `feat/002-05-configuration-management` | `1c9f76a` | `a747a15` | #17 | `04` | Environment-aware validated settings (`core/settings.py`), prod safeguards, `.env.example` | 67/67 pytest PASS | Triggered |
+| 006 | `feat/002-06-database-infrastructure` | `a747a15` | Pending | Pending | `05` | Centralized `MongoDatabaseManager`, pooling/timeouts, shutdown, `get_db()`, error translation | `test_database_lifecycle.py` + full pytest | Pending |
