@@ -46,3 +46,63 @@ def test_production_valid_config_and_redacted_summary():
     assert summary["secret_key"] == "***REDACTED***"
     assert summary["otp_pepper"] == "***REDACTED***"
     assert "super-secret-value" not in str(summary)
+
+
+def test_jwt_claims_validation_and_rotation_key_configuration():
+    prev_key = "p" * 64
+    cfg = build_settings(
+        {
+            "APP_ENV": "production",
+            "SECRET_KEY": _VALID_PROD_KEY,
+            "OTP_PEPPER": _VALID_PROD_PEPPER,
+            "ALLOWED_ORIGINS": "https://app.iws.lk",
+            "JWT_ISSUER": "iws.lk",
+            "JWT_AUDIENCE": "iws.lk-api",
+            "JWT_KEY_ID": "k-2026-12",
+            "JWT_PREVIOUS_SECRET_KEY": prev_key,
+            "JWT_PREVIOUS_KEY_ID": "k-2026-11",
+        }
+    )
+    assert cfg.JWT_ISSUER == "iws.lk"
+    assert cfg.JWT_AUDIENCE == "iws.lk-api"
+    assert cfg.JWT_KEY_ID == "k-2026-12"
+    assert cfg.auth.allowed_algorithms == ("HS256",)
+    assert cfg.auth.verification_keys() == (
+        ("k-2026-12", _VALID_PROD_KEY),
+        ("k-2026-11", prev_key),
+    )
+
+    summary = cfg.redacted_summary()
+    assert summary["jwt_previous_secret_key"] == "***REDACTED***"
+    assert prev_key not in str(summary)
+
+    with pytest.raises(ValueError, match="JWT_PREVIOUS_SECRET_KEY"):
+        build_settings(
+            {
+                "APP_ENV": "production",
+                "SECRET_KEY": _VALID_PROD_KEY,
+                "OTP_PEPPER": _VALID_PROD_PEPPER,
+                "ALLOWED_ORIGINS": "https://app.iws.lk",
+                "JWT_PREVIOUS_SECRET_KEY": "too-short",
+            }
+        )
+
+    with pytest.raises(ValueError, match="Test JWT_PREVIOUS_SECRET_KEY"):
+        build_settings(
+            {
+                "APP_ENV": "production",
+                "SECRET_KEY": _VALID_PROD_KEY,
+                "OTP_PEPPER": _VALID_PROD_PEPPER,
+                "ALLOWED_ORIGINS": "https://app.iws.lk",
+                "JWT_PREVIOUS_SECRET_KEY": "test-rotation-secret-long-enough-to-pass-len",
+            }
+        )
+
+    with pytest.raises(ValueError, match="ACCESS_TOKEN_EXPIRE_MINUTES"):
+        build_settings(
+            {
+                "APP_ENV": "testing",
+                "SECRET_KEY": _VALID_PROD_KEY,
+                "ACCESS_TOKEN_EXPIRE_MINUTES": "0",
+            }
+        )
