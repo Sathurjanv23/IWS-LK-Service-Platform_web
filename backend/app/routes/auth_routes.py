@@ -35,6 +35,7 @@ from app.utils.auth import (
 )
 from app.utils.helpers import serialize_user, send_email
 from app.config import settings
+from app.modules.identity.domain import HashScheme
 from app.services.otp_auth_service import register as secure_register
 from app.services.otp_auth_service import verify as secure_verify
 from app.services.otp_auth_service import resend as secure_resend
@@ -120,7 +121,7 @@ def _cas_rehash_password_if_needed(
         {
             "$set": {
                 "password": new_hash,
-                "password_scheme": "argon2id",
+                "password_scheme": HashScheme.ARGON2ID.value,
                 "password_updated_at": ts,
                 "password_rehashed_at": ts,
                 "updated_at": ts,
@@ -128,7 +129,7 @@ def _cas_rehash_password_if_needed(
         },
     )
     if getattr(result, "modified_count", 0) == 1:
-        user["password_scheme"] = "argon2id"
+        user["password_scheme"] = HashScheme.ARGON2ID.value
         return True
     return False
 
@@ -277,7 +278,7 @@ def reset_password(data: ResetPasswordSchema):
         {
             "$set": {
                 "password": hash_password(data.password),
-                "password_scheme": "argon2id",
+                "password_scheme": HashScheme.ARGON2ID.value,
                 "updated_at": datetime.utcnow(),
             }
         },
