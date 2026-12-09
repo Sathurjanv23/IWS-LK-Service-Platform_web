@@ -10,10 +10,10 @@ Machine-readable enforcement rules are stored in `docs/devsecops/security-except
 
 ## Active Time-Bound Dependency Exceptions
 
-| Exception ID | Ecosystem | Package & Version | Scope | Severity | Rationale | Compensating Controls | Owner | Approved | Expires | Target Remediation |
+| Exception ID | Ecosystem | Package & Version | Scope | Severity | Rationale | Compensating Controls | Owner | Approval Status | Expires | Target Remediation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `PYSEC-2026-4298` | PyPI | `python-jose==3.5.0` | Runtime direct | High | Upstream provides no patched release (`fix_versions: []`) | `HS256`-only algorithm allowlist in `app/core/settings.py` and `app/utils/auth.py`; strict `exp`/`sub` validation; migration to PyJWT scheduled | Repository Owner / Security Lead | `2026-12-09` | `2027-03-31` | `FEAT-004` |
-| `PYSEC-2026-1325` | PyPI | `ecdsa==0.19.2` | Runtime transitive | Medium | Upstream maintainers have not issued a patch | Asymmetric ECDSA verification disabled (`HS256`-only allowlist); package removed alongside `python-jose` | Repository Owner / Security Lead | `2026-12-09` | `2027-03-31` | `FEAT-004` |
+| `PYSEC-2026-4298` | PyPI | `python-jose==3.5.0` | Runtime direct | High | Upstream provides no patched release (`fix_versions: []`) | `HS256`-only algorithm allowlist in `app/core/settings.py` and `app/utils/auth.py`; strict `exp`/`sub` validation; migration to PyJWT scheduled | Repository Owner / Security Lead | `PENDING_OWNER_APPROVAL` | `2027-03-31` | `FEAT-004` |
+| `PYSEC-2026-1325` | PyPI | `ecdsa==0.19.2` | Runtime transitive | Medium | Upstream maintainers have not issued a patch | Asymmetric ECDSA verification disabled (`HS256`-only allowlist); package removed alongside `python-jose` | Repository Owner / Security Lead | `PENDING_OWNER_APPROVAL` | `2027-03-31` | `FEAT-004` |
 
 ## Active Operational Production Blockers (Not Bypassed)
 

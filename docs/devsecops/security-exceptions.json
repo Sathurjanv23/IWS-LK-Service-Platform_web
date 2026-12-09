@@ -16,7 +16,9 @@
       "rationale": "No fixed release exists in python-jose; removing requires replacing JWT stack.",
       "compensating_controls": "Algorithm strictly pinned to HS256 in app/core/settings.py and app/utils/auth.py; strict exp/sub claim validation; legacy ECDSA/JWE pathways unreachable; planned migration to PyJWT in FEAT-004.",
       "owner": "Repository Owner / Security Lead",
-      "approved_on": "2026-12-09",
+      "approval_status": "PENDING_OWNER_APPROVAL",
+      "approved_by": null,
+      "approved_on": null,
       "expires_on": "2027-03-31",
       "target_feature": "FEAT-004"
     },
@@ -30,7 +32,9 @@
       "rationale": "Transitive dependency of python-jose==3.5.0; upstream ecdsa maintainers report no side-channel fix planned.",
       "compensating_controls": "Application signs and verifies tokens strictly via symmetric HMAC-SHA256 (HS256); ECDSA signing routines are never invoked; transitive package will be removed with python-jose in FEAT-004.",
       "owner": "Repository Owner / Security Lead",
-      "approved_on": "2026-12-09",
+      "approval_status": "PENDING_OWNER_APPROVAL",
+      "approved_by": null,
+      "approved_on": null,
       "expires_on": "2027-03-31",
       "target_feature": "FEAT-004"
     }

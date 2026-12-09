@@ -65,11 +65,17 @@ def evaluate_sca_policy(
             }
             python_advisories.append(record)
             if key in active:
+                entry = active[key]
+                approval_status = entry.get(
+                    "approval_status",
+                    "APPROVED" if entry.get("approved_on") else "PENDING_OWNER_APPROVAL",
+                )
                 approved_debt.append(
                     {
                         "key": key,
-                        "expires_on": active[key]["expires_on"],
-                        "owner": active[key]["owner"],
+                        "expires_on": entry["expires_on"],
+                        "owner": entry["owner"],
+                        "approval_status": approval_status,
                     }
                 )
             else:
@@ -144,12 +150,15 @@ def render_markdown_report(result: dict[str, Any], licenses_count: int) -> str:
         f"- **npm Full (Prod + Dev/Build) Vulns:** {json.dumps(summary['npm_full_counts'])}",
         f"- **Installed Python Packages Inventoried:** {licenses_count}",
         "",
-        "## Applied Unexpired Exceptions",
+        "## Applied Time-Bound Exceptions",
         "",
     ]
     if result["approved_exceptions_applied"]:
         for ex in result["approved_exceptions_applied"]:
-            lines.append(f"- `{ex['key']}` (expires `{ex['expires_on']}`, owner: {ex['owner']})")
+            status_label = ex.get("approval_status", "PENDING_OWNER_APPROVAL")
+            lines.append(
+                f"- `{ex['key']}` (status `{status_label}`, expires `{ex['expires_on']}`, owner: {ex['owner']})"
+            )
     else:
         lines.append("- None applied.")
     lines.extend(["", "## Policy Violations", ""])

@@ -29,6 +29,9 @@ def test_sca_passes_only_for_active_approved_python_jwt_debt():
     result = mod.evaluate_sca_policy(pip_data, clean_npm, clean_npm, EXCEPTIONS_FILE)
     assert result["status"] == "PASS"
     assert len(result["approved_exceptions_applied"]) == 2
+    assert all(ex["approval_status"] == "PENDING_OWNER_APPROVAL" for ex in result["approved_exceptions_applied"])
+    reg_data = json.loads(EXCEPTIONS_FILE.read_text(encoding="utf-8"))
+    assert all(entry.get("approved_on") is None for entry in reg_data["exceptions"])
 
 
 def test_sca_fails_on_unapproved_python_or_npm_dev_critical_vulnerability():
