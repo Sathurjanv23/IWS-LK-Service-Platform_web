@@ -14,7 +14,7 @@ Security decisions:
 import logging
 import re
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException, Depends
 from slowapi import Limiter
@@ -28,8 +28,10 @@ from app.schemas.user_schema import (
     AdminLoginSchema, AcceptAdminInviteSchema,
 )
 from app.utils.auth import (
-    hash_password, verify_password,
-    create_access_token, get_current_user,
+    hash_password,
+    verify_password_with_rehash,
+    create_access_token,
+    get_current_user,
 )
 from app.utils.helpers import serialize_user, send_email
 from app.config import settings
@@ -102,14 +104,45 @@ def resend_otp(data: ResendOtpSchema):
     return secure_resend(data)
 
 
+def _cas_rehash_password_if_needed(
+    user: dict,
+    plain_password: str,
+    stored_hash: str,
+    needs_rehash: bool,
+) -> bool:
+    """Atomically upgrade legacy/weak hashes to Argon2id using compare-and-swap on stored hash."""
+    if not needs_rehash or not stored_hash:
+        return False
+    new_hash = hash_password(plain_password)
+    ts = datetime.now(timezone.utc)
+    result = users_collection.update_one(
+        {"_id": user["_id"], "password": stored_hash},
+        {
+            "$set": {
+                "password": new_hash,
+                "password_scheme": "argon2id",
+                "password_updated_at": ts,
+                "password_rehashed_at": ts,
+                "updated_at": ts,
+            }
+        },
+    )
+    if getattr(result, "modified_count", 0) == 1:
+        user["password_scheme"] = "argon2id"
+        return True
+    return False
+
+
 # ── LOGIN ─────────────────────────────────────────────────────────────────────
 @router.post("/login")
 def login_user(data: LoginSchema):
     email = str(data.email).strip().lower()
     user = users_collection.find_one({"email": email})
+    stored_hash = user.get("password", "") if user else ""
+    verification = verify_password_with_rehash(data.password, stored_hash) if user else None
 
     # Use generic message to avoid user enumeration
-    if not user or not verify_password(data.password, user.get("password", "")):
+    if not user or verification is None or not verification.valid:
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     if not user.get("email_verified"):
@@ -118,8 +151,18 @@ def login_user(data: LoginSchema):
             detail="Please verify your email before logging in. Check your inbox or use /auth/resend-otp",
         )
 
-    if user.get("status") == "Suspended":
+    status_value = str(user.get("status") or "")
+    if status_value == "Suspended":
         raise HTTPException(status_code=403, detail="Your account has been suspended. Contact support.")
+    if status_value == "Disabled":
+        raise HTTPException(status_code=403, detail="Your account has been disabled. Contact support.")
+
+    _cas_rehash_password_if_needed(
+        user,
+        data.password,
+        stored_hash,
+        verification.needs_rehash,
+    )
 
     token = create_access_token(
         user_id=str(user["_id"]),
@@ -231,7 +274,13 @@ def reset_password(data: ResetPasswordSchema):
 
     users_collection.update_one(
         {"_id": user["_id"]},
-        {"$set": {"password": hash_password(data.password), "updated_at": datetime.utcnow()}},
+        {
+            "$set": {
+                "password": hash_password(data.password),
+                "password_scheme": "argon2id",
+                "updated_at": datetime.utcnow(),
+            }
+        },
     )
     return {"message": "Password reset successfully. You can now log in with your new password."}
 
@@ -266,7 +315,9 @@ def admin_login(data: AdminLoginSchema):
     )
 
     # Constant time password check or dummy verify to prevent timing attacks
-    valid_password = verify_password(data.password, user.get("password", "")) if user else False
+    stored_hash = user.get("password", "") if user else ""
+    verification = verify_password_with_rehash(data.password, stored_hash) if user else None
+    valid_password = bool(verification and verification.valid)
 
     if not user or not is_admin or not valid_password:
         if user:
@@ -292,8 +343,18 @@ def admin_login(data: AdminLoginSchema):
         )
 
     # Check status
-    if user.get("status") == "Suspended":
+    admin_status = str(user.get("status") or "")
+    if admin_status == "Suspended":
         raise HTTPException(status_code=403, detail="Your administrative account has been suspended.")
+    if admin_status == "Disabled":
+        raise HTTPException(status_code=403, detail="Your administrative account has been disabled.")
+
+    _cas_rehash_password_if_needed(
+        user,
+        data.password,
+        stored_hash,
+        bool(verification and verification.needs_rehash),
+    )
 
     # Reset failed attempts
     users_collection.update_one(
