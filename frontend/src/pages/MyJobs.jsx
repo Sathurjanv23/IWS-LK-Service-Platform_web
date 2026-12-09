@@ -34,7 +34,7 @@ import {
   requestJobCompletion,
   fileJobDispute,
 } from "../services/api";
-import { useLanguage } from "../context/LanguageContext";
+import { useLanguage } from "../context/useLanguage";
 
 export default function MyJobs() {
   const navigate = useNavigate();
@@ -850,6 +850,50 @@ export default function MyJobs() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* JOB DETAILS MODAL */}
+      {detailsTask && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl space-y-4 text-xs">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#1F6E8C]">
+                  {detailsTask.category || "Service"}
+                </span>
+                <h3 className="text-lg font-extrabold text-slate-900 mt-0.5">{detailsTask.title}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailsTask(null)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                aria-label="Close details"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-slate-600 leading-relaxed">{detailsTask.description}</p>
+            <div className="flex flex-wrap items-center gap-4 pt-2 text-slate-700">
+              <span className="font-extrabold text-[#1F6E8C] text-sm">
+                Rs. {Number(detailsTask.budget || 0).toLocaleString()} LKR
+              </span>
+              <span className="flex items-center gap-1 text-slate-500">
+                <MapPin className="w-3.5 h-3.5 text-[#1F6E8C]" />
+                {detailsTask.location || detailsTask.district || "Sri Lanka"}
+              </span>
+              <StatusBadge status={detailsTask.status} />
+            </div>
+            <div className="flex justify-end pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setDetailsTask(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl"
+              >
+                {t("close") || "Close"}
+              </button>
+            </div>
           </div>
         </div>
       )}

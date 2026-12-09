@@ -17,7 +17,7 @@ import {
   PlusCircle,
   LayoutDashboard,
 } from "lucide-react";
-import { useLanguage } from "../context/LanguageContext";
+import { useLanguage } from "../context/useLanguage";
 import { getNotifications, markNotificationRead } from "../services/api";
 
 function getStoredUser() {
@@ -81,7 +81,6 @@ export default function Navbar() {
 
   // Notification State
   const [notifications, setNotifications] = useState([]);
-  const [notifLoading, setNotifLoading] = useState(false);
 
   // Refs for click outside
   const langRef = useRef(null);
@@ -92,7 +91,6 @@ export default function Navbar() {
   const fetchNotifications = useCallback(async () => {
     if (!token) return;
     try {
-      setNotifLoading(true);
       const res = await getNotifications();
       const safeList = Array.isArray(res)
         ? res
@@ -105,8 +103,6 @@ export default function Navbar() {
     } catch (err) {
       console.error("Notifications fetch error:", err);
       setNotifications([]);
-    } finally {
-      setNotifLoading(false);
     }
   }, [token]);
 
