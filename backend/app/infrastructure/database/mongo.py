@@ -5,6 +5,7 @@ dependency injection provider, and PyMongo error translation.
 
 import logging
 from typing import Callable, Optional
+
 from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError, OperationFailure, PyMongoError

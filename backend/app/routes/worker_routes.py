@@ -5,7 +5,7 @@ Availability, Performance, Job Lifecycle (Assigned, Active, Completion, Invoices
 
 import logging
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Body
@@ -172,7 +172,7 @@ def add_worker_skill(
         "level": str(payload.get("level", "Intermediate")).strip() or "Intermediate",
         "years_experience": int(payload.get("years_experience", 2)),
         "verified": False,
-        "added_at": datetime.utcnow().isoformat(),
+        "added_at": datetime.now(timezone.utc).isoformat(),
     }
 
     # Update structured skills & flat skills list for search matching

@@ -1,6 +1,7 @@
 """Repository contracts for Tasks and Applications persistence."""
 
 from typing import Any, Dict, Optional, Protocol
+
 from app.shared.pagination import PageRequest, PageResult
 
 

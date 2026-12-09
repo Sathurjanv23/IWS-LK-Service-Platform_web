@@ -1,15 +1,14 @@
 """Integration tests for composition root app factory and DI overrides."""
 
 import mongomock
-from fastapi import Depends
-from fastapi.testclient import TestClient
-
 from app.bootstrap.app_factory import create_app
 from app.bootstrap.providers import get_actor_context, get_identity_profile_service, get_settings
 from app.core.settings import build_settings
 from app.database import get_db
 from app.infrastructure.database.mongo import MongoDatabaseManager
 from app.shared.context import ActorContext
+from fastapi import Depends
+from fastapi.testclient import TestClient
 
 
 def test_isolated_app_construction_and_di_overrides():

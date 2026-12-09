@@ -354,21 +354,22 @@ def generate_task_classification_dataset(samples_per_category: int = 150) -> pd.
         base_price = cat_data["base_price_lkr"]
         hourly_rate = cat_data["hourly_rate_lkr"]
 
+        # Non-cryptographic offline synthetic ML dataset sampling
         for _ in range(samples_per_category):
-            lang = random.choices(["en", "ta", "si", "transliterated"], weights=[0.40, 0.25, 0.25, 0.10])[0]
+            lang = random.choices(["en", "ta", "si", "transliterated"], weights=[0.40, 0.25, 0.25, 0.10])[0]  # nosec B311
             examples = cat_data["examples"][lang]
-            base_text = random.choice(examples)
+            base_text = random.choice(examples)  # nosec B311
 
-            district = random.choice(SRI_LANKA_DISTRICTS)
-            urgency = random.choices(urgency_choices, weights=urgency_weights)[0]
-            subcat = random.choice(subcats)
+            district = random.choice(SRI_LANKA_DISTRICTS)  # nosec B311
+            urgency = random.choices(urgency_choices, weights=urgency_weights)[0]  # nosec B311
+            subcat = random.choice(subcats)  # nosec B311
 
-            num_skills = random.randint(1, 3)
-            skills = random.sample(skills_pool, min(num_skills, len(skills_pool)))
+            num_skills = random.randint(1, 3)  # nosec B311
+            skills = random.sample(skills_pool, min(num_skills, len(skills_pool)))  # nosec B311
 
-            duration_hours = random.choice([1.0, 1.5, 2.0, 3.0, 4.0, 6.0])
+            duration_hours = random.choice([1.0, 1.5, 2.0, 3.0, 4.0, 6.0])  # nosec B311
             urgency_multiplier = 1.0 if urgency == "LOW" else (1.15 if urgency == "MEDIUM" else (1.35 if urgency == "HIGH" else 1.6))
-            complexity_factor = random.uniform(0.9, 1.3)
+            complexity_factor = random.uniform(0.9, 1.3)  # nosec B311
             
             calculated_price = int((base_price + (duration_hours * hourly_rate)) * urgency_multiplier * complexity_factor)
             calculated_price = round(calculated_price, -2)
@@ -379,7 +380,7 @@ def generate_task_classification_dataset(samples_per_category: int = 150) -> pd.
                 f"{base_text}",
                 f"{base_text} Estimated budget around Rs. {calculated_price}.",
             ]
-            full_text = random.choice(variations)
+            full_text = random.choice(variations)  # nosec B311
 
             rows.append({
                 "text": full_text,
@@ -405,21 +406,22 @@ def generate_worker_profiles(num_workers: int = 80) -> List[Dict]:
     last_names = ["Silva", "Perera", "Fernando", "Vasanthan", "Bandara", "Jayawardena", "Rajapaksha", "Ratnayake", "Iqbal", "Gunasekara"]
 
     workers = []
+    # Non-cryptographic synthetic worker fixture generation
     for i in range(num_workers):
-        fn = random.choice(first_names)
-        ln = random.choice(last_names)
+        fn = random.choice(first_names)  # nosec B311
+        ln = random.choice(last_names)  # nosec B311
         name = f"{fn} {ln}"
-        primary_cat = random.choice(list(CATEGORIES_TAXONOMY.keys()))
+        primary_cat = random.choice(list(CATEGORIES_TAXONOMY.keys()))  # nosec B311
         skills = CATEGORIES_TAXONOMY[primary_cat]["skills"]
-        worker_skills = random.sample(skills, min(len(skills), random.randint(2, 4)))
-        district = random.choice(SRI_LANKA_DISTRICTS)
+        worker_skills = random.sample(skills, min(len(skills), random.randint(2, 4)))  # nosec B311
+        district = random.choice(SRI_LANKA_DISTRICTS)  # nosec B311
         
-        jobs_completed = random.randint(3, 120)
-        rating = round(random.uniform(4.0, 5.0), 1)
-        on_time_rate = round(random.uniform(0.85, 1.0), 2)
-        completion_rate = round(random.uniform(0.90, 1.0), 2)
-        verified_nic = random.choice([True, True, True, False])
-        verified_cert = random.choice([True, False, True])
+        jobs_completed = random.randint(3, 120)  # nosec B311
+        rating = round(random.uniform(4.0, 5.0), 1)  # nosec B311
+        on_time_rate = round(random.uniform(0.85, 1.0), 2)  # nosec B311
+        completion_rate = round(random.uniform(0.90, 1.0), 2)  # nosec B311
+        verified_nic = random.choice([True, True, True, False])  # nosec B311
+        verified_cert = random.choice([True, False, True])  # nosec B311
 
         trust_score = int(
             (25 if verified_nic else 10) +
@@ -437,7 +439,7 @@ def generate_worker_profiles(num_workers: int = 80) -> List[Dict]:
             "skills": worker_skills,
             "district": district,
             "rating": rating,
-            "review_count": random.randint(2, 60),
+            "review_count": random.randint(2, 60),  # nosec B311
             "jobs_completed": jobs_completed,
             "on_time_rate": on_time_rate,
             "completion_rate": completion_rate,

@@ -1,7 +1,6 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { translations } from "../utils/translations";
-
-const LanguageContext = createContext(null);
+import { LanguageContext } from "./useLanguage";
 
 const SUPPORTED_LANGUAGES = ["en", "ta", "si"];
 
@@ -22,22 +21,28 @@ export function LanguageProvider({ children }) {
     localStorage.setItem("lang", language);
   }, [language]);
 
-  const setLanguage = (lang) => {
+  const setLanguage = useCallback((lang) => {
     if (!SUPPORTED_LANGUAGES.includes(lang)) {
       setLanguageState("en");
       return;
     }
 
     setLanguageState(lang);
-  };
+  }, []);
 
-  const changeLanguage = (lang) => {
-    setLanguage(lang);
-  };
+  const changeLanguage = useCallback(
+    (lang) => {
+      setLanguage(lang);
+    },
+    [setLanguage]
+  );
 
-  const t = (key) => {
-    return translations?.[language]?.[key] || translations?.en?.[key] || key;
-  };
+  const t = useCallback(
+    (key) => {
+      return translations?.[language]?.[key] || translations?.en?.[key] || key;
+    },
+    [language]
+  );
 
   const value = useMemo(
     () => ({
@@ -47,7 +52,7 @@ export function LanguageProvider({ children }) {
       t,
       supportedLanguages: SUPPORTED_LANGUAGES,
     }),
-    [language]
+    [language, setLanguage, changeLanguage, t]
   );
 
   return (
@@ -55,14 +60,4 @@ export function LanguageProvider({ children }) {
       {children}
     </LanguageContext.Provider>
   );
-}
-
-export function useLanguage() {
-  const context = useContext(LanguageContext);
-
-  if (!context) {
-    throw new Error("useLanguage must be used inside LanguageProvider");
-  }
-
-  return context;
 }

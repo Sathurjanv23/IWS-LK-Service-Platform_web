@@ -1,9 +1,10 @@
 """FastAPI Application Factory for explicit lifecycle and isolated testing."""
 
-from contextlib import asynccontextmanager
 import logging
 import os
+from contextlib import asynccontextmanager
 from typing import Optional
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -11,10 +12,11 @@ from app.api.middleware.correlation import CorrelationMiddleware
 from app.api.middleware.exceptions import register_exception_handlers
 from app.api.v1 import v1_router
 from app.config import settings as default_settings
-from app.infrastructure.observability.health import health_router
 from app.core.settings import EnterpriseSettings
-from app.database import create_indexes, db_manager as default_db_manager
+from app.database import create_indexes
+from app.database import db_manager as default_db_manager
 from app.infrastructure.database.mongo import MongoDatabaseManager
+from app.infrastructure.observability.health import health_router
 from app.ml.inference import load_models
 from app.routes.admin_routes import router as admin_router
 from app.routes.ai_routes import router as ai_router

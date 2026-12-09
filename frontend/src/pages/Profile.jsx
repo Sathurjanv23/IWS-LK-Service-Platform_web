@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
   User,
   Briefcase,
@@ -46,9 +46,8 @@ import {
   uploadProfilePhoto,
   removeProfilePhoto,
   fetchAuthenticatedAssetUrl,
-  clearAuth,
 } from "../services/api";
-import { useLanguage } from "../context/LanguageContext";
+import { useLanguage } from "../context/useLanguage";
 
 const SRI_LANKA_DISTRICTS = [
   "Colombo", "Gampaha", "Kalutara", "Kandy", "Matale", "Nuwara Eliya",
@@ -76,7 +75,6 @@ function getInitials(firstName = "", lastName = "") {
 }
 
 export default function Profile() {
-  const navigate = useNavigate();
   const { t } = useLanguage();
   const fileInputRef = useRef(null);
 
@@ -173,8 +171,14 @@ export default function Profile() {
       });
 
       // Synchronize cached user
+      let latestCachedUser = null;
+      try {
+        latestCachedUser = JSON.parse(localStorage.getItem("user") || "null");
+      } catch {
+        latestCachedUser = null;
+      }
       const updatedUser = {
-        ...(cachedUser || {}),
+        ...(latestCachedUser || {}),
         ...data,
       };
       localStorage.setItem("user", JSON.stringify(updatedUser));

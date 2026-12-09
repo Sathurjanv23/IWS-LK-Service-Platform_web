@@ -3,7 +3,7 @@ User profile routes: view and update profile, change password, assigned jobs for
 """
 
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -53,6 +53,20 @@ UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 ALLOWED_PHOTO_TYPES = ("image/jpeg", "image/png", "image/webp")
 MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
+
+
+def _delete_old_profile_photo(avatar_url: str) -> None:
+    """Safely remove a previous local profile photo within UPLOAD_DIR."""
+    if not avatar_url or "/uploads/profile-photos/" not in avatar_url:
+        return
+    old_filename = os.path.basename(avatar_url.split("/uploads/profile-photos/")[-1])
+    old_path = os.path.realpath(os.path.join(UPLOAD_DIR, old_filename))
+    real_upload_dir = os.path.realpath(UPLOAD_DIR)
+    if old_path.startswith(real_upload_dir + os.sep) and os.path.isfile(old_path):
+        try:
+            os.remove(old_path)
+        except OSError as exc:
+            logger.warning("Failed to remove old profile photo %s: %s", old_filename, exc)
 
 
 @router.post("/profile-photo")
@@ -108,19 +122,10 @@ async def upload_profile_photo(
     image.save(filepath, format="WEBP", quality=85, optimize=True)
 
     # Clean up old custom local photo if present
-    old_avatar = current_user.get("avatar_url", "")
-    if old_avatar and "/uploads/profile-photos/" in old_avatar:
-        old_filename = os.path.basename(old_avatar.split("/uploads/profile-photos/")[-1])
-        old_path = os.path.realpath(os.path.join(UPLOAD_DIR, old_filename))
-        real_upload_dir = os.path.realpath(UPLOAD_DIR)
-        if old_path.startswith(real_upload_dir + os.sep) and os.path.isfile(old_path):
-            try:
-                os.remove(old_path)
-            except Exception:
-                pass
+    _delete_old_profile_photo(current_user.get("avatar_url", ""))
 
     avatar_url = f"http://127.0.0.1:8000/uploads/profile-photos/{filename}"
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
 
     users_collection.update_one(
         {"_id": current_user["_id"]},
@@ -145,16 +150,7 @@ def remove_profile_photo(current_user: dict = Depends(get_current_user)):
     """
     Removes custom uploaded profile photo.
     """
-    old_avatar = current_user.get("avatar_url", "")
-    if old_avatar and "/uploads/profile-photos/" in old_avatar:
-        old_filename = os.path.basename(old_avatar.split("/uploads/profile-photos/")[-1])
-        old_path = os.path.realpath(os.path.join(UPLOAD_DIR, old_filename))
-        real_upload_dir = os.path.realpath(UPLOAD_DIR)
-        if old_path.startswith(real_upload_dir + os.sep) and os.path.isfile(old_path):
-            try:
-                os.remove(old_path)
-            except Exception:
-                pass
+    _delete_old_profile_photo(current_user.get("avatar_url", ""))
 
     users_collection.update_one(
         {"_id": current_user["_id"]},
@@ -164,7 +160,7 @@ def remove_profile_photo(current_user: dict = Depends(get_current_user)):
                 "profile_photo_url": "",
             },
             "$set": {
-                "updated_at": datetime.utcnow(),
+                "updated_at": datetime.now(timezone.utc),
             }
         },
     )

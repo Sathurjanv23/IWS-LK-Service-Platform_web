@@ -1,5 +1,4 @@
 import { useEffect, useState, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
 import {
   Search,
   MapPin,
@@ -19,7 +18,7 @@ import {
   Eye,
 } from "lucide-react";
 import { getAvailableTasks, applyForTask } from "../services/api";
-import { useLanguage } from "../context/LanguageContext";
+import { useLanguage } from "../context/useLanguage";
 
 const SRI_LANKA_DISTRICTS = [
   "Colombo", "Gampaha", "Kalutara", "Kandy", "Matale", "Nuwara Eliya",
@@ -36,7 +35,6 @@ const CATEGORIES = [
 ];
 
 export default function TasksPage() {
-  const navigate = useNavigate();
   const { t } = useLanguage();
 
   // Filter & Search State

@@ -15,7 +15,7 @@ import {
   Briefcase,
 } from "lucide-react";
 import { createTask, aiUnderstandTask, aiPredictPrice } from "../services/api";
-import { useLanguage } from "../context/LanguageContext";
+import { useLanguage } from "../context/useLanguage";
 import { SRI_LANKA_DISTRICTS } from "../data/sriLankaLocations";
 
 const CATEGORIES = [

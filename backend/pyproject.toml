@@ -1,0 +1,55 @@
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+markers = [
+    "unit: pure unit tests with no external database dependency",
+    "integration: tests requiring isolated or mongomock database",
+    "contract: API contract and OpenAPI compatibility tests",
+    "security: security, auth, access control, and redaction tests",
+    "architecture: AST-based architectural boundary enforcement tests",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+explicit_package_bases = true
+ignore_missing_imports = true
+warn_unused_ignores = true
+files = [
+    "app/core",
+    "app/shared",
+    "app/bootstrap",
+    "app/api",
+    "app/infrastructure",
+    "app/modules",
+]
+
+[[tool.mypy.overrides]]
+module = [
+    "app.ml.*",
+    "app.routes.*",
+    "app.utils.*",
+    "app.services.*",
+]
+ignore_errors = true
+
+[tool.bandit]
+targets = ["app", "main.py"]
+exclude_dirs = ["tests", ".venv"]
+
+[tool.coverage.run]
+source = ["app"]
+omit = ["tests/*", "app/__init__.py"]
+
+[tool.coverage.report]
+fail_under = 60
+show_missing = true
+skip_empty = true

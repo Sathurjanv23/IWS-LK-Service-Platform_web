@@ -22,7 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { registerUser, getGoogleAuthUrl } from "../services/api";
-import { useLanguage } from "../context/LanguageContext";
+import { useLanguage } from "../context/useLanguage";
 import {
   SRI_LANKA_DISTRICTS,
   SRI_LANKA_LOCATIONS,

@@ -13,7 +13,7 @@ import {
   KeyRound,
   ArrowRight,
 } from "lucide-react";
-import { useLanguage } from "../context/LanguageContext";
+import { useLanguage } from "../context/useLanguage";
 import {
   getWorkerDashboard,
   getAssignedJobs,
@@ -22,7 +22,6 @@ import {
   aiGetSkillRecommendations,
   aiGetDemandForecast,
   verifyJobOtp,
-  markJobComplete,
 } from "../services/api";
 
 export default function WorkerDashboard() {
@@ -30,6 +29,8 @@ export default function WorkerDashboard() {
   const { t } = useLanguage();
 
   const user = JSON.parse(localStorage.getItem("user") || "null");
+  const userId = user?.id;
+  const userDistrict = user?.district || "Colombo";
 
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({
@@ -45,7 +46,6 @@ export default function WorkerDashboard() {
   const [skillAdvice, setSkillAdvice] = useState(null);
   const [demandForecast, setDemandForecast] = useState(null);
   const [assignedJobs, setAssignedJobs] = useState([]);
-  const [applications, setApplications] = useState([]);
   const [otpModalTask, setOtpModalTask] = useState(null);
   const [enteredOtp, setEnteredOtp] = useState("");
   const [otpType, setOtpType] = useState("START");
@@ -59,12 +59,12 @@ export default function WorkerDashboard() {
       try {
         setLoading(true);
 
-        const [dashRes, jobsRes, appsRes, skillRes, demandRes] = await Promise.allSettled([
+        const [dashRes, jobsRes, , skillRes, demandRes] = await Promise.allSettled([
           getWorkerDashboard(),
           getAssignedJobs(),
           getWorkerApplications(),
           aiGetSkillRecommendations(),
-          aiGetDemandForecast(user?.district || "Colombo"),
+          aiGetDemandForecast(userDistrict),
         ]);
 
         if (!isMounted) return;
@@ -80,13 +80,6 @@ export default function WorkerDashboard() {
           setAssignedJobs([]);
         }
 
-        if (appsRes.status === "fulfilled" && appsRes.value) {
-          const raw = appsRes.value;
-          setApplications(Array.isArray(raw) ? raw : Array.isArray(raw?.applications) ? raw.applications : []);
-        } else {
-          setApplications([]);
-        }
-
         if (skillRes.status === "fulfilled" && skillRes.value) {
           setSkillAdvice(skillRes.value);
         }
@@ -96,9 +89,9 @@ export default function WorkerDashboard() {
         }
 
         // Trust score calculation
-        if (user?.id) {
+        if (userId) {
           try {
-            const trustRes = await aiGetTrustScore(user.id);
+            const trustRes = await aiGetTrustScore(userId);
             if (isMounted) setTrustInfo(trustRes);
           } catch (e) {
             console.error("Trust score fetch error:", e);
@@ -116,7 +109,7 @@ export default function WorkerDashboard() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [userDistrict, userId]);
 
   const handleOpenOtpModal = (task, type = "START") => {
     setOtpModalTask(task);
