@@ -13,7 +13,8 @@ RUN apt-get update && \
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade "pip>=26.2" "setuptools>=78.1.1" && \
-    pip install --no-cache-dir -r requirements.txt
+    pip install --no-cache-dir -r requirements.txt && \
+    python -m pip uninstall -y setuptools pip
 
 COPY main.py .
 COPY app ./app

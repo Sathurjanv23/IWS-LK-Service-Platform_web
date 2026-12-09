@@ -17,6 +17,9 @@ def test_dockerfiles_enforce_non_root_pinned_bases_and_healthchecks():
         assert "HEALTHCHECK " in content, f"{df_name} must declare a HEALTHCHECK instruction"
 
     assert "USER appuser" in backend_df, "backend/Dockerfile must drop root privileges with USER appuser"
+    assert "pip uninstall -y setuptools pip" in backend_df, (
+        "backend/Dockerfile must strip build-time pip/setuptools packages from runtime layers"
+    )
     assert "nginx-unprivileged" in frontend_df, "frontend/Dockerfile must use unprivileged nginx runtime"
 
 
