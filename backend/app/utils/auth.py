@@ -5,16 +5,15 @@ Uses PyJWT[crypto] exclusively — python-jose and ecdsa have been removed.
 """
 
 import logging
-from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 import jwt
+from app.config import settings
+from app.database import users_collection
+from app.infrastructure.security.jwt_service import AccessTokenService
 from fastapi import Depends, Header, HTTPException
 from jwt import ExpiredSignatureError, PyJWTError
 from passlib.context import CryptContext
-
-from app.config import settings
-from app.database import users_collection
 
 logger = logging.getLogger(__name__)
 
@@ -44,21 +43,16 @@ def create_access_token(
     email: str,
     role: str,
     expires_minutes: Optional[int] = None,
+    session_id: Optional[str] = None,
 ) -> str:
-    """Create a signed JWT that embeds user_id, email, and role."""
-    now = datetime.now(timezone.utc)
-    expires = now + timedelta(
-        minutes=expires_minutes or settings.ACCESS_TOKEN_EXPIRE_MINUTES
+    """Create a short-lived signed JWT embedding standardized identity and session claims."""
+    return AccessTokenService(settings.auth).create_access_token(
+        user_id=user_id,
+        email=email,
+        role=role,
+        session_id=session_id,
+        expires_minutes=expires_minutes,
     )
-    payload = {
-        "sub": user_id,          # subject = user _id string
-        "email": email,
-        "role": role,
-        "iss": "iws.lk",
-        "iat": now,
-        "exp": expires,
-    }
-    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
 # ── Current-user dependency ───────────────────────────────────────────────────
@@ -83,7 +77,7 @@ def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
             token,
             settings.SECRET_KEY,
             algorithms=[settings.ALGORITHM],
-            options={"require": ["exp", "sub"]},
+            options={"require": ["exp", "sub"], "verify_aud": False},
         )
     except ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")

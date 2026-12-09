@@ -147,7 +147,7 @@ class EnterpriseSettings:
         if algorithm not in _ALLOWED_ALGORITHMS:
             raise ValueError(f"[CONFIG ERROR] Unsupported JWT algorithm '{algorithm}'.")
 
-        access_ttl = int((env.get("ACCESS_TOKEN_EXPIRE_MINUTES") or "60").strip())
+        access_ttl = int((env.get("ACCESS_TOKEN_EXPIRE_MINUTES") or "15").strip())
         if access_ttl <= 0 or access_ttl > 1440:
             raise ValueError("[CONFIG ERROR] ACCESS_TOKEN_EXPIRE_MINUTES must be between 1 and 1440.")
 

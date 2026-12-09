@@ -10,12 +10,21 @@ from main import app
 
 
 def test_access_token_claims_and_default_ttl():
-    assert settings.ACCESS_TOKEN_EXPIRE_MINUTES <= 60
+    assert settings.ACCESS_TOKEN_EXPIRE_MINUTES <= 15
     token = auth_utils.create_access_token("507f1f77bcf86cd799439011", "a@b.com", "CLIENT")
-    payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+    payload = jwt.decode(
+        token,
+        settings.SECRET_KEY,
+        algorithms=[settings.ALGORITHM],
+        audience=settings.JWT_AUDIENCE,
+        issuer=settings.JWT_ISSUER,
+    )
     assert payload["sub"] == "507f1f77bcf86cd799439011"
-    assert payload["iss"] == "iws.lk"
-    assert "iat" in payload and "exp" in payload
+    assert payload["iss"] == settings.JWT_ISSUER
+    assert payload["aud"] == settings.JWT_AUDIENCE
+    assert payload["token_use"] == "access"
+    assert payload["jti"]
+    assert "iat" in payload and "nbf" in payload and "exp" in payload
 
 
 def test_tampered_and_missing_exp_tokens_rejected():

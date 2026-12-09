@@ -1,5 +1,10 @@
-"""Security infrastructure compatibility exports."""
+"""Security infrastructure exports."""
 
+from app.infrastructure.security.jwt_service import (
+    AccessTokenService,
+    DecodedToken,
+    TokenUse,
+)
 from app.utils.auth import (
     create_access_token,
     get_current_user,
@@ -9,6 +14,9 @@ from app.utils.auth import (
 )
 
 __all__ = [
+    "AccessTokenService",
+    "DecodedToken",
+    "TokenUse",
     "hash_password",
     "verify_password",
     "create_access_token",
