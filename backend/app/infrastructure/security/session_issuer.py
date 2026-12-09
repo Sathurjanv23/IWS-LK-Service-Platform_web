@@ -3,17 +3,31 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Tuple
 
+from bson import ObjectId
+from bson.errors import InvalidId
 from fastapi import Request, Response
 
 from app.core.settings import EnterpriseSettings
 from app.infrastructure.database.repositories.session_repository import MongoSessionRepository
-from app.infrastructure.security.cookies import generate_csrf_value, set_session_cookies
+from app.infrastructure.database.repositories.user_repository import MongoUserRepository
+from app.infrastructure.security.cookies import (
+    generate_csrf_value,
+    set_access_cookie,
+    set_session_cookies,
+)
 from app.infrastructure.security.jwt_service import AccessTokenService
-from app.modules.identity.session_domain import DeviceMetadata
-from app.modules.identity.session_service import SessionLifecycleService, SessionPolicyConfig
+from app.modules.identity.domain import AccountStatus
+from app.modules.identity.session_domain import DeviceMetadata, SessionRevocationReason
+from app.modules.identity.session_service import (
+    SessionLifecycleService,
+    SessionPolicyConfig,
+    SessionRevocationService,
+)
+from app.shared.errors import AuthenticationError, AuthorizationError
 
 
 class AuthScheme(str, Enum):
@@ -88,5 +102,113 @@ def issue_login_session(
     return IssuedLoginTokens(
         access_token=access_token,
         session_id=bundle.session.session_id,
+        expires_in=expires_in,
+    )
+
+
+def _utc_or_none(ts: Any) -> datetime | None:
+    if not isinstance(ts, datetime):
+        return None
+    if ts.tzinfo is None:
+        return ts.replace(tzinfo=timezone.utc)
+    return ts.astimezone(timezone.utc)
+
+
+_ADMIN_ROLE_SET = frozenset({"ADMIN", "SUPER_ADMIN", "SUPPORT_ADMIN", "VERIFICATION_ADMIN"})
+
+
+def rotate_login_session(
+    request: Request,
+    response: Response,
+    *,
+    cfg: EnterpriseSettings,
+    db: Any,
+    users_col: Any,
+) -> IssuedLoginTokens:
+    """Rotate the cookie-backed refresh credential and issue a fresh ``sid``-bound access JWT."""
+    raw_refresh = (request.cookies.get(cfg.cookies.refresh_cookie_name) or "").strip()
+    if not raw_refresh:
+        raise AuthenticationError("Refresh session missing")
+
+    session_repo = MongoSessionRepository(db)
+    user_repo = MongoUserRepository(db)
+    lifecycle = SessionLifecycleService(
+        session_repo,
+        SessionPolicyConfig(
+            hmac_key=cfg.SESSION_HMAC_KEY,
+            refresh_ttl_days=cfg.REFRESH_TOKEN_EXPIRE_DAYS,
+            grace_seconds=cfg.SESSION_ROTATION_GRACE_SECONDS,
+        ),
+    )
+    revoker = SessionRevocationService(session_repo, user_repo)
+
+    rotated = lifecycle.rotate_session(raw_refresh)
+
+    try:
+        user_oid = ObjectId(rotated.session.user_id)
+    except InvalidId as exc:
+        raise AuthenticationError("Invalid session subject") from exc
+
+    user = users_col.find_one({"_id": user_oid})
+    if not user:
+        revoker.revoke_single_session(
+            session_id=rotated.session.session_id,
+            reason=SessionRevocationReason.ACCOUNT_DISABLED,
+        )
+        raise AuthenticationError("User account not found")
+
+    status_value = str(user.get("status") or "")
+    if status_value in {AccountStatus.SUSPENDED.value, AccountStatus.DISABLED.value}:
+        target_status = (
+            AccountStatus.DISABLED
+            if status_value == AccountStatus.DISABLED.value
+            else AccountStatus.SUSPENDED
+        )
+        revoker.revoke_on_account_lock(
+            user_id=rotated.session.user_id,
+            target_status=target_status,
+        )
+        raise AuthorizationError(f"Your account has been {status_value.lower()}.")
+
+    tokens_valid_after = _utc_or_none(user.get("tokens_valid_after"))
+    if tokens_valid_after is not None and rotated.session.created_at < tokens_valid_after:
+        revoker.revoke_single_session(
+            session_id=rotated.session.session_id,
+            user_id=rotated.session.user_id,
+            reason=SessionRevocationReason.CREDENTIAL_CHANGE,
+        )
+        raise AuthenticationError("Session has been invalidated")
+
+    raw_role = str(user.get("role") or "CLIENT")
+    effective_role = "ADMIN" if raw_role.upper() in _ADMIN_ROLE_SET else raw_role
+    expires_in = cfg.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+    access_token = AccessTokenService(cfg.auth).create_access_token(
+        user_id=rotated.session.user_id,
+        email=str(user["email"]),
+        role=effective_role,
+        session_id=rotated.session.session_id,
+    )
+
+    if rotated.new_refresh_value is not None:
+        set_session_cookies(
+            response,
+            cookie_settings=cfg.cookies,
+            refresh_value=rotated.new_refresh_value,
+            csrf_value=generate_csrf_value(),
+            refresh_max_age_seconds=cfg.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+            access_value=access_token,
+            access_max_age_seconds=expires_in,
+        )
+    else:
+        set_access_cookie(
+            response,
+            cookie_settings=cfg.cookies,
+            access_value=access_token,
+            access_max_age_seconds=expires_in,
+        )
+
+    return IssuedLoginTokens(
+        access_token=access_token,
+        session_id=rotated.session.session_id,
         expires_in=expires_in,
     )
