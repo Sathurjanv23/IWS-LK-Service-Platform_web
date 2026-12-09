@@ -1,14 +1,18 @@
 # 07 | Test coverage and quality gates
 
-**Status:** Verified baseline passing (FEAT-001 Increment 009).
+**Status:** Verified FEAT-003 Enterprise CI/CD & Quality Baseline (`feat/003-24-final-verification`).
 
-## Local Verification Results (Increment 009)
+## Cumulative Verification Results (FEAT-003)
 | Suite | Command | Collected / Scope | Result | Notes |
 | --- | --- | --- | --- | --- |
-| Backend Full Suite | `.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider -v` | **61 tests** (10 files) | **61 PASSED, 0 failed, 0 skipped** (7.76s) | Includes auth, admin auth, file access security, API security, ML smoke/lifecycle, tasks, profiles |
-| Frontend ESLint | `npm run lint` | All `frontend/src/**` | **0 errors, 18 warnings** (exit 0) | Resolved all 10 inherited ESLint errors (`set-state-in-effect`, `no-dupe-keys`, `no-useless-escape`) |
-| Frontend Prod Build | `npm run build` | `vite build` (1758 modules) | **PASSED** (1.90s) | Verified after `AdminDashboard.jsx` casing fix & ESLint fixes |
-| Secret Scan | `git grep -nE "GOCSPX[-]..."` | Tracked files | **0 secret matches** | Gate added to `.github/workflows/ci.yml` |
+| Backend Full Suite + Coverage | `.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider --cov=app --cov-report=term-missing` | **116 tests** (`3,646` stmts) | **116 PASSED, 0 failed, 0 skipped** | **`61.14%`** coverage (`>= 60.0%` ratchet); `10` third-party warnings only (`0` owned warnings) |
+| Backend Quality & SAST | `ruff check`, `mypy`, `bandit -c pyproject.toml -r app main.py` | `app/` (`57` typed enterprise files) & `tests/` | **0 errors / 0 Bandit issues** | Ruff + Mypy ratchet + Bandit CI report enforced |
+| Frontend Unit Tests + Coverage | `npm run test:coverage` | `frontend/tests/*.test.mjs` | **5 PASSED, 0 failed** | **`100.00%`** line coverage (`httpClient.js`, `translations.js`) |
+| Frontend ESLint | `npm run lint` (`eslint . --max-warnings 0`) | All `frontend/src/**` | **0 errors, 0 warnings** | Resolved all 18 retained warnings; `--max-warnings 0` enforced |
+| Frontend Prod Build | `npm run build` | `vite 8.0.9` | **PASSED on Linux CI** | Local Windows App Control blocks native `rolldown-binding.win32-x64-msvc.node` |
+| Playwright Chromium E2E | `npm run test:e2e` (`e2e-ci`) | `e2e/tests/smoke-workflows.spec.mjs` | **3 PASSED in CI** | Runs against live FastAPI + `mongo:7` + Vite `preview` |
+| Secret Scanning & SCA Gates | `scripts/run-secret-scan.py` & `scripts/run-sca-audit.py` + `gitleaks v8.24.2` | Tree + PR diff + PyPI + npm (`prod` + `dev`) | **PASS** | `0` npm vulns; `2` unexpired JWT exceptions (`python-jose`, `ecdsa`) until `2027-03-31` |
+| Container, Trivy, SBOM & ZAP DAST | `.github/workflows/container.yml` | Dockerfiles, Compose, images, ZAP DAST | **PASS in CI** | Non-root UIDs, `0` IaC/CRITICAL CVEs, CycloneDX/SPDX SBOMs, `0` ZAP High alerts |
 
 ## Retained ESLint Warnings (18 pre-existing, non-blocking)
 - Unused variables/imports (`notifLoading`, `useEffect`, `navigate`, `errorMessage`, `aiGetWorkerRecommendations`, `t`, `verifyMagicLink`, `googleLoading`, `detailsTask`, `clearAuth`, `markJobComplete`, `applications`).

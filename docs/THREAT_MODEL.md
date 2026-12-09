@@ -1,10 +1,10 @@
 # 12 | Threat model and privacy requirements
 
-**Status:** Verified post-FEAT-002 threat register.
+**Status:** Verified post-FEAT-003 DevSecOps threat register.
 
 ## Verified Trust Boundaries & Assets
 - **Boundaries:** Untrusted browser SPA (`frontend/`) -> API Middleware (`CorrelationMiddleware`, CORS, RFC-9457 redaction) -> FastAPI Modular Monolith -> MongoDB (`iws_db`) + confined local storage (`backend/uploads/`) + external SMTP / Google OAuth / optional Ollama + Docker private bridge (`iws-internal`).
-- **Additional Controls Verified in FEAT-002:** Production fail-fast config (`EnterpriseSettings`), automatic secret/OTP/Bearer log redaction & CR/LF injection prevention (`test_logging_and_correlation.py`), 500 error internal-stack redaction (`test_exception_handling.py`), non-root containers + unexposed MongoDB port in `docker-compose.yml`, and `0` production npm audit vulnerabilities (`SEC-006` prod resolved).
+- **Additional Controls Verified in FEAT-002 & FEAT-003:** Production fail-fast config (`EnterpriseSettings`), automatic secret/OTP/Bearer log redaction & CR/LF injection prevention (`test_logging_and_correlation.py`), 500 error internal-stack redaction (`test_exception_handling.py`), non-root containers + unexposed MongoDB port in `docker-compose.yml`, Gitleaks `v8.24.2` tree/diff scanning, Bandit SAST (`0` issues), `pip-audit` & `npm audit` SCA policy gate (`0` npm advisories), Trivy `v0.77.0` IaC & container scanning, CycloneDX/SPDX SBOMs with SHA-256 provenance, and OWASP ZAP DAST (`0` High alerts).
 - **Sensitive Assets:** User credentials/OTP hashes, JWT signing secret, Google OAuth credentials, private uploaded files (`uploads/private/`), chat messages, admin audit logs.
 
 ## STRIDE Threat Register (Baseline Evidence)
