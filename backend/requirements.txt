@@ -28,6 +28,6 @@ requests==2.34.2
 slowapi==0.1.9
 
 # ─── ML Recommendation Engine ────────────────────────────────────────────────
-scikit-learn==1.6.1
+scikit-learn==1.9.1
 pandas==2.2.3
 numpy==1.26.4
