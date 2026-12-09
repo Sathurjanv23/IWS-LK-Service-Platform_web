@@ -1,0 +1,20 @@
+title = "IWS.LK Enterprise Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Narrowly scoped allowlist for verified deterministic CI/test placeholders (never real credentials or broad folder exclusions)"
+paths = [
+  '''^\.gitleaks\.toml$''',
+]
+regexTarget = "match"
+regexes = [
+  '''test-secret-key-that-is-at-least-64-characters-long-for-ci-testing-purposes''',
+  '''test-pepper-key-that-is-at-least-64-characters-long-for-ci-testing''',
+  '''test-only-secret-key-that-is-long-and-safe''',
+  '''test-google-client-secret-placeholder''',
+  '''dev-only-.*-placeholder''',
+  '''replace-with-.*''',
+  '''\*\*\*REDACTED\*\*\*''',
+]
