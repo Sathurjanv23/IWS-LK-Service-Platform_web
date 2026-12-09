@@ -7,8 +7,8 @@ Validated against existing FastAPI/React/MongoDB modular monolith. Cross-cutting
 | ID | Main feature | Exit evidence |
 | --- | --- | --- |
 | FEAT-001 | Repository audit & gap analysis | **MERGED** (`fa676a1` / `3860d02`): Baseline, SEC-001–004, CI green |
-| FEAT-002 | Enterprise architecture foundation | **Closing (Inc 001–021):** Clean Architecture monolith, `/api/v1`, DI, logging, Docker, AST tests |
-| FEAT-003 | CI/CD & DevSecOps foundation | Build/test/scan gates, protected integration |
+| FEAT-002 | Enterprise architecture foundation | **MERGED** (`bd0b483` / `01f7558`): Clean Architecture monolith, `/api/v1`, DI, logging, Docker, AST tests |
+| FEAT-003 | CI/CD & DevSecOps foundation | **READY_FOR_REVIEW** (`feat/003-24-final-verification`, PRs #37–#48 merged): Modular CI/Security/Container/Release workflows, Gitleaks/Bandit/SCA/Trivy/SBOM/ZAP/Playwright E2E gates |
 | FEAT-004 | Identity & authentication | Registration, session lifecycle, MFA, recovery |
 | FEAT-005 | Authorization & permissions | Scoped RBAC and negative security tests |
 | FEAT-006 | Multi-tenant organization foundation | Isolation, memberships, tenant lifecycle |
