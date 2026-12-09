@@ -1,0 +1,17 @@
+# IWS.LK Code Ownership & Required Reviewers
+* @Sathurjanv23
+
+# Security, CI/CD, Infrastructure, and Supply Chain
+/.github/ @Sathurjanv23
+/.gitleaks.toml @Sathurjanv23
+/backend/Dockerfile @Sathurjanv23
+/frontend/Dockerfile @Sathurjanv23
+/frontend/nginx.conf @Sathurjanv23
+/docker-compose.yml @Sathurjanv23
+/scripts/ @Sathurjanv23
+/docs/devsecops/ @Sathurjanv23
+
+# Core Authentication, Settings & ML Artifacts
+/backend/app/core/ @Sathurjanv23
+/backend/app/routes/auth_routes.py @Sathurjanv23
+/backend/app/ml/ @Sathurjanv23
