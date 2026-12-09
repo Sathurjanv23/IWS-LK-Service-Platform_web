@@ -12,12 +12,11 @@ import {
   ShieldCheck,
   ArrowRight,
 } from "lucide-react";
-import { useLanguage } from "../context/LanguageContext";
+import { useLanguage } from "../context/useLanguage";
 import {
   getClientDashboard,
   getClientTasks,
   getTopWorkers,
-  aiGetWorkerRecommendations,
 } from "../services/api";
 
 export default function ClientDashboard() {

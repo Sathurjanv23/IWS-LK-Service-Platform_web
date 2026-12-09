@@ -13,7 +13,6 @@ import {
   Clock,
 } from "lucide-react";
 import { aiEmergencyMatch } from "../services/api";
-import { useLanguage } from "../context/LanguageContext";
 
 const EMERGENCY_SERVICES = [
   {
@@ -53,7 +52,6 @@ const SRI_LANKA_DISTRICTS = [
 
 export default function EmergencyHelp() {
   const navigate = useNavigate();
-  const { t } = useLanguage();
 
   const [selectedService, setSelectedService] = useState(EMERGENCY_SERVICES[0]);
   const [district, setDistrict] = useState("Colombo");

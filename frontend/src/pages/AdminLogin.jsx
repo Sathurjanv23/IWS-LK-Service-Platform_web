@@ -13,7 +13,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { adminLogin } from "../services/api";
-import { useLanguage } from "../context/LanguageContext";
+import { useLanguage } from "../context/useLanguage";
 
 const LANGUAGE_LABELS = {
   en: "English",
