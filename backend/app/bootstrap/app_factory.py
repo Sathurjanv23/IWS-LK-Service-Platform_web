@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.middleware.correlation import CorrelationMiddleware
+from app.api.middleware.csrf import CSRF_HEADER_NAME, CsrfProtectionMiddleware
 from app.api.middleware.exceptions import register_exception_handlers
 from app.api.middleware.security_headers import SecurityHeadersMiddleware
 from app.api.v1 import v1_router
@@ -71,6 +72,7 @@ def create_app(
 
     application.state.settings = cfg
     application.state.db_manager = mgr
+    application.add_middleware(CsrfProtectionMiddleware)
     application.add_middleware(CorrelationMiddleware)
     application.add_middleware(SecurityHeadersMiddleware)
     register_exception_handlers(application)
@@ -87,6 +89,7 @@ def create_app(
             "Accept-Language",
             "Origin",
             "X-Requested-With",
+            CSRF_HEADER_NAME,
         ],
     )
 
