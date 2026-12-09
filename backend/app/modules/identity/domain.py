@@ -1,22 +1,158 @@
 """Pure Identity & Access domain entities and invariants."""
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from enum import Enum
+from typing import Optional, Tuple
 
-from app.shared.errors import AuthorizationError, ValidationError
+from app.shared.errors import AuthorizationError, ConflictError, DomainRuleError, ValidationError
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class UserRole(str, Enum):
     CLIENT = "CLIENT"
     WORKER = "WORKER"
+    BUSINESS = "BUSINESS"
     ADMIN = "ADMIN"
     SUPER_ADMIN = "SUPER_ADMIN"
+    SUPPORT_ADMIN = "SUPPORT_ADMIN"
+    VERIFICATION_ADMIN = "VERIFICATION_ADMIN"
+
+
+PRIVILEGED_ROLES: Tuple[UserRole, ...] = (
+    UserRole.ADMIN,
+    UserRole.SUPER_ADMIN,
+    UserRole.SUPPORT_ADMIN,
+    UserRole.VERIFICATION_ADMIN,
+)
+
+
+def is_privileged_role(role: UserRole | str) -> bool:
+    """Return True if a role string or enum holds administrative privileges."""
+    try:
+        parsed = role if isinstance(role, UserRole) else UserRole(str(role).strip().upper())
+    except ValueError:
+        return False
+    return parsed in PRIVILEGED_ROLES
 
 
 class AccountStatus(str, Enum):
     PENDING_VERIFICATION = "PendingVerification"
     ACTIVE = "Active"
     SUSPENDED = "Suspended"
+
+
+class HashScheme(str, Enum):
+    ARGON2ID = "argon2id"
+    BCRYPT = "bcrypt"
+    NONE = "none"
+
+    @classmethod
+    def detect(cls, password_hash: Optional[str]) -> "HashScheme":
+        raw = (password_hash or "").strip()
+        if not raw:
+            return cls.NONE
+        if raw.startswith("$argon2id$"):
+            return cls.ARGON2ID
+        if raw.startswith(("$2a$", "$2b$", "$2y$")):
+            return cls.BCRYPT
+        return cls.NONE
+
+
+class ExternalProvider(str, Enum):
+    GOOGLE = "google"
+
+
+@dataclass(frozen=True)
+class EmailAddress:
+    """Normalized, validated email value object with PII-safe masking."""
+
+    value: str
+
+    @classmethod
+    def parse(cls, raw: str) -> "EmailAddress":
+        normalized = (raw or "").strip().lower()
+        if not normalized or len(normalized) > 254 or not _EMAIL_RE.match(normalized):
+            raise ValidationError("Invalid email address format")
+        return cls(value=normalized)
+
+    def masked(self) -> str:
+        local, _, domain = self.value.partition("@")
+        prefix = local[:1] if local else "*"
+        return f"{prefix}***@{domain}"
+
+
+@dataclass(frozen=True)
+class AuthCredential:
+    """Typed password credential representation preserving legacy bcrypt state."""
+
+    password_hash: Optional[str] = None
+    scheme: HashScheme = HashScheme.NONE
+    security_version: int = 1
+    updated_at: Optional[datetime] = None
+
+    @classmethod
+    def from_hash(
+        cls,
+        password_hash: Optional[str],
+        *,
+        security_version: int = 1,
+        updated_at: Optional[datetime] = None,
+    ) -> "AuthCredential":
+        cleaned = (password_hash or "").strip() or None
+        scheme = HashScheme.detect(cleaned)
+        return cls(
+            password_hash=cleaned,
+            scheme=scheme,
+            security_version=max(1, int(security_version)),
+            updated_at=updated_at,
+        )
+
+    @property
+    def has_password(self) -> bool:
+        return bool(self.password_hash) and self.scheme != HashScheme.NONE
+
+    @property
+    def needs_rehash(self) -> bool:
+        return self.scheme == HashScheme.BCRYPT
+
+
+@dataclass(frozen=True)
+class ExternalIdentity:
+    """Linked external OAuth/OIDC provider binding scoped by provider + stable subject."""
+
+    provider: ExternalProvider
+    provider_subject: str
+    email: EmailAddress
+    email_verified: bool = True
+    linked_at: Optional[datetime] = None
+
+    def __post_init__(self) -> None:
+        if not self.provider_subject or not self.provider_subject.strip():
+            raise ValidationError("External provider subject identifier cannot be empty")
+        if self.linked_at is not None and self.linked_at.tzinfo is None:
+            object.__setattr__(self, "linked_at", self.linked_at.replace(tzinfo=timezone.utc))
+
+
+@dataclass(frozen=True)
+class AccountVerificationState:
+    """Explicit account verification state tracking method and timestamp."""
+
+    email_verified: bool = False
+    verified_at: Optional[datetime] = None
+    verification_method: str = "otp"
+
+    def mark_verified(self, *, at: Optional[datetime] = None, method: str = "otp") -> "AccountVerificationState":
+        ts = at or datetime.now(timezone.utc)
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        return AccountVerificationState(
+            email_verified=True,
+            verified_at=ts,
+            verification_method=method.strip() or "otp",
+        )
 
 
 @dataclass
@@ -32,10 +168,50 @@ class UserEntity:
     phone: str = ""
     bio: str = ""
     avatar_url: str = ""
+    verification: AccountVerificationState = field(default_factory=AccountVerificationState)
+    credential: Optional[AuthCredential] = None
+    external_identities: Tuple[ExternalIdentity, ...] = ()
+    admin_role: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        self.email = EmailAddress.parse(self.email).value
+
+    @property
+    def email_address(self) -> EmailAddress:
+        return EmailAddress(value=self.email)
+
+    @property
+    def is_privileged(self) -> bool:
+        if is_privileged_role(self.role):
+            return True
+        if self.admin_role:
+            return is_privileged_role(self.admin_role)
+        return False
 
     def ensure_active(self) -> None:
         if self.status == AccountStatus.SUSPENDED:
             raise AuthorizationError("Your account has been suspended")
+
+    def link_external_identity(self, identity: ExternalIdentity) -> None:
+        """Bind a verified external provider identity without silent cross-subject overwrite."""
+        if not identity.email_verified:
+            raise DomainRuleError("Cannot link an external identity without a verified email address")
+        for existing in self.external_identities:
+            if existing.provider == identity.provider and existing.provider_subject != identity.provider_subject:
+                raise ConflictError(f"A different {identity.provider.value} account is already linked")
+            if existing.provider == identity.provider and existing.provider_subject == identity.provider_subject:
+                return
+        self.external_identities = (*self.external_identities, identity)
+
+    def unlink_external_identity(self, provider: ExternalProvider) -> None:
+        """Remove external link only if another usable authentication factor remains."""
+        remaining = tuple(item for item in self.external_identities if item.provider != provider)
+        if len(remaining) == len(self.external_identities):
+            raise DomainRuleError(f"No {provider.value} identity is linked to this account")
+        has_password = bool(self.credential and self.credential.has_password)
+        if not has_password and not remaining:
+            raise DomainRuleError("Cannot remove your last authentication method without setting a password first")
+        self.external_identities = remaining
 
     def update_profile(self, *, first_name: str | None = None, last_name: str | None = None,
                        phone: str | None = None, district: str | None = None,
