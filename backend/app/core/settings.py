@@ -7,7 +7,7 @@ import os
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Dict, List, Mapping, Optional, Tuple
+from typing import Dict, List, Literal, Mapping, Optional, Tuple
 
 from dotenv import load_dotenv
 
@@ -95,6 +95,17 @@ class AuthSettings:
 class CorsSettings:
     frontend_url: str
     allowed_origins: List[str]
+
+
+@dataclass(frozen=True)
+class CookieSettings:
+    access_cookie_name: str = "iws_access"
+    refresh_cookie_name: str = "iws_refresh"
+    csrf_cookie_name: str = "iws_csrf"
+    samesite: Literal["lax", "strict", "none"] = "lax"
+    secure: bool = False
+    domain: Optional[str] = None
+    refresh_path: str = "/"
 
 
 @dataclass(frozen=True)
@@ -226,6 +237,49 @@ class EnterpriseSettings:
         self.FRONTEND_URL = self.cors.frontend_url
         self.ALLOWED_ORIGINS = self.cors.allowed_origins
 
+        # Cookies & CSRF
+        raw_samesite = (env.get("COOKIE_SAMESITE") or "lax").strip().lower()
+        samesite_map: Dict[str, Literal["lax", "strict", "none"]] = {
+            "lax": "lax",
+            "strict": "strict",
+            "none": "none",
+        }
+        if raw_samesite not in samesite_map:
+            raise ValueError("[CONFIG ERROR] COOKIE_SAMESITE must be lax, strict, or none.")
+        cookie_samesite = samesite_map[raw_samesite]
+
+        default_secure = self.APP_ENV in (Environment.PRODUCTION, Environment.STAGING)
+        raw_cookie_secure = (env.get("COOKIE_SECURE") or "").strip().lower()
+        if raw_cookie_secure:
+            cookie_secure = raw_cookie_secure in ("true", "1", "yes")
+        else:
+            cookie_secure = default_secure
+
+        if self.APP_ENV in (Environment.PRODUCTION, Environment.STAGING) and not cookie_secure:
+            raise ValueError("[CONFIG ERROR] COOKIE_SECURE must be enabled in staging and production.")
+        if cookie_samesite == "none" and not cookie_secure:
+            raise ValueError("[CONFIG ERROR] COOKIE_SECURE must be enabled when COOKIE_SAMESITE is none.")
+
+        access_cookie_name = (env.get("COOKIE_ACCESS_NAME") or "iws_access").strip()
+        refresh_cookie_name = (env.get("COOKIE_REFRESH_NAME") or "iws_refresh").strip()
+        csrf_cookie_name = (env.get("COOKIE_CSRF_NAME") or "iws_csrf").strip()
+        refresh_cookie_path = (env.get("COOKIE_REFRESH_PATH") or "/").strip() or "/"
+        cookie_domain = (env.get("COOKIE_DOMAIN") or "").strip() or None
+        if not access_cookie_name or not refresh_cookie_name or not csrf_cookie_name:
+            raise ValueError("[CONFIG ERROR] Cookie names must be non-empty.")
+        if cookie_domain and any(ch.isspace() for ch in cookie_domain):
+            raise ValueError("[CONFIG ERROR] COOKIE_DOMAIN cannot contain whitespace.")
+
+        self.cookies = CookieSettings(
+            access_cookie_name=access_cookie_name,
+            refresh_cookie_name=refresh_cookie_name,
+            csrf_cookie_name=csrf_cookie_name,
+            samesite=cookie_samesite,
+            secure=cookie_secure,
+            domain=cookie_domain,
+            refresh_path=refresh_cookie_path,
+        )
+
         # Email / SMTP
         self.SMTP_HOST = (env.get("SMTP_HOST") or env.get("MAIL_HOST") or "smtp.gmail.com").strip()
         self.SMTP_PORT = int((env.get("SMTP_PORT") or env.get("MAIL_PORT") or "587").strip() or "587")
@@ -267,6 +321,8 @@ class EnterpriseSettings:
             "jwt_key_id": self.JWT_KEY_ID,
             "access_token_expire_minutes": self.ACCESS_TOKEN_EXPIRE_MINUTES,
             "allowed_origins_count": len(self.ALLOWED_ORIGINS),
+            "cookie_secure": self.cookies.secure,
+            "cookie_samesite": self.cookies.samesite,
             "log_level": self.logging.level,
             "log_json": self.logging.json_format,
             "secret_key": _REDACTED_VALUE,

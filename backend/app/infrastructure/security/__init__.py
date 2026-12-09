@@ -2,6 +2,11 @@
 
 from typing import TYPE_CHECKING, Any
 
+from app.infrastructure.security.cookies import (
+    clear_session_cookies,
+    generate_csrf_value,
+    set_session_cookies,
+)
 from app.infrastructure.security.jwt_service import (
     AccessTokenService,
     DecodedToken,
@@ -50,6 +55,9 @@ __all__ = [
     "DecodedToken",
     "PasswordVerificationResult",
     "TokenUse",
+    "clear_session_cookies",
+    "generate_csrf_value",
+    "set_session_cookies",
     "hash_password",
     "verify_password",
     "create_access_token",
