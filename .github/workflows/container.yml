@@ -1,0 +1,116 @@
+name: IWS.LK Container & DAST Pipeline
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master, "feat/**" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  container-ci:
+    name: Container Build & Runtime Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Validate Docker Compose Configuration
+        run: docker compose config --quiet
+
+      - name: Build Backend and Frontend Docker Images
+        run: |
+          docker build -t iws-backend:ci-test ./backend
+          docker build -t iws-frontend:ci-test --build-arg VITE_API_BASE_URL=http://127.0.0.1:8000 ./frontend
+
+      - name: Verify Non-Root Container Runtime Identities
+        run: |
+          BACKEND_UID=$(docker run --rm --entrypoint id iws-backend:ci-test -u)
+          FRONTEND_UID=$(docker run --rm --entrypoint id iws-frontend:ci-test -u)
+          echo "Backend UID=$BACKEND_UID Frontend UID=$FRONTEND_UID"
+          test "$BACKEND_UID" != "0"
+          test "$FRONTEND_UID" != "0"
+
+      - name: Install Pinned Trivy v0.77.0 (SHA-256 Verified)
+        run: |
+          set -euo pipefail
+          curl -sSL -o trivy.tar.gz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz" | sha256sum -c -
+          tar -xzf trivy.tar.gz trivy
+          sudo mv trivy /usr/local/bin/trivy
+          rm -f trivy.tar.gz
+          trivy --version
+
+      - name: Scan Dockerfiles and Compose IaC With Trivy
+        run: |
+          trivy config . --severity HIGH,CRITICAL --format json -o trivy-iac-report.json
+          trivy config . --severity HIGH,CRITICAL --exit-code 1 --table-mode summary
+
+      - name: Scan Built Container Images With Trivy
+        run: |
+          trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --format json -o trivy-backend-report.json iws-backend:ci-test
+          trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --format json -o trivy-frontend-report.json iws-frontend:ci-test
+          trivy image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 iws-backend:ci-test
+          trivy image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 iws-frontend:ci-test
+
+      - name: Generate CycloneDX and SPDX SBOMs and Checksums
+        run: |
+          trivy image --format cyclonedx -o sbom-backend-container.cdx.json iws-backend:ci-test
+          trivy image --format cyclonedx -o sbom-frontend-container.cdx.json iws-frontend:ci-test
+          trivy fs --format spdx-json -o sbom-repository-source.spdx.json .
+          sha256sum sbom-backend-container.cdx.json sbom-frontend-container.cdx.json sbom-repository-source.spdx.json trivy-*.json > provenance-sha256-checksums.txt
+          sha256sum -c provenance-sha256-checksums.txt
+
+      - name: Upload Trivy, SBOM, and SHA-256 Provenance Reports
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: trivy-and-sbom-provenance
+          path: |
+            trivy-iac-report.json
+            trivy-backend-report.json
+            trivy-frontend-report.json
+            sbom-backend-container.cdx.json
+            sbom-frontend-container.cdx.json
+            sbom-repository-source.spdx.json
+            provenance-sha256-checksums.txt
+          retention-days: 14
+
+      - name: Verify Full Docker Compose Runtime Stack and Run Controlled OWASP ZAP DAST
+        run: |
+          set -euo pipefail
+          trap 'docker compose logs --no-color || true; docker compose down -v --remove-orphans || true' EXIT
+          docker compose up -d --build --wait
+          curl -fsS http://127.0.0.1:8000/health/live
+          curl -fsS http://127.0.0.1:8000/health/ready
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:5173/)
+          echo "Frontend container HTTP status: $STATUS"
+          test "$STATUS" = "200"
+
+          mkdir -p zap-reports
+          chmod 777 zap-reports
+          docker run --rm --network host -v "${PWD}/zap-reports:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
+            -t http://127.0.0.1:8000/docs -I -m 1 \
+            -J zap-backend-report.json -r zap-backend-report.html
+          docker run --rm --network host -v "${PWD}/zap-reports:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
+            -t http://127.0.0.1:5173/ -I -m 1 \
+            -J zap-frontend-report.json -r zap-frontend-report.html
+          python3 scripts/evaluate-zap-report.py zap-reports/zap-backend-report.json zap-reports/zap-frontend-report.json
+
+      - name: Upload OWASP ZAP DAST Reports
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: owasp-zap-dast-reports
+          path: zap-reports/
+          retention-days: 14
