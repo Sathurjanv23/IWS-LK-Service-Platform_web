@@ -52,8 +52,9 @@ def _store_token(email: str, token_type: str) -> str:
     """
     token = secrets.token_urlsafe(32)
     expires_at = datetime.utcnow() + timedelta(
+        # Token type discriminator label ("magic"), not a credential
         minutes=settings.MAGIC_LINK_EXPIRE_MINUTES
-        if token_type == "magic"
+        if token_type == "magic"  # nosec B105
         else settings.RESET_TOKEN_EXPIRE_MINUTES
     )
     # Replace existing token of same type for this email
@@ -435,8 +436,8 @@ def google_oauth_callback(
         logger.warning("Google OAuth error or cancelled: %s", error)
         return RedirectResponse(f"{settings.FRONTEND_URL}/login?error=google_oauth_cancelled")
 
-    # Exchange code for Google access token
-    token_url = "https://oauth2.googleapis.com/token"
+    # Exchange code for Google access token (public OAuth endpoint URL)
+    token_url = "https://oauth2.googleapis.com/token"  # nosec B105
     token_data = {
         "client_id": settings.GOOGLE_CLIENT_ID,
         "client_secret": settings.GOOGLE_CLIENT_SECRET,
