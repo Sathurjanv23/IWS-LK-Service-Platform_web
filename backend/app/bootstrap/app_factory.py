@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.middleware.correlation import CorrelationMiddleware
 from app.api.middleware.exceptions import register_exception_handlers
+from app.api.middleware.security_headers import SecurityHeadersMiddleware
 from app.api.v1 import v1_router
 from app.config import settings as default_settings
 from app.core.settings import EnterpriseSettings
@@ -71,6 +72,7 @@ def create_app(
     application.state.settings = cfg
     application.state.db_manager = mgr
     application.add_middleware(CorrelationMiddleware)
+    application.add_middleware(SecurityHeadersMiddleware)
     register_exception_handlers(application)
 
     application.add_middleware(
