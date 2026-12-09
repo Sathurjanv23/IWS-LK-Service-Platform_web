@@ -15,8 +15,9 @@ import logging
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -26,7 +27,12 @@ from app.core.settings import EnterpriseSettings
 from app.database import db_manager as default_db_manager
 from app.database import tokens_collection, users_collection
 from app.infrastructure.security.cookies import clear_session_cookies
-from app.infrastructure.security.session_issuer import issue_login_session, rotate_login_session
+from app.infrastructure.security.session_issuer import (
+    issue_login_session,
+    revoke_all_user_sessions,
+    revoke_current_session,
+    rotate_login_session,
+)
 from app.shared.errors import AuthenticationError, AuthorizationError
 from app.schemas.user_schema import (
     RegisterSchema, LoginSchema, VerifyOtpSchema, ResendOtpSchema,
@@ -38,7 +44,9 @@ from app.utils.auth import (
     hash_password,
     verify_password_with_rehash,
     create_access_token,
+    extract_access_token,
     get_current_user,
+    verify_access_token_string,
 )
 from app.utils.helpers import serialize_user, send_email
 from app.modules.identity.domain import HashScheme
@@ -239,6 +247,65 @@ def refresh_access_session(request: Request, response: Response):
         "token_type": issued.scheme,
         "expires_in": issued.expires_in,
         "session_id": issued.session_id,
+    }
+
+
+# ── LOGOUT & LOGOUT-ALL ──────────────────────────────────────────────────────
+@router.post("/logout")
+def logout_session(
+    request: Request,
+    response: Response,
+    authorization: Optional[str] = Header(None),
+):
+    """Revoke the active session (by JWT or refresh cookie) and expire browser cookies."""
+    active_cfg = _resolve_active_settings(request)
+    revoked = revoke_current_session(
+        request,
+        response,
+        authorization=authorization,
+        cfg=active_cfg,
+        db=_resolve_active_db(),
+    )
+    return {"message": "Logged out successfully", "revoked": revoked}
+
+
+@router.post("/logout-all")
+def logout_all_sessions(
+    request: Request,
+    response: Response,
+    keep_current: bool = False,
+    current_user: dict = Depends(get_current_user),
+):
+    """Revoke all device sessions (or all other sessions when ``keep_current=true``)."""
+    active_cfg = _resolve_active_settings(request)
+    current_sid: Optional[str] = None
+    try:
+        raw_access = extract_access_token(
+            request,
+            request.headers.get("authorization"),
+            cfg=active_cfg,
+        )
+        decoded = verify_access_token_string(raw_access, cfg=active_cfg)
+        current_sid = decoded.session_id
+    except HTTPException:
+        current_sid = None
+
+    revoked_count = revoke_all_user_sessions(
+        response,
+        user_id=str(current_user["_id"]),
+        current_session_id=current_sid,
+        keep_current=keep_current,
+        cfg=active_cfg,
+        db=_resolve_active_db(),
+    )
+    return {
+        "message": (
+            "Other sessions revoked successfully"
+            if keep_current and current_sid
+            else "All sessions revoked successfully"
+        ),
+        "revoked_count": revoked_count,
+        "kept_current": bool(keep_current and current_sid),
     }
 
 
