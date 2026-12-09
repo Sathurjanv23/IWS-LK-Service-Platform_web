@@ -71,10 +71,41 @@ def ensure_indexes(db: Database) -> None:
     """Create required MongoDB indexes idempotently across all collections."""
     try:
         db["users"].create_index([("email", ASCENDING)], unique=True)
+        db["users"].create_index([("normalized_email", ASCENDING)], unique=True, sparse=True)
+        db["users"].create_index([("google_id", ASCENDING)], unique=True, sparse=True)
+        db["users"].create_index(
+            [
+                ("external_identities.provider", ASCENDING),
+                ("external_identities.provider_subject", ASCENDING),
+            ],
+            unique=True,
+            sparse=True,
+        )
         db["users"].create_index([("role", ASCENDING)])
         db["users"].create_index([("status", ASCENDING)])
+        db["users"].create_index([("login_locked_until", ASCENDING)])
         db["users"].create_index([("district", ASCENDING), ("town", ASCENDING)])
         db["users"].create_index([("average_rating", DESCENDING)])
+
+        db["auth_sessions"].create_index([("session_id", ASCENDING)], unique=True)
+        db["auth_sessions"].create_index([("user_id", ASCENDING)])
+        db["auth_sessions"].create_index([("token_family_id", ASCENDING)])
+        db["auth_sessions"].create_index([("refresh_token_digest", ASCENDING)], unique=True, sparse=True)
+        db["auth_sessions"].create_index([("expires_at", ASCENDING)], expireAfterSeconds=0)
+
+        db["auth_tokens"].create_index([("token_hash", ASCENDING)], unique=True)
+        db["auth_tokens"].create_index([("user_id", ASCENDING), ("purpose", ASCENDING)])
+        db["auth_tokens"].create_index([("expires_at", ASCENDING)], expireAfterSeconds=0)
+
+        db["auth_audit_logs"].create_index([("user_id", ASCENDING), ("created_at", DESCENDING)])
+        db["auth_audit_logs"].create_index([("event_type", ASCENDING), ("created_at", DESCENDING)])
+        db["auth_audit_logs"].create_index([("expires_at", ASCENDING)], expireAfterSeconds=0)
+
+        db["webauthn_credentials"].create_index([("credential_id", ASCENDING)], unique=True)
+        db["webauthn_credentials"].create_index([("user_id", ASCENDING)])
+
+        db["auth_rate_limits"].create_index([("bucket_key", ASCENDING)], unique=True)
+        db["auth_rate_limits"].create_index([("expires_at", ASCENDING)], expireAfterSeconds=0)
 
         db["tasks"].create_index([("status", ASCENDING)])
         db["tasks"].create_index([("client_id", ASCENDING)])
