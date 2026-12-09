@@ -1,0 +1,10 @@
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+markers = [
+    "unit: pure unit tests with no external database dependency",
+    "integration: tests requiring isolated or mongomock database",
+    "contract: API contract and OpenAPI compatibility tests",
+    "security: security, auth, access control, and redaction tests",
+    "architecture: AST-based architectural boundary enforcement tests",
+]
