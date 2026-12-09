@@ -1,0 +1,104 @@
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "03:00"
+      timezone: "Asia/Colombo"
+    open-pull-requests-limit: 5
+    groups:
+      ml-stack:
+        patterns:
+          - "scikit-learn"
+          - "joblib"
+          - "numpy"
+          - "pandas"
+          - "scipy"
+        update-types:
+          - "minor"
+          - "patch"
+      backend-runtime:
+        exclude-patterns:
+          - "scikit-learn"
+          - "joblib"
+          - "numpy"
+          - "pandas"
+          - "scipy"
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      - dependency-name: "scikit-learn"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "numpy"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: "chore(deps-backend)"
+    labels:
+      - "dependencies"
+      - "backend"
+
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "03:30"
+      timezone: "Asia/Colombo"
+    open-pull-requests-limit: 5
+    groups:
+      frontend-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    commit-message:
+      prefix: "chore(deps-frontend)"
+    labels:
+      - "dependencies"
+      - "frontend"
+
+  - package-ecosystem: "npm"
+    directory: "/e2e"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "04:00"
+      timezone: "Asia/Colombo"
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(deps-e2e)"
+    labels:
+      - "dependencies"
+      - "e2e"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "04:30"
+      timezone: "Asia/Colombo"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps-ci)"
+    labels:
+      - "dependencies"
+      - "ci"
+
+  - package-ecosystem: "docker"
+    directories:
+      - "/backend"
+      - "/frontend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "05:00"
+      timezone: "Asia/Colombo"
+    open-pull-requests-limit: 4
+    commit-message:
+      prefix: "chore(deps-docker)"
+    labels:
+      - "dependencies"
+      - "containers"
