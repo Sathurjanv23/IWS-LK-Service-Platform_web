@@ -76,6 +76,9 @@ class AuthSettings:
     jwt_key_id: str = "v1"
     jwt_previous_secret_key: Optional[str] = None
     jwt_previous_key_id: Optional[str] = None
+    refresh_token_expire_days: int = 14
+    session_rotation_grace_seconds: int = 10
+    session_hmac_key: str = ""
 
     @property
     def allowed_algorithms(self) -> Tuple[str, ...]:
@@ -162,6 +165,16 @@ class EnterpriseSettings:
         if self.APP_ENV == Environment.PRODUCTION and otp_pepper == secret_key:
             raise ValueError("[CONFIG ERROR] OTP_PEPPER must be set separately from SECRET_KEY in production.")
 
+        refresh_days = int((env.get("REFRESH_TOKEN_EXPIRE_DAYS") or "14").strip())
+        if refresh_days < 1 or refresh_days > 90:
+            raise ValueError("[CONFIG ERROR] REFRESH_TOKEN_EXPIRE_DAYS must be between 1 and 90.")
+
+        grace_seconds = int((env.get("SESSION_ROTATION_GRACE_SECONDS") or "10").strip())
+        if grace_seconds < 0 or grace_seconds > 60:
+            raise ValueError("[CONFIG ERROR] SESSION_ROTATION_GRACE_SECONDS must be between 0 and 60.")
+
+        session_hmac_key = (env.get("SESSION_HMAC_KEY") or "").strip() or otp_pepper
+
         self.auth = AuthSettings(
             secret_key=secret_key,
             algorithm=algorithm,
@@ -177,6 +190,9 @@ class EnterpriseSettings:
             jwt_key_id=jwt_key_id,
             jwt_previous_secret_key=prev_secret_key,
             jwt_previous_key_id=jwt_previous_key_id,
+            refresh_token_expire_days=refresh_days,
+            session_rotation_grace_seconds=grace_seconds,
+            session_hmac_key=session_hmac_key,
         )
         self.SECRET_KEY = self.auth.secret_key
         self.ALGORITHM = self.auth.algorithm
@@ -186,6 +202,9 @@ class EnterpriseSettings:
         self.JWT_KEY_ID = self.auth.jwt_key_id
         self.JWT_PREVIOUS_SECRET_KEY = self.auth.jwt_previous_secret_key
         self.JWT_PREVIOUS_KEY_ID = self.auth.jwt_previous_key_id
+        self.REFRESH_TOKEN_EXPIRE_DAYS = self.auth.refresh_token_expire_days
+        self.SESSION_ROTATION_GRACE_SECONDS = self.auth.session_rotation_grace_seconds
+        self.SESSION_HMAC_KEY = self.auth.session_hmac_key
         self.OTP_PEPPER = self.auth.otp_pepper
         self.OTP_EXPIRE_MINUTES = self.auth.otp_expire_minutes
         self.OTP_RESEND_COOLDOWN_SECONDS = self.auth.otp_resend_cooldown_seconds
