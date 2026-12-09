@@ -212,6 +212,11 @@ jobs:
   e2e-ci:
     name: E2E Browser Tests (Playwright)
     runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -247,9 +252,10 @@ jobs:
       - name: Start Test Backend and Preview Server and Run E2E Tests
         env:
           APP_ENV: testing
+          PYTHONUNBUFFERED: "1"
           SECRET_KEY: test-secret-key-that-is-at-least-64-characters-long-for-ci-testing-purposes
           OTP_PEPPER: test-pepper-key-that-is-at-least-64-characters-long-for-ci-testing
-          MONGODB_URL: mongodb://127.0.0.1:27017
+          MONGODB_URL: mongodb://localhost:27017
           DATABASE_NAME: test_iws_e2e
           E2E_BASE_URL: http://127.0.0.1:4173
         run: |
@@ -259,8 +265,8 @@ jobs:
           BPID=$!
           (cd frontend && npm run preview -- --host 127.0.0.1 --port 4173) </dev/null >/tmp/frontend-e2e.log 2>&1 &
           FPID=$!
-          trap 'kill $BPID $FPID 2>/dev/null || true' EXIT
-          for i in $(seq 1 30); do
+          trap 'RC=$?; if [ $RC -ne 0 ]; then echo "=== BACKEND E2E LOG ==="; cat /tmp/backend-e2e.log || true; echo "=== FRONTEND E2E LOG ==="; cat /tmp/frontend-e2e.log || true; fi; kill $BPID $FPID 2>/dev/null || true' EXIT
+          for i in $(seq 1 45); do
             if curl -fsS http://127.0.0.1:8000/health/live >/dev/null && curl -fsS http://127.0.0.1:4173 >/dev/null; then
               echo "Backend and frontend E2E servers ready."
               break
@@ -268,6 +274,7 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:8000/health/live
+          curl -fsS http://127.0.0.1:8000/health/ready
           (cd e2e && npm run test:e2e)
 
       - name: Upload Playwright Failure Artifacts
