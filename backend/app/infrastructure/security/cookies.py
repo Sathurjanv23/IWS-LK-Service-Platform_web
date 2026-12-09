@@ -57,6 +57,26 @@ def set_session_cookies(
     )
 
 
+def set_access_cookie(
+    response: Response,
+    *,
+    cookie_settings: CookieSettings,
+    access_value: str,
+    access_max_age_seconds: int,
+) -> None:
+    """Attach or update only the HttpOnly access cookie (e.g. grace-window refresh)."""
+    response.set_cookie(
+        key=cookie_settings.access_cookie_name,
+        value=access_value,
+        max_age=access_max_age_seconds,
+        path="/",
+        domain=cookie_settings.domain,
+        secure=cookie_settings.secure,
+        httponly=True,
+        samesite=cookie_settings.samesite,
+    )
+
+
 def clear_session_cookies(
     response: Response,
     *,

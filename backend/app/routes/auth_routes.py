@@ -17,6 +17,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
@@ -24,7 +25,9 @@ from app.config import settings as default_settings
 from app.core.settings import EnterpriseSettings
 from app.database import db_manager as default_db_manager
 from app.database import tokens_collection, users_collection
-from app.infrastructure.security.session_issuer import issue_login_session
+from app.infrastructure.security.cookies import clear_session_cookies
+from app.infrastructure.security.session_issuer import issue_login_session, rotate_login_session
+from app.shared.errors import AuthenticationError, AuthorizationError
 from app.schemas.user_schema import (
     RegisterSchema, LoginSchema, VerifyOtpSchema, ResendOtpSchema,
     MagicLinkRequestSchema, MagicLinkVerifySchema,
@@ -205,6 +208,37 @@ def login_user(data: LoginSchema, request: Request, response: Response):
         "expires_in": issued.expires_in,
         "session_id": issued.session_id,
         "user": serialize_user(user),
+    }
+
+
+# ── REFRESH SESSION ──────────────────────────────────────────────────────────
+@router.post("/refresh")
+def refresh_access_session(request: Request, response: Response):
+    """Rotate the HttpOnly refresh credential and return a fresh short-lived access JWT."""
+    active_cfg = _resolve_active_settings(request)
+    try:
+        issued = rotate_login_session(
+            request,
+            response,
+            cfg=active_cfg,
+            db=_resolve_active_db(),
+            users_col=users_collection,
+        )
+    except AuthorizationError as exc:
+        err = JSONResponse(status_code=403, content={"detail": exc.message})
+        clear_session_cookies(err, cookie_settings=active_cfg.cookies)
+        return err
+    except AuthenticationError as exc:
+        err = JSONResponse(status_code=401, content={"detail": exc.message})
+        clear_session_cookies(err, cookie_settings=active_cfg.cookies)
+        return err
+
+    return {
+        "access_token": issued.access_token,
+        "token": issued.access_token,
+        "token_type": issued.scheme,
+        "expires_in": issued.expires_in,
+        "session_id": issued.session_id,
     }
 
 
