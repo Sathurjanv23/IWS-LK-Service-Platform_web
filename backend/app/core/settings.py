@@ -17,6 +17,7 @@ load_dotenv(BACKEND_DIR / ".env")
 _ALLOWED_ALGORITHMS = ("HS256", "HS384", "HS512")
 _INSECURE_PREFIXES = ("change_this", "CHANGE_ME", "replace_with_")
 _TEST_KEY_PREFIXES = ("test-", "test_")
+_REDACTED_VALUE = "***REDACTED***"
 
 
 class Environment(str, Enum):
@@ -192,9 +193,9 @@ class EnterpriseSettings:
             "allowed_origins_count": len(self.ALLOWED_ORIGINS),
             "log_level": self.logging.level,
             "log_json": self.logging.json_format,
-            "secret_key": "***REDACTED***",
-            "otp_pepper": "***REDACTED***",
-            "google_client_secret": "***REDACTED***" if self.GOOGLE_CLIENT_SECRET else "",
+            "secret_key": _REDACTED_VALUE,
+            "otp_pepper": _REDACTED_VALUE,
+            "google_client_secret": _REDACTED_VALUE if self.GOOGLE_CLIENT_SECRET else "",
         }
 
 
