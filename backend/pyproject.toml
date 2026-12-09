@@ -40,3 +40,7 @@ module = [
     "app.services.*",
 ]
 ignore_errors = true
+
+[tool.bandit]
+targets = ["app", "main.py"]
+exclude_dirs = ["tests", ".venv"]
