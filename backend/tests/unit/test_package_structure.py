@@ -14,6 +14,7 @@ def test_enterprise_package_exports():
     from app.modules.workers.presentation import worker_router
 
     assert client is not None and db is not None and callable(create_indexes)
+    assert MongoDatabaseManager is not None and callable(ensure_indexes) and callable(translate_mongo_error)
     assert callable(create_access_token) and callable(get_current_user) and callable(require_roles)
     for r in (
         auth_router,

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from enum import Enum
+
 from app.shared.errors import AuthorizationError, ValidationError
 
 

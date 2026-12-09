@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from typing import Any, Dict, List
+
 from pymongo import DESCENDING
 from pymongo.database import Database
 from pymongo.errors import PyMongoError

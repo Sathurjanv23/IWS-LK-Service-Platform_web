@@ -5,7 +5,6 @@ Creates the FastAPI application via the enterprise composition root (app/bootstr
 while preserving all module-level symbols expected by Uvicorn and tests.
 """
 
-import logging
 import os
 import re
 import sys

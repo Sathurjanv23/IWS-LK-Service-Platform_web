@@ -3,8 +3,8 @@ In-memory synchronous domain event dispatcher and test recording publisher.
 NON-DURABLE: Events are lost if the process crashes; never use for payments/ledger.
 """
 
-from collections import defaultdict
 import logging
+from collections import defaultdict
 from typing import Callable, DefaultDict, List
 
 from app.shared.events import DomainEvent

@@ -1,7 +1,9 @@
 """Versioned /api/v1 router sharing application services and legacy route handlers."""
 
 from typing import Optional
+
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
 
 from app.api.standards import (
     PaginatedResponse,
@@ -31,7 +33,6 @@ from app.routes.user_routes import router as user_router
 from app.routes.worker_routes import router as worker_router
 from app.schemas.user_schema import UpdateProfileSchema
 from app.shared.context import ActorContext
-from pydantic import BaseModel, Field
 
 
 class V1CreateTaskRequest(BaseModel):

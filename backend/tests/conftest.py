@@ -4,9 +4,17 @@ import os
 import mongomock
 import pytest
 
-# Guarantee tests never run with default production DB name
+# Guarantee tests never run with default production DB name or fail missing test signing key
 os.environ.setdefault("APP_ENV", "testing")
 os.environ.setdefault("DATABASE_NAME", "test_iws_db")
+os.environ.setdefault(
+    "SECRET_KEY",
+    "test-secret-key-that-is-at-least-64-characters-long-for-ci-testing-purposes",
+)
+os.environ.setdefault(
+    "OTP_PEPPER",
+    "test-pepper-key-that-is-at-least-64-characters-long-for-ci-testing",
+)
 os.environ.setdefault("DB_CONNECT_TIMEOUT_MS", "3000")
 os.environ.setdefault("DB_SERVER_SELECTION_TIMEOUT_MS", "3000")
 

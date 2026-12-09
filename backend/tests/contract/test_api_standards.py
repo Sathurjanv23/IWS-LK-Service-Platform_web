@@ -1,18 +1,18 @@
 """Contract tests for enterprise API standards and safe serialization."""
 
 from datetime import datetime
-from fastapi import Depends, FastAPI
-from fastapi.testclient import TestClient
 
 from app.api.standards import (
     MAX_PAGE_SIZE,
-    PaginationMeta,
     PaginatedResponse,
+    PaginationMeta,
     PaginationQuery,
     SafeUserResponse,
     TaskSummaryResponse,
     serialize_utc_datetime,
 )
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
 
 
 def test_safe_user_response_strips_secrets_and_utc_formatting():

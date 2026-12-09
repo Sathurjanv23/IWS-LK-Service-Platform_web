@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from enum import Enum
 from typing import Dict, Optional, Set
+
 from app.shared.errors import AuthorizationError, InvalidStateTransitionError, ValidationError
 
 

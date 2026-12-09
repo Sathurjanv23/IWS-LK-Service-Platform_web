@@ -4,10 +4,10 @@ NOTE: In-process dispatch is non-durable and must NOT be used for critical
 financial settlement or irreversible operations (durable outbox arrives in FEAT-013/014).
 """
 
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Protocol
-import uuid
 
 
 @dataclass(frozen=True)

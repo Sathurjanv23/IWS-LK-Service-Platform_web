@@ -3,6 +3,7 @@
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+
 from bson import ObjectId
 from bson.errors import InvalidId
 from pymongo import DESCENDING, ReturnDocument
@@ -72,7 +73,7 @@ class MongoTaskRepository:
                 .skip(page.offset)
                 .limit(page.page_size)
             )
-            items = [_serialize_doc(d) for d in cursor]
+            items = [item for item in (_serialize_doc(d) for d in cursor) if item is not None]
             return PageResult(items=items, total=total, page=page.page, page_size=page.page_size)
         except PyMongoError as exc:
             raise translate_mongo_error(exc) from exc

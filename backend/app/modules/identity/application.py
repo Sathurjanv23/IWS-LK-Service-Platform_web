@@ -7,7 +7,6 @@ from app.modules.identity.repositories import UserRepository
 from app.shared.context import ActorContext
 from app.shared.errors import AuthorizationError, NotFoundError, ValidationError
 
-
 _REDACTED_USER_KEYS = ("password", "otp_hash", "reset_token", "magic_token")
 
 

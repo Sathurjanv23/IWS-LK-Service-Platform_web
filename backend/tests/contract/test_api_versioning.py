@@ -1,14 +1,13 @@
 """Contract tests verifying /api/v1 endpoints and legacy backward compatibility."""
 
 import mongomock
-from bson import ObjectId
-from fastapi.testclient import TestClient
-
 from app.bootstrap.app_factory import create_app
 from app.bootstrap.providers import get_actor_context
 from app.core.settings import build_settings
 from app.database import get_db
 from app.shared.context import ActorContext
+from bson import ObjectId
+from fastapi.testclient import TestClient
 
 
 def test_v1_and_legacy_routes_compatibility():

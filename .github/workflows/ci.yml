@@ -54,6 +54,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
+      - name: Run Ruff Lint and Mypy Type Check
+        run: |
+          python -m ruff check app/core app/shared app/bootstrap app/api app/infrastructure app/modules tests/unit tests/integration tests/contract tests/security tests/architecture main.py
+          python -m mypy
+
       - name: Run Pytest Test Suite
         env:
           SECRET_KEY: test-secret-key-that-is-at-least-64-characters-long-for-ci-testing-purposes
