@@ -2,11 +2,17 @@
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import Optional, Tuple
+from typing import Dict, FrozenSet, Optional, Tuple
 
-from app.shared.errors import AuthorizationError, ConflictError, DomainRuleError, ValidationError
+from app.shared.errors import (
+    AuthorizationError,
+    ConflictError,
+    DomainRuleError,
+    InvalidStateTransitionError,
+    ValidationError,
+)
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -42,6 +48,91 @@ class AccountStatus(str, Enum):
     PENDING_VERIFICATION = "PendingVerification"
     ACTIVE = "Active"
     SUSPENDED = "Suspended"
+    DISABLED = "Disabled"
+
+    @classmethod
+    def parse(cls, raw: Optional[str]) -> "AccountStatus":
+        cleaned = (raw or "PendingVerification").strip()
+        aliases = {
+            "pending": cls.PENDING_VERIFICATION,
+            "pendingverification": cls.PENDING_VERIFICATION,
+            "pending_verification": cls.PENDING_VERIFICATION,
+            "active": cls.ACTIVE,
+            "suspended": cls.SUSPENDED,
+            "disabled": cls.DISABLED,
+        }
+        mapped = aliases.get(cleaned.lower())
+        if mapped is not None:
+            return mapped
+        raise ValidationError(f"Unsupported account status '{raw}'")
+
+
+_ALLOWED_STATUS_TRANSITIONS: Dict[AccountStatus, FrozenSet[AccountStatus]] = {
+    AccountStatus.PENDING_VERIFICATION: frozenset({
+        AccountStatus.ACTIVE,
+        AccountStatus.SUSPENDED,
+        AccountStatus.DISABLED,
+    }),
+    AccountStatus.ACTIVE: frozenset({
+        AccountStatus.SUSPENDED,
+        AccountStatus.DISABLED,
+    }),
+    AccountStatus.SUSPENDED: frozenset({
+        AccountStatus.ACTIVE,
+        AccountStatus.DISABLED,
+    }),
+    AccountStatus.DISABLED: frozenset({
+        AccountStatus.ACTIVE,
+    }),
+}
+
+
+@dataclass(frozen=True)
+class LoginThrottleState:
+    """Temporary login failure throttling separate from permanent account suspension."""
+
+    failed_attempts: int = 0
+    locked_until: Optional[datetime] = None
+    max_attempts: int = 5
+    lock_minutes: int = 15
+
+    @staticmethod
+    def _utc(ts: datetime) -> datetime:
+        return ts if ts.tzinfo is not None else ts.replace(tzinfo=timezone.utc)
+
+    def is_throttled(self, now: Optional[datetime] = None) -> bool:
+        if self.locked_until is None:
+            return False
+        current = self._utc(now or datetime.now(timezone.utc))
+        return self._utc(self.locked_until) > current
+
+    def remaining_seconds(self, now: Optional[datetime] = None) -> int:
+        if not self.is_throttled(now):
+            return 0
+        current = self._utc(now or datetime.now(timezone.utc))
+        locked = self._utc(self.locked_until)  # type: ignore[arg-type]
+        return max(1, int((locked - current).total_seconds()))
+
+    def record_failure(self, now: Optional[datetime] = None) -> "LoginThrottleState":
+        current = self._utc(now or datetime.now(timezone.utc))
+        attempts = max(0, self.failed_attempts) + 1
+        locked_until = self.locked_until
+        if attempts >= self.max_attempts:
+            locked_until = current + timedelta(minutes=self.lock_minutes)
+        return LoginThrottleState(
+            failed_attempts=attempts,
+            locked_until=locked_until,
+            max_attempts=self.max_attempts,
+            lock_minutes=self.lock_minutes,
+        )
+
+    def reset(self) -> "LoginThrottleState":
+        return LoginThrottleState(
+            failed_attempts=0,
+            locked_until=None,
+            max_attempts=self.max_attempts,
+            lock_minutes=self.lock_minutes,
+        )
 
 
 class HashScheme(str, Enum):
@@ -172,9 +263,12 @@ class UserEntity:
     credential: Optional[AuthCredential] = None
     external_identities: Tuple[ExternalIdentity, ...] = ()
     admin_role: Optional[str] = None
+    throttle: LoginThrottleState = field(default_factory=LoginThrottleState)
 
     def __post_init__(self) -> None:
         self.email = EmailAddress.parse(self.email).value
+        if isinstance(self.status, str) and not isinstance(self.status, AccountStatus):
+            self.status = AccountStatus.parse(self.status)
 
     @property
     def email_address(self) -> EmailAddress:
@@ -191,6 +285,41 @@ class UserEntity:
     def ensure_active(self) -> None:
         if self.status == AccountStatus.SUSPENDED:
             raise AuthorizationError("Your account has been suspended")
+        if self.status == AccountStatus.DISABLED:
+            raise AuthorizationError("Your account has been disabled")
+
+    def ensure_can_authenticate(self, now: Optional[datetime] = None) -> None:
+        """Enforce account lifecycle and temporary login throttling before credential issue."""
+        self.ensure_active()
+        if self.status == AccountStatus.PENDING_VERIFICATION or not self.verification.email_verified:
+            raise AuthorizationError("Please verify your email before logging in")
+        if self.throttle.is_throttled(now):
+            raise AuthorizationError("Account temporarily throttled due to failed login attempts")
+
+    def transition_status(self, target: AccountStatus, *, by_admin: bool = False) -> None:
+        """Transition account status cleanly while blocking automatic reactivation of suspended/disabled users."""
+        if self.status == target:
+            return
+        allowed = _ALLOWED_STATUS_TRANSITIONS.get(self.status, frozenset())
+        if target not in allowed:
+            raise InvalidStateTransitionError(
+                f"Cannot transition account from {self.status.value} to {target.value}"
+            )
+        if self.status in (AccountStatus.SUSPENDED, AccountStatus.DISABLED) and not by_admin:
+            raise AuthorizationError(
+                f"Account in {self.status.value} state cannot be automatically reactivated"
+            )
+        self.status = target
+
+    def activate_after_verification(self, *, at: Optional[datetime] = None, method: str = "otp") -> None:
+        """Complete email verification without automatically reactivating suspended or disabled accounts."""
+        if self.status in (AccountStatus.SUSPENDED, AccountStatus.DISABLED):
+            raise AuthorizationError(
+                f"Account in {self.status.value} state cannot be activated via verification"
+            )
+        self.verification = self.verification.mark_verified(at=at, method=method)
+        if self.status == AccountStatus.PENDING_VERIFICATION:
+            self.transition_status(AccountStatus.ACTIVE)
 
     def link_external_identity(self, identity: ExternalIdentity) -> None:
         """Bind a verified external provider identity without silent cross-subject overwrite."""
