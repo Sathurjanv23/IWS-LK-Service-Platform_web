@@ -57,7 +57,7 @@ jobs:
           python -m bandit -c pyproject.toml -r app main.py -f screen
 
       - name: Upload Bandit SAST Report
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: bandit-sast-report
@@ -84,7 +84,7 @@ jobs:
           python -m pytest -p no:cacheprovider -v --cov=app --cov-report=term-missing --cov-report=xml:coverage.xml
 
       - name: Upload Backend Coverage Report
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: backend-coverage-xml
@@ -199,7 +199,7 @@ jobs:
           (cd e2e && npm run test:e2e)
 
       - name: Upload Playwright Failure Artifacts
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: playwright-e2e-artifacts

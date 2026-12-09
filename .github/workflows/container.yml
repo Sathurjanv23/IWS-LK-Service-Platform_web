@@ -70,7 +70,7 @@ jobs:
           sha256sum -c provenance-sha256-checksums.txt
 
       - name: Upload Trivy, SBOM, and SHA-256 Provenance Reports
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: trivy-and-sbom-provenance
@@ -108,7 +108,7 @@ jobs:
           python3 scripts/evaluate-zap-report.py zap-reports/zap-backend-report.json zap-reports/zap-frontend-report.json
 
       - name: Upload OWASP ZAP DAST Reports
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: owasp-zap-dast-reports
