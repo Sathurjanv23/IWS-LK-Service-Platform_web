@@ -8,7 +8,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional, Tuple
 from uuid import uuid4
 
-from app.modules.identity.session_domain import DeviceMetadata, SessionEntity
+from app.modules.identity.domain import AccountStatus
+from app.modules.identity.repositories import IdentitySecurityRepository
+from app.modules.identity.session_domain import (
+    DeviceMetadata,
+    SessionEntity,
+    SessionRevocationReason,
+)
 from app.modules.identity.session_repositories import (
     RotationOutcome,
     SessionRepository,
@@ -146,3 +152,99 @@ class SessionLifecycleService:
             raise AuthenticationError("Refresh token reuse detected; session family revoked")
 
         raise AuthenticationError("Invalid or expired refresh session")
+
+
+class SessionRevocationService:
+    """Coordinated single-session, bulk-device, credential-change, and account-lock revocation."""
+
+    def __init__(
+        self,
+        sessions: SessionRepository,
+        identity_security: IdentitySecurityRepository,
+    ) -> None:
+        self._sessions = sessions
+        self._identity_security = identity_security
+
+    def revoke_single_session(
+        self,
+        *,
+        session_id: str,
+        user_id: Optional[str] = None,
+        reason: SessionRevocationReason = SessionRevocationReason.LOGOUT,
+        now: Optional[datetime] = None,
+    ) -> bool:
+        ref = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        return self._sessions.revoke_session(
+            session_id,
+            user_id=user_id,
+            now=ref,
+            reason=reason,
+        )
+
+    def revoke_other_sessions(
+        self,
+        *,
+        user_id: str,
+        current_session_id: str,
+        now: Optional[datetime] = None,
+    ) -> int:
+        ref = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        return self._sessions.revoke_all_for_user(
+            user_id,
+            now=ref,
+            reason=SessionRevocationReason.LOGOUT_ALL,
+            except_session_id=current_session_id,
+        )
+
+    def revoke_all_sessions(
+        self,
+        *,
+        user_id: str,
+        reason: SessionRevocationReason,
+        except_session_id: Optional[str] = None,
+        now: Optional[datetime] = None,
+    ) -> int:
+        ref = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        count = self._sessions.revoke_all_for_user(
+            user_id,
+            now=ref,
+            reason=reason,
+            except_session_id=except_session_id,
+        )
+        if except_session_id is None:
+            self._identity_security.set_tokens_valid_after(user_id, valid_after=ref)
+        return count
+
+    def revoke_on_credential_change(
+        self,
+        *,
+        user_id: str,
+        reason: SessionRevocationReason = SessionRevocationReason.CREDENTIAL_CHANGE,
+        keep_session_id: Optional[str] = None,
+        now: Optional[datetime] = None,
+    ) -> int:
+        return self.revoke_all_sessions(
+            user_id=user_id,
+            reason=reason,
+            except_session_id=keep_session_id,
+            now=now,
+        )
+
+    def revoke_on_account_lock(
+        self,
+        *,
+        user_id: str,
+        target_status: AccountStatus,
+        now: Optional[datetime] = None,
+    ) -> int:
+        reason = (
+            SessionRevocationReason.ACCOUNT_DISABLED
+            if target_status == AccountStatus.DISABLED
+            else SessionRevocationReason.ACCOUNT_SUSPENDED
+        )
+        return self.revoke_all_sessions(
+            user_id=user_id,
+            reason=reason,
+            except_session_id=None,
+            now=now,
+        )

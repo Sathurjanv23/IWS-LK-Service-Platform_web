@@ -43,6 +43,7 @@ _PROTECTED_PROFILE_FIELDS = frozenset(
         "failed_login_attempts",
         "login_locked_until",
         "last_login_at",
+        "tokens_valid_after",
         "mfa_enabled",
         "mfa_secret_enc",
         "recovery_codes",
@@ -469,5 +470,24 @@ class MongoUserRepository:
                 return_document=ReturnDocument.AFTER,
             )
             return _serialize_doc(updated)
+        except PyMongoError as exc:
+            raise translate_mongo_error(exc) from exc
+
+    def set_tokens_valid_after(self, user_id: str, *, valid_after: datetime) -> bool:
+        oid = _to_object_id(user_id)
+        if not oid:
+            return False
+        utc_ts = _utc(valid_after) or datetime.now(timezone.utc)
+        try:
+            res = self._col.update_one(
+                {"_id": oid},
+                {
+                    "$set": {
+                        "tokens_valid_after": utc_ts,
+                        "updated_at": utc_ts,
+                    }
+                },
+            )
+            return bool(res.matched_count == 1)
         except PyMongoError as exc:
             raise translate_mongo_error(exc) from exc

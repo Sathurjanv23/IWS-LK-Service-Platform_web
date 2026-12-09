@@ -118,6 +118,8 @@ class IdentitySecurityRepository(Protocol):
         reason: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]: ...
 
+    def set_tokens_valid_after(self, user_id: str, *, valid_after: datetime) -> bool: ...
+
 
 @runtime_checkable
 class IdentityRepository(
