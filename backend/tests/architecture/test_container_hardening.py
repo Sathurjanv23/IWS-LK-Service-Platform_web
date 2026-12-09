@@ -25,3 +25,10 @@ def test_docker_compose_isolates_internal_database_network():
     assert "internal: true" in compose
     assert "service_healthy" in compose
     assert "/health/ready" in compose
+
+
+def test_ci_enforces_trivy_container_and_iac_scanning():
+    ci = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "trivy config ." in ci
+    assert "trivy image " in ci
+    assert "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6" in ci

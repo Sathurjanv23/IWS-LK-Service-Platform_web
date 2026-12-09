@@ -311,6 +311,39 @@ jobs:
           test "$BACKEND_UID" != "0"
           test "$FRONTEND_UID" != "0"
 
+      - name: Install Pinned Trivy v0.77.0 (SHA-256 Verified)
+        run: |
+          set -euo pipefail
+          curl -sSL -o trivy.tar.gz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz" | sha256sum -c -
+          tar -xzf trivy.tar.gz trivy
+          sudo mv trivy /usr/local/bin/trivy
+          rm -f trivy.tar.gz
+          trivy --version
+
+      - name: Scan Dockerfiles and Compose IaC With Trivy
+        run: |
+          trivy config . --scanners misconfig --severity HIGH,CRITICAL --format json -o trivy-iac-report.json
+          trivy config . --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 --table-mode summary
+
+      - name: Scan Built Container Images With Trivy
+        run: |
+          trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --format json -o trivy-backend-report.json iws-backend:ci-test
+          trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --format json -o trivy-frontend-report.json iws-frontend:ci-test
+          trivy image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 iws-backend:ci-test
+          trivy image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 iws-frontend:ci-test
+
+      - name: Upload Trivy Container and IaC Reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trivy-security-reports
+          path: |
+            trivy-iac-report.json
+            trivy-backend-report.json
+            trivy-frontend-report.json
+          retention-days: 14
+
       - name: Verify Full Docker Compose Runtime Stack
         run: |
           set -euo pipefail
