@@ -47,6 +47,9 @@ def test_nginx_and_backend_security_baseline_headers():
     assert "X-Frame-Options" in nginx_conf
     assert "Referrer-Policy" in nginx_conf
     assert "Permissions-Policy" in nginx_conf
+    assert "Content-Security-Policy" in nginx_conf
+    assert "frame-ancestors 'self'" in nginx_conf
+    assert "object-src 'none'" in nginx_conf
 
     client = TestClient(app)
     res = client.get("/health/live")
