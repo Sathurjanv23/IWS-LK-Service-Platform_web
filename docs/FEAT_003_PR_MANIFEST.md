@@ -1,39 +1,49 @@
-# FEAT-003 Pull Request Manifest
+# FEAT-003 Pull Request & Manual Merge Manifest
 
 **Starting `origin/main` SHA:** `01f7558d247e22ee8df237ec191a092d29867efe`  
-**Current `origin/main` SHA (after manual merges #37–#48):** `935301c`  
+**Current `origin/main` SHA:** `935301cb574bb9eca6df11539a0cda7eed305d66` (`PR #37` only; PRs `#38–#48` merged into predecessor feature branches rather than `main`)  
+**Repository Merge Settings:** Merge commits (`mergeCommitAllowed: true`), squash, and rebase all permitted. To preserve all original commits cleanly without intermediate broken states on `main`, use **Create a merge commit** in the Safe Merge Position order below. **Do not auto-merge or auto-close PRs.**
 
-| PR # | Branch | Target | Head SHA | Scope | Status |
-| --- | --- | --- | --- | --- | --- |
-| #37 | `feat/003-01-baseline-preflight` | `main` | `078295f` | Inc 001: Preflight & planning | `MERGED` |
-| #38 | `feat/003-02-development-environment` | `01` | `629a16a` | Inc 002: Dev setup & dependency split | `MERGED` |
-| #39 | `feat/003-03-database-test-infrastructure` | `02` | `264bc87` | Inc 003: Mongo isolation & markers | `MERGED` |
-| #40 | `feat/003-04-frontend-dependency-security` | `03` | `0b99717` | Inc 004: Safe npm audit fix (`0` vulns) | `MERGED` |
-| #41 | `feat/003-05-python-dependency-security` | `04` | `dc3b9e1` | Inc 005: `pip-audit` remediation (`24 -> 2`) | `MERGED` |
-| #42 | `feat/003-06-backend-quality` | `05` | `8083664` | Inc 006: Ruff, Mypy ratchet & warning fix | `MERGED` |
-| #43 | `feat/003-07-frontend-quality` | `06` | `4e8f04a` | Inc 007: Resolved 18 ESLint warnings | `MERGED` |
-| #44 | `feat/003-08-secret-scanning` | `07` | `b06dd6b` | Inc 008: Gitleaks v8.24.2 & self-tests | `MERGED` |
-| #45 | `feat/003-09-sast-security` | `08` | `17e8aa9` | Inc 009: Bandit SAST & `B110` fix | `MERGED` |
-| #46 | `feat/003-10-sca-security` | `09` | `02cedcf` | Inc 010: SCA gate & exception register | `MERGED` |
-| #47 | `feat/003-11-testing-coverage` | `10` | `60d7113` | Inc 011: Pytest (`60%`) & Node coverage | `MERGED` |
-| #48 | `feat/003-12-api-contract-testing` | `11` | `a1b02de` | Inc 012: 189 OpenAPI contract checks | `MERGED` |
-| #49 | `feat/003-13-e2e-testing` | `12` | `dfd94c6` | Inc 013: Playwright Chromium suite | `OPEN` (`e2e-ci` missing mongo fixed in `#50`) |
-| #50 | `feat/003-13-e2e-ci-remediation` | `13` | `08c2c9e` | Inc 013b: Added `mongo:7` service to `e2e-ci` | `OPEN` (`PASS` 5/5 jobs) |
-| #51 | `feat/003-14-container-verification` | `13b` | `9698df3` | Inc 014: Docker runtime Compose gate | `OPEN` (`PASS` 6/6 jobs) |
-| #52 | `feat/003-15-container-security` | `14` | `7720e7c` | Inc 015: Trivy v0.77.0 container/IaC gate | `OPEN` (CLI flag fixed in `#53`) |
-| #53 | `feat/003-15-trivy-flag-fix` | `15` | `502c2a4` | Inc 015b: Fixed `trivy config` CLI flags | `OPEN` (`DS-0002` fixed in `#54`) |
-| #54 | `feat/003-15-dockerfile-user-fix` | `15b` | `0fdbb15` | Inc 015c: Added `USER 101` in frontend Dockerfile | `OPEN` (Alpine CVEs fixed in `#55`) |
-| #55 | `feat/003-15-container-cve-fix` | `15c` | `acd27fa` | Inc 015d: Patched OS & `setuptools` CVEs | `OPEN` (`PASS` 6/6 jobs) |
-| #56 | `feat/003-16-supply-chain-sbom` | `15d` | `edad34f` | Inc 016: SHA-pinned Actions & SBOMs | `OPEN` (`PASS` 6/6 jobs) |
-| #57 | `feat/003-17-dast-security` | `16` | `dae502a` | Inc 017: OWASP ZAP DAST baseline gate | `OPEN` (ZAP `20020` fixed in `#59`) |
-| #59 | `feat/003-17-dast-nginx-fix` | `17` | `ddb1d00` | Inc 017b: Nginx `1.31.7-alpine` + `server_tokens off` | `OPEN` (`PASS` 6/6 jobs) |
-| #60 | `feat/003-18-dependabot-governance` | `17b` | `5d8c7f7` | Inc 018: Dependabot 5 ecosystems | `OPEN` (`PASS` 6/6 jobs) |
-| #61 | `feat/003-19-ci-orchestration` | `18` | `fc8735b` | Inc 019: Modular CI/Security/Container workflows | `OPEN` (`PASS` 6/6 jobs) |
-| #62 | `feat/003-20-repository-governance` | `19` | `66c1bbc` | Inc 020: CODEOWNERS, PR template, SECURITY.md | `OPEN` (`PASS` 6/6 jobs) |
-| #63 | `feat/003-21-staging-deployment` | `20` | `ab4fcc9` | Inc 021: Env matrix, smoke check, staging gate | `OPEN` (`PASS` 6/6 jobs) |
-| #64 | `feat/003-22-release-rollback` | `21` | `4dee6f3` | Inc 022: Semantic release workflow & rollback | `OPEN` (CI running/passing) |
-| #66 | `feat/003-23-devsecops-docs` | `22` | `4c56857` | Inc 023: Complete `docs/devsecops/` suite | `OPEN` (CI running/passing) |
-| #67 | `feat/003-24-final-verification` | `23` | Pending commit | Inc 024: Final closure & verification reports | Pending push |
-| #68 | `feat/003-24-final-verification` | `main` | Pending commit | Cumulative Integration PR for FEAT-003 | Pending push |
+## Complete FEAT-003 PR Inventory (`#37–#72` + Final Doc Closure)
 
-> **Superseded Duplicate PRs (Not Auto-Closed per Policy):** `#58` (`feat/003-04-frontend-dependency-security -> main`, superseded by merged `#40`) and `#65` (`feat/003-08-secret-scanning -> main`, superseded by merged `#44`).
+| PR # | URL | Branch | Head SHA | Target Branch | CI Status | Mergeability | Classification / Dependency Relationship | Action / Safe Merge Position |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| #37 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/37 | `feat/003-01-baseline-preflight` | `078295f` | `main` | Prior Triggered | `MERGED` | Already merged into `main` (`935301c`) | Already in `main` |
+| #38 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/38 | `feat/003-02-development-environment` | `629a16a` | `feat/003-01-baseline-preflight` | Prior Triggered | `MERGED` (stack only) | Merged into `01` (`fd6802e`); ancestor of `#50–#72` | Included via `#50` (not in `main` yet) |
+| #39 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/39 | `feat/003-03-database-test-infrastructure` | `264bc87` | `feat/003-02-development-environment` | Prior Triggered | `MERGED` (stack only) | Merged into `02` (`e0ef288`); ancestor of `#50–#72` | Included via `#50` (not in `main` yet) |
+| #40 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/40 | `feat/003-04-frontend-dependency-security` | `0b99717` | `feat/003-03-database-test-infrastructure` | Prior Triggered | `MERGED` (stack only) | Merged into `03` (`3225759`); ancestor of `#50–#72` | Included via `#50` (not in `main` yet) |
+| #41 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/41 | `feat/003-05-python-dependency-security` | `dc3b9e1` | `feat/003-04-frontend-dependency-security` | **PASS** | `MERGED` (stack only) | Merged into `04` (`03b4ca9`); ancestor of `#50–#72` | Included via `#50` (not in `main` yet) |
+| #42 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/42 | `feat/003-06-backend-quality` | `8083664` | `feat/003-05-python-dependency-security` | **PASS** | `MERGED` (stack only) | Merged into `05` (`a4d4cdc`); ancestor of `#50–#72` | Included via `#50` (not in `main` yet) |
+| #43 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/43 | `feat/003-07-frontend-quality` | `4e8f04a` | `feat/003-06-backend-quality` | **PASS** | `MERGED` (stack only) | Merged into `06` (`f732a20`); ancestor of `#50–#72` | Included via `#50` (not in `main` yet) |
+| #44 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/44 | `feat/003-08-secret-scanning` | `b06dd6b` | `feat/003-07-frontend-quality` | **PASS** | `MERGED` (stack only) | Merged into `07` (`f730e8a`); ancestor of `#50–#72` | Included via `#50` (not in `main` yet) |
+| #45 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/45 | `feat/003-09-sast-security` | `17e8aa9` | `feat/003-08-secret-scanning` | **PASS** | `MERGED` (stack only) | Merged into `08` (`7fad44e`); ancestor of `#50–#72` | Included via `#50` (not in `main` yet) |
+| #46 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/46 | `feat/003-10-sca-security` | `02cedcf` | `feat/003-09-sast-security` | **PASS** | `MERGED` (stack only) | Merged into `09` (`4d7b4e2`); ancestor of `#50–#72` | Included via `#50` (not in `main` yet) |
+| #47 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/47 | `feat/003-11-testing-coverage` | `60d7113` | `feat/003-10-sca-security` | **PASS** | `MERGED` (stack only) | Merged into `10` (`e31e7f1`); ancestor of `#50–#72` | Included via `#50` (not in `main` yet) |
+| #48 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/48 | `feat/003-12-api-contract-testing` | `a1b02de` | `feat/003-11-testing-coverage` | **PASS** | `MERGED` (stack only) | Merged into `11` (`73b4e65`); ancestor of `#50–#72` | Included via `#50` (not in `main` yet) |
+| #49 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/49 | `feat/003-13-e2e-testing` | `dfd94c6` | `feat/003-12-api-contract-testing` | **FAIL** (`4/5`, `e2e-ci`) | `MERGEABLE/UNSTABLE` | Failing checks (`mongo:7` missing); superseded by `#50` | **Close without merging** |
+| #50 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/50 | `feat/003-13-e2e-ci-remediation` | `08c2c9e` | `main` (retargeted) | **PASS** (`5/5`) | `MERGEABLE/CLEAN` | Open & merge-ready; carries `#38–#50` cleanly | **Safe Merge #1** |
+| #51 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/51 | `feat/003-14-container-verification` | `9698df3` | `main` (retargeted) | **PASS** (`6/6`) | `MERGEABLE/CLEAN` | Open & merge-ready; depends on `#50` | **Safe Merge #2** |
+| #52 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/52 | `feat/003-15-container-security` | `7720e7c` | `feat/003-14-container-verification` | **FAIL** (`5/6`, Trivy) | `MERGEABLE/UNSTABLE` | Failing checks; superseded by `#55` | **Close without merging** |
+| #53 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/53 | `feat/003-15-trivy-flag-fix` | `502c2a4` | `feat/003-15-container-security` | **FAIL** (`5/6`, `DS-0002`) | `MERGEABLE/UNSTABLE` | Failing checks; superseded by `#55` | **Close without merging** |
+| #54 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/54 | `feat/003-15-dockerfile-user-fix` | `0fdbb15` | `feat/003-15-trivy-flag-fix` | **FAIL** (`5/6`, Alpine) | `MERGEABLE/UNSTABLE` | Failing checks; superseded by `#55` | **Close without merging** |
+| #55 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/55 | `feat/003-15-container-cve-fix` | `acd27fa` | `main` (retargeted) | **PASS** (`6/6`) | `MERGEABLE/CLEAN` | Open & merge-ready; carries `#52–#55` cleanly | **Safe Merge #3** |
+| #56 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/56 | `feat/003-16-supply-chain-sbom` | `edad34f` | `main` (retargeted) | **PASS** (`6/6`) | `MERGEABLE/CLEAN` | Open & merge-ready; depends on `#55` | **Safe Merge #4** |
+| #57 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/57 | `feat/003-17-dast-security` | `dae502a` | `feat/003-16-supply-chain-sbom` | **FAIL** (`5/6`, ZAP) | `MERGEABLE/UNSTABLE` | Failing checks (`20020 High`); superseded by `#59` | **Close without merging** |
+| #58 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/58 | `feat/003-04-frontend-dependency-security` | `03b4ca9` | `main` | **PASS** (`3/3`) | `MERGEABLE/CLEAN` | **Duplicate** (`03b4ca9` tree = `#41` `dc3b9e1`) | **Close without merging** |
+| #59 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/59 | `feat/003-17-dast-nginx-fix` | `ddb1d00` | `main` (retargeted) | **PASS** (`6/6`) | `MERGEABLE/CLEAN` | Open & merge-ready; carries `#57 + #59` cleanly | **Safe Merge #5** |
+| #60 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/60 | `feat/003-18-dependabot-governance` | `5d8c7f7` | `main` (retargeted) | **PASS** (`6/6`) | `MERGEABLE/CLEAN` | Open & merge-ready; depends on `#59` | **Safe Merge #6** |
+| #61 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/61 | `feat/003-19-ci-orchestration` | `fc8735b` | `main` (retargeted) | **PASS** (`6/6`) | `MERGEABLE/CLEAN` | Open & merge-ready; depends on `#60` | **Safe Merge #7** |
+| #62 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/62 | `feat/003-20-repository-governance` | `66c1bbc` | `main` (retargeted) | **PASS** (`6/6`) | `MERGEABLE/CLEAN` | Open & merge-ready; depends on `#61` | **Safe Merge #8** |
+| #63 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/63 | `feat/003-21-staging-deployment` | `ab4fcc9` | `main` (retargeted) | **PASS** (`6/6`) | `MERGEABLE/CLEAN` | Open & merge-ready; depends on `#62` | **Safe Merge #9** |
+| #64 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/64 | `feat/003-22-release-rollback` | `4dee6f3` | `main` (retargeted) | **PASS** (`6/6`) | `MERGEABLE/CLEAN` | Open & merge-ready; depends on `#63` | **Safe Merge #10** |
+| #65 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/65 | `feat/003-08-secret-scanning` | `7fad44e` | `main` | **PASS** (`3/3`) | `MERGEABLE/CLEAN` | **Duplicate** (`7fad44e` tree = `#45` `17e8aa9`) | **Close without merging** |
+| #66 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/66 | `feat/003-23-devsecops-docs` | `4c56857` | `main` (retargeted) | **PASS** (`6/6`) | `MERGEABLE/CLEAN` | Open & merge-ready; depends on `#64` | **Safe Merge #11** |
+| #67 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/67 | `feat/003-24-final-verification` | `2626f4c` | `feat/003-23-devsecops-docs` | **PASS** (`6/6`) | `MERGEABLE/CLEAN` | **Duplicate head / non-main base** (`2626f4c` == `#68`) | **Close without merging** |
+| #68 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/68 | `feat/003-24-final-verification` | `2626f4c` | `main` | **PASS** (`12/12`) | `MERGEABLE/CLEAN` | Open & merge-ready; depends on `#66` | **Safe Merge #12** |
+| #69 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/69 | `feat/003-25-backend-container-setuptools-cve` | `02c858f` | `main` | **PASS** (`6/6`) | `MERGEABLE/CLEAN` | Corrective #1 (strip `pip`/`setuptools` for `CVE-2025-47273`) | **Safe Merge #13** |
+| #70 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/70 | `feat/003-26-frontend-csp-header` | `7dc9e8c` | `main` | **PASS** (`6/6`) | `MERGEABLE/CLEAN` | Corrective #2 (Nginx CSP for ZAP `10038`) | **Safe Merge #14** |
+| #71 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/71 | `feat/003-27-backend-security-headers` | `c2cac22` | `main` | **PASS** (`6/6`) | `MERGEABLE/CLEAN` | Corrective #3 (`SecurityHeadersMiddleware` for ZAP `10020`/`10038`) | **Safe Merge #15** |
+| #72 | https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web/pull/72 | `feat/003-28-exception-approval-governance` | `6231758` | `main` | **PASS** (`6/6`) | `MERGEABLE/CLEAN` | Corrective #4 (`PENDING_OWNER_APPROVAL`, checksum/Windows docs) | **Safe Merge #16** |
+| Pending | See `feat/003-29-final-assurance-docs` | `feat/003-29-final-assurance-docs` | Final doc PR | `main` | Run upon publish | Cumulative tip | Final documentation & assurance closure PR | **Safe Merge #17** |
+
+> Note: Merging `Safe Merge #17` (final doc PR on `feat/003-29-final-assurance-docs`) via **Create a merge commit** after `#1`–`#16` keeps full per-increment PR merge history in `main`; alternatively, merging `#17` alone also brings all commits `#38–#72+doc` into `main` in a single cumulative merge without any intermediate failing revisions. Close `#49`, `#52`, `#53`, `#54`, `#57`, `#58`, `#65`, and `#67` manually without merging.
