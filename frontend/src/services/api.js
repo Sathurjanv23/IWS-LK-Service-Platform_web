@@ -139,7 +139,8 @@ async function request(url, options = {}, fallbackMessage = "Request failed") {
   } catch (error) {
     if (error instanceof TypeError) {
       throw new Error(
-        `Cannot reach the backend at ${API_BASE}. Make sure FastAPI is running.`
+        `Cannot reach the backend at ${API_BASE}. Make sure FastAPI is running.`,
+        { cause: error }
       );
     }
     throw error;
