@@ -16,11 +16,15 @@ import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
-from app.database import users_collection, tokens_collection
+from app.config import settings as default_settings
+from app.core.settings import EnterpriseSettings
+from app.database import db_manager as default_db_manager
+from app.database import tokens_collection, users_collection
+from app.infrastructure.security.session_issuer import issue_login_session
 from app.schemas.user_schema import (
     RegisterSchema, LoginSchema, VerifyOtpSchema, ResendOtpSchema,
     MagicLinkRequestSchema, MagicLinkVerifySchema,
@@ -34,13 +38,13 @@ from app.utils.auth import (
     get_current_user,
 )
 from app.utils.helpers import serialize_user, send_email
-from app.config import settings
 from app.modules.identity.domain import HashScheme
 from app.services.otp_auth_service import register as secure_register
 from app.services.otp_auth_service import verify as secure_verify
 from app.services.otp_auth_service import resend as secure_resend
 
 logger = logging.getLogger(__name__)
+settings = default_settings
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 limiter = Limiter(key_func=get_remote_address)
@@ -134,9 +138,27 @@ def _cas_rehash_password_if_needed(
     return False
 
 
+def _resolve_active_settings(request: Request) -> EnterpriseSettings:
+    if settings is not default_settings:
+        return settings
+    app_obj = getattr(request, "app", None)
+    state_obj = getattr(app_obj, "state", None)
+    app_cfg = getattr(state_obj, "settings", None)
+    if isinstance(app_cfg, EnterpriseSettings):
+        return app_cfg
+    return settings
+
+
+def _resolve_active_db():
+    db_obj = getattr(users_collection, "database", None)
+    if db_obj is not None:
+        return db_obj
+    return default_db_manager.get_database()
+
+
 # ── LOGIN ─────────────────────────────────────────────────────────────────────
 @router.post("/login")
-def login_user(data: LoginSchema):
+def login_user(data: LoginSchema, request: Request, response: Response):
     email = str(data.email).strip().lower()
     user = users_collection.find_one({"email": email})
     stored_hash = user.get("password", "") if user else ""
@@ -165,15 +187,23 @@ def login_user(data: LoginSchema):
         verification.needs_rehash,
     )
 
-    token = create_access_token(
-        user_id=str(user["_id"]),
-        email=user["email"],
+    active_cfg = _resolve_active_settings(request)
+    issued = issue_login_session(
+        request,
+        response,
+        user=user,
         role=user["role"],
+        cfg=active_cfg,
+        db=_resolve_active_db(),
+        amr=("pwd",),
     )
     return {
         "message": "Login successful",
-        "token": token,
-        "access_token": token,
+        "token": issued.access_token,
+        "access_token": issued.access_token,
+        "token_type": issued.scheme,
+        "expires_in": issued.expires_in,
+        "session_id": issued.session_id,
         "user": serialize_user(user),
     }
 
@@ -216,21 +246,34 @@ def send_magic_link(data: MagicLinkRequestSchema):
 
 # ── VERIFY MAGIC LINK ────────────────────────────────────────────────────────
 @router.post("/verify-magic-link")
-def verify_magic_link(data: MagicLinkVerifySchema):
+def verify_magic_link(data: MagicLinkVerifySchema, request: Request, response: Response):
     record = _consume_token(data.token.strip(), "magic")
     user = users_collection.find_one({"email": record["email"]})
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    magic_status = str(user.get("status") or "")
+    if magic_status == "Suspended":
+        raise HTTPException(status_code=403, detail="Your account has been suspended. Contact support.")
+    if magic_status == "Disabled":
+        raise HTTPException(status_code=403, detail="Your account has been disabled. Contact support.")
 
-    token = create_access_token(
-        user_id=str(user["_id"]),
-        email=user["email"],
+    active_cfg = _resolve_active_settings(request)
+    issued = issue_login_session(
+        request,
+        response,
+        user=user,
         role=user["role"],
+        cfg=active_cfg,
+        db=_resolve_active_db(),
+        amr=("magic_link",),
     )
     return {
         "message": "Magic link login successful",
-        "token": token,
-        "access_token": token,
+        "token": issued.access_token,
+        "access_token": issued.access_token,
+        "token_type": issued.scheme,
+        "expires_in": issued.expires_in,
+        "session_id": issued.session_id,
         "user": serialize_user(user),
     }
 
@@ -288,7 +331,7 @@ def reset_password(data: ResetPasswordSchema):
 
 # ── ADMIN AUTHENTICATION ──────────────────────────────────────────────────────
 @router.post("/admin/login")
-def admin_login(data: AdminLoginSchema):
+def admin_login(data: AdminLoginSchema, request: Request, response: Response):
     """
     Dedicated secure login for administrators (SUPER_ADMIN, ADMIN, SUPPORT_ADMIN, VERIFICATION_ADMIN).
     Enforces server-side stored role check, account lockout protection, and audit logging.
@@ -370,10 +413,15 @@ def admin_login(data: AdminLoginSchema):
     )
 
     admin_role = str(user.get("admin_role") or user.get("role") or "ADMIN").upper()
-    token = create_access_token(
-        user_id=str(user["_id"]),
-        email=user["email"],
-        role="ADMIN",
+    active_cfg = _resolve_active_settings(request)
+    issued = issue_login_session(
+        request,
+        response,
+        user=user,
+        role=str("ADMIN"),
+        cfg=active_cfg,
+        db=_resolve_active_db(),
+        amr=("pwd",),
     )
 
     # Record successful login in audit log
@@ -383,13 +431,17 @@ def admin_login(data: AdminLoginSchema):
         "action": "ADMIN_LOGIN_SUCCESS",
         "email": email,
         "role": admin_role,
+        "session_id": issued.session_id,
         "created_at": now,
     })
 
     return {
         "message": "Admin authentication successful",
-        "token": token,
-        "access_token": token,
+        "token": issued.access_token,
+        "access_token": issued.access_token,
+        "token_type": issued.scheme,
+        "expires_in": issued.expires_in,
+        "session_id": issued.session_id,
         "user": {
             **serialize_user(user),
             "admin_role": admin_role,

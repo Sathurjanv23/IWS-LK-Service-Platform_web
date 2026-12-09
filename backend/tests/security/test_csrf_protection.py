@@ -98,3 +98,14 @@ def test_pure_bearer_post_without_cookies_passes_and_safe_get_skips_csrf():
     client.cookies.set("iws_refresh", "refresh-cookie-value")
     get_resp = client.get("/_csrf-probe", headers={"Origin": "https://evil.example"})
     assert get_resp.status_code == 200
+
+
+def test_pre_auth_login_enforces_origin_even_without_double_submit():
+    client = TestClient(main_app)
+    evil_login = client.post(
+        "/auth/login",
+        json={"email": "a@example.com", "password": "wrong-password"},
+        headers={"Origin": "https://evil.example"},
+    )
+    assert evil_login.status_code == 403
+    assert evil_login.json()["code"] == "csrf_validation_failed"
