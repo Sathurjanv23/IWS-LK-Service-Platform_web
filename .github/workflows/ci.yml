@@ -356,7 +356,7 @@ jobs:
             provenance-sha256-checksums.txt
           retention-days: 14
 
-      - name: Verify Full Docker Compose Runtime Stack
+      - name: Verify Full Docker Compose Runtime Stack and Run Controlled OWASP ZAP DAST
         run: |
           set -euo pipefail
           trap 'docker compose logs --no-color || true; docker compose down -v --remove-orphans || true' EXIT
@@ -366,3 +366,23 @@ jobs:
           STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:5173/)
           echo "Frontend container HTTP status: $STATUS"
           test "$STATUS" = "200"
+
+          mkdir -p zap-reports
+          chmod 777 zap-reports
+          docker run --rm --network host -v "${PWD}/zap-reports:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
+            -t http://127.0.0.1:8000/docs -I -m 1 \
+            -J zap-backend-report.json -r zap-backend-report.html
+          docker run --rm --network host -v "${PWD}/zap-reports:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
+            -t http://127.0.0.1:5173/ -I -m 1 \
+            -J zap-frontend-report.json -r zap-frontend-report.html
+          python3 scripts/evaluate-zap-report.py zap-reports/zap-backend-report.json zap-reports/zap-frontend-report.json
+
+      - name: Upload OWASP ZAP DAST Reports
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: owasp-zap-dast-reports
+          path: zap-reports/
+          retention-days: 14
