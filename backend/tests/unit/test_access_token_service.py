@@ -25,7 +25,7 @@ def test_access_token_service_default_15m_claims_and_kid():
     assert cfg.ACCESS_TOKEN_EXPIRE_MINUTES == 15
 
     svc = AccessTokenService(cfg.auth)
-    now = datetime(2026, 12, 9, 15, 0, 0, tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc).replace(microsecond=0)
     token = svc.create_access_token(
         "user-1",
         "user@iws.lk",
