@@ -24,4 +24,4 @@ No active Python or npm dependency security exceptions remain (`exceptions: []` 
 | Finding ID | Description | Status | Production Gate Impact | Owner |
 | --- | --- | --- | --- | --- |
 | `SEC-001` | Historical Google OAuth client secret exposure in pre-FEAT-001 Git commits (plaintexts removed from current tree in PR #2) | **PENDING OWNER ROTATION** | **PRODUCTION DEPLOYMENT BLOCKED** until revoked/rotated in Google Cloud Console | Repository Owner |
-| `SEC-005` | Legacy `bcrypt` 72-byte password truncation behavior | Tracked in `FEAT-004` | Assigned to password policy & Argon2id migration tasks (`013`–`016`) | Auth Engineering |
+| `SEC-005` | Legacy `bcrypt` 72-byte password truncation behavior | **REMEDIATED IN TASK 015 (Argon2id primary, explicit <=72B legacy verification without truncation)** | Resolved for new/upgraded hashes; automatic CAS rehash wired in Task `016` | Auth Engineering |

@@ -1,7 +1,7 @@
 """
-Authentication utilities: password hashing, JWT creation/verification,
-FastAPI dependencies for the authenticated current user and role enforcement.
-Uses PyJWT[crypto] exclusively — python-jose and ecdsa have been removed.
+Authentication utilities: Argon2id/legacy-bcrypt password verification, JWT
+creation/verification, and FastAPI dependencies for the authenticated current user.
+Uses PyJWT[crypto] and argon2-cffi exclusively — python-jose and ecdsa removed.
 """
 
 import logging
@@ -15,31 +15,34 @@ from app.infrastructure.security.jwt_service import (
     DecodedToken,
     TokenUse,
 )
+from app.infrastructure.security.password_service import (
+    CompositePasswordService,
+    PasswordVerificationResult,
+)
 from app.shared.errors import AuthenticationError
 from bson import ObjectId
 from bson.errors import InvalidId
 from fastapi import Depends, Header, HTTPException
-from passlib.context import CryptContext
 
 logger = logging.getLogger(__name__)
 
-# ── Password hashing ──────────────────────────────────────────────────────────
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+# ── Password hashing & explicit SEC-005 legacy verification ──────────────────
+_password_service = CompositePasswordService()
 
 
 def hash_password(password: str) -> str:
-    password = password.strip()
-    # bcrypt silently truncates at 72 bytes — enforce limit explicitly
-    if len(password.encode("utf-8")) > 72:
-        password = password[:72]
-    return pwd_context.hash(password)
+    """Hash a UTF-8 password with Argon2id without 72-byte truncation."""
+    return _password_service.hash_password(password)
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    plain = plain.strip()
-    if len(plain.encode("utf-8")) > 72:
-        plain = plain[:72]
-    return pwd_context.verify(plain, hashed)
+    """Verify Argon2id or legacy <=72-byte bcrypt credential without truncation."""
+    return _password_service.verify(plain, hashed).valid
+
+
+def verify_password_with_rehash(plain: str, hashed: str) -> PasswordVerificationResult:
+    """Return full verification status including transparent rehash signal."""
+    return _password_service.verify(plain, hashed)
 
 
 # ── Token creation & hardened verification ───────────────────────────────────
