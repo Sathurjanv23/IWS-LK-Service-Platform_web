@@ -42,9 +42,11 @@ def test_zap_evaluator_blocks_high_risk_alerts_only(tmp_path):
 
 def test_nginx_and_backend_security_baseline_headers():
     nginx_conf = (REPO_ROOT / "frontend" / "nginx.conf").read_text(encoding="utf-8")
+    assert "server_tokens off" in nginx_conf
     assert "X-Content-Type-Options" in nginx_conf
     assert "X-Frame-Options" in nginx_conf
     assert "Referrer-Policy" in nginx_conf
+    assert "Permissions-Policy" in nginx_conf
 
     client = TestClient(app)
     res = client.get("/health/live")
