@@ -210,6 +210,13 @@ class InMemoryIdentityRepository:
             doc["status_reason"] = reason
         return deepcopy(doc)
 
+    def set_tokens_valid_after(self, user_id: str, *, valid_after: datetime) -> bool:
+        doc = self._users.get(user_id)
+        if doc is None:
+            return False
+        doc["tokens_valid_after"] = valid_after
+        return True
+
 
 def test_identity_repository_protocols_are_runtime_checkable():
     repo = InMemoryIdentityRepository()

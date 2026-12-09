@@ -19,6 +19,7 @@ from app.infrastructure.security.password_service import (
     CompositePasswordService,
     PasswordVerificationResult,
 )
+from app.modules.identity.session_domain import SessionStatus
 from app.shared.errors import AuthenticationError
 from bson import ObjectId
 from bson.errors import InvalidId
@@ -119,7 +120,32 @@ def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
         raise HTTPException(status_code=403, detail="Your account has been disabled")
 
     tokens_valid_after = _normalize_utc(user.get("tokens_valid_after"))
-    if tokens_valid_after is not None and decoded.issued_at < tokens_valid_after:
+    session_created_after_watermark = False
+
+    if decoded.session_id:
+        db_obj = getattr(users_collection, "database", None)
+        if db_obj is not None:
+            sess_doc = db_obj["auth_sessions"].find_one({"session_id": decoded.session_id})
+            if sess_doc is not None:
+                sess_status = str(sess_doc.get("status") or "")
+                sess_exp = _normalize_utc(sess_doc.get("expires_at"))
+                if sess_status != SessionStatus.ACTIVE.value or (
+                    sess_exp is not None and datetime.now(timezone.utc) >= sess_exp
+                ):
+                    raise HTTPException(status_code=401, detail="Session has been revoked")
+                sess_created = _normalize_utc(sess_doc.get("created_at"))
+                if (
+                    tokens_valid_after is not None
+                    and sess_created is not None
+                    and sess_created >= tokens_valid_after
+                ):
+                    session_created_after_watermark = True
+
+    if (
+        not session_created_after_watermark
+        and tokens_valid_after is not None
+        and decoded.issued_at < tokens_valid_after
+    ):
         raise HTTPException(status_code=401, detail="Session has been invalidated")
 
     return user
