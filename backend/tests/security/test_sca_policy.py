@@ -17,21 +17,52 @@ def _load_sca_module():
     return mod
 
 
-def test_sca_passes_only_for_active_approved_python_jwt_debt():
+def test_sca_passes_only_for_unexpired_exception_fixture(tmp_path):
     mod = _load_sca_module()
+    fixture_reg = tmp_path / "active_exceptions.json"
+    fixture_reg.write_text(
+        json.dumps(
+            {
+                "policy": {"block_npm_severities": ["critical", "high"]},
+                "exceptions": [
+                    {
+                        "id": "PYSEC-2099-0001",
+                        "ecosystem": "pypi",
+                        "package": "example-pkg",
+                        "version": "1.0.0",
+                        "expires_on": "2099-12-31",
+                        "owner": "Security Lead",
+                        "approval_status": "PENDING_OWNER_APPROVAL",
+                        "approved_on": None,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
     pip_data = {
         "dependencies": [
-            {"name": "python-jose", "version": "3.5.0", "vulns": [{"id": "PYSEC-2026-4298", "fix_versions": []}]},
-            {"name": "ecdsa", "version": "0.19.2", "vulns": [{"id": "PYSEC-2026-1325", "fix_versions": []}]},
+            {"name": "example-pkg", "version": "1.0.0", "vulns": [{"id": "PYSEC-2099-0001", "fix_versions": []}]},
         ]
     }
     clean_npm = {"vulnerabilities": {}, "metadata": {"vulnerabilities": {"total": 0}}}
-    result = mod.evaluate_sca_policy(pip_data, clean_npm, clean_npm, EXCEPTIONS_FILE)
+    result = mod.evaluate_sca_policy(pip_data, clean_npm, clean_npm, fixture_reg)
     assert result["status"] == "PASS"
-    assert len(result["approved_exceptions_applied"]) == 2
-    assert all(ex["approval_status"] == "PENDING_OWNER_APPROVAL" for ex in result["approved_exceptions_applied"])
+    assert len(result["approved_exceptions_applied"]) == 1
+    assert result["approved_exceptions_applied"][0]["approval_status"] == "PENDING_OWNER_APPROVAL"
+
+
+def test_repository_security_exceptions_clear_of_eliminated_jwt_packages():
+    mod = _load_sca_module()
     reg_data = json.loads(EXCEPTIONS_FILE.read_text(encoding="utf-8"))
-    assert all(entry.get("approved_on") is None for entry in reg_data["exceptions"])
+    packages = {entry.get("package") for entry in reg_data.get("exceptions", [])}
+    assert "python-jose" not in packages
+    assert "ecdsa" not in packages
+
+    clean_npm = {"vulnerabilities": {}, "metadata": {"vulnerabilities": {"total": 0}}}
+    result = mod.evaluate_sca_policy({"dependencies": []}, clean_npm, clean_npm, EXCEPTIONS_FILE)
+    assert result["status"] == "PASS"
+    assert result["approved_exceptions_applied"] == []
 
 
 def test_sca_fails_on_unapproved_python_or_npm_dev_critical_vulnerability():

@@ -1,5 +1,6 @@
 """High-risk security, RBAC authorization, and production configuration regression tests."""
 
+import jwt
 import mongomock
 import pytest
 from app.config import settings
@@ -7,7 +8,6 @@ from app.core.settings import build_settings
 from app.utils import auth as auth_utils
 from bson import ObjectId
 from fastapi.testclient import TestClient
-from jose import jwt
 from main import app
 
 

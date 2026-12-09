@@ -69,7 +69,7 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "pymongo"
         update-types: ["version-update:semver-major"]
-      - dependency-name: "python-jose"
+      - dependency-name: "PyJWT"
         update-types: ["version-update:semver-major"]
       - dependency-name: "uvicorn"
         update-types: ["version-update:semver-major"]
