@@ -7,7 +7,7 @@ import os
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Dict, List, Mapping, Optional
+from typing import Dict, List, Mapping, Optional, Tuple
 
 from dotenv import load_dotenv
 
@@ -18,6 +18,17 @@ _ALLOWED_ALGORITHMS = ("HS256", "HS384", "HS512")
 _INSECURE_PREFIXES = ("change_this", "CHANGE_ME", "replace_with_")
 _TEST_KEY_PREFIXES = ("test-", "test_")
 _REDACTED_VALUE = "***REDACTED***"
+
+
+def _validate_signing_secret(raw: str, *, label: str, app_env: "Environment") -> str:
+    value = (raw or "").strip()
+    if len(value) < 32 or value.startswith(_INSECURE_PREFIXES):
+        raise ValueError(
+            f"[CONFIG ERROR] {label} is missing, insecure placeholder, or shorter than 32 characters."
+        )
+    if app_env in (Environment.PRODUCTION, Environment.STAGING) and value.startswith(_TEST_KEY_PREFIXES):
+        raise ValueError(f"[CONFIG ERROR] Test {label} cannot be used in staging or production.")
+    return value
 
 
 class Environment(str, Enum):
@@ -60,6 +71,21 @@ class AuthSettings:
     otp_lock_minutes: int
     magic_link_expire_minutes: int = 10
     reset_token_expire_minutes: int = 10
+    jwt_issuer: str = "iws.lk"
+    jwt_audience: str = "iws.lk-api"
+    jwt_key_id: str = "v1"
+    jwt_previous_secret_key: Optional[str] = None
+    jwt_previous_key_id: Optional[str] = None
+
+    @property
+    def allowed_algorithms(self) -> Tuple[str, ...]:
+        return (self.algorithm,)
+
+    def verification_keys(self) -> Tuple[Tuple[Optional[str], str], ...]:
+        keys: List[Tuple[Optional[str], str]] = [(self.jwt_key_id, self.secret_key)]
+        if self.jwt_previous_secret_key:
+            keys.append((self.jwt_previous_key_id, self.jwt_previous_secret_key))
+        return tuple(keys)
 
 
 @dataclass(frozen=True)
@@ -102,17 +128,35 @@ class EnterpriseSettings:
         self.DATABASE_NAME = self.database.name
 
         # Security / JWT / OTP
-        secret_key = (env.get("SECRET_KEY") or "").strip()
-        if len(secret_key) < 32 or secret_key.startswith(_INSECURE_PREFIXES):
-            raise ValueError(
-                "[CONFIG ERROR] SECRET_KEY is missing, insecure placeholder, or shorter than 32 characters."
+        secret_key = _validate_signing_secret(
+            env.get("SECRET_KEY") or "",
+            label="SECRET_KEY",
+            app_env=self.APP_ENV,
+        )
+
+        raw_prev_key = (env.get("JWT_PREVIOUS_SECRET_KEY") or "").strip()
+        prev_secret_key: Optional[str] = None
+        if raw_prev_key:
+            prev_secret_key = _validate_signing_secret(
+                raw_prev_key,
+                label="JWT_PREVIOUS_SECRET_KEY",
+                app_env=self.APP_ENV,
             )
-        if self.APP_ENV in (Environment.PRODUCTION, Environment.STAGING) and secret_key.startswith(_TEST_KEY_PREFIXES):
-            raise ValueError("[CONFIG ERROR] Test SECRET_KEY cannot be used in staging or production.")
 
         algorithm = (env.get("ALGORITHM") or "HS256").strip()
         if algorithm not in _ALLOWED_ALGORITHMS:
             raise ValueError(f"[CONFIG ERROR] Unsupported JWT algorithm '{algorithm}'.")
+
+        access_ttl = int((env.get("ACCESS_TOKEN_EXPIRE_MINUTES") or "60").strip())
+        if access_ttl <= 0 or access_ttl > 1440:
+            raise ValueError("[CONFIG ERROR] ACCESS_TOKEN_EXPIRE_MINUTES must be between 1 and 1440.")
+
+        jwt_issuer = (env.get("JWT_ISSUER") or "iws.lk").strip()
+        jwt_audience = (env.get("JWT_AUDIENCE") or "iws.lk-api").strip()
+        jwt_key_id = (env.get("JWT_KEY_ID") or "v1").strip()
+        jwt_previous_key_id = (env.get("JWT_PREVIOUS_KEY_ID") or "").strip() or None
+        if not jwt_issuer or not jwt_audience or not jwt_key_id:
+            raise ValueError("[CONFIG ERROR] JWT_ISSUER, JWT_AUDIENCE, and JWT_KEY_ID must be non-empty.")
 
         otp_pepper = (env.get("OTP_PEPPER") or "").strip() or secret_key
         if self.APP_ENV == Environment.PRODUCTION and otp_pepper == secret_key:
@@ -121,17 +165,27 @@ class EnterpriseSettings:
         self.auth = AuthSettings(
             secret_key=secret_key,
             algorithm=algorithm,
-            access_token_expire_minutes=int((env.get("ACCESS_TOKEN_EXPIRE_MINUTES") or "60").strip()),
+            access_token_expire_minutes=access_ttl,
             otp_pepper=otp_pepper,
             otp_expire_minutes=int((env.get("OTP_EXPIRE_MINUTES") or "5").strip()),
             otp_resend_cooldown_seconds=int((env.get("OTP_RESEND_COOLDOWN_SECONDS") or "60").strip()),
             otp_max_attempts=int((env.get("OTP_MAX_ATTEMPTS") or "5").strip()),
             otp_max_resends_per_hour=int((env.get("OTP_MAX_RESENDS_PER_HOUR") or "5").strip()),
             otp_lock_minutes=int((env.get("OTP_LOCK_MINUTES") or "15").strip()),
+            jwt_issuer=jwt_issuer,
+            jwt_audience=jwt_audience,
+            jwt_key_id=jwt_key_id,
+            jwt_previous_secret_key=prev_secret_key,
+            jwt_previous_key_id=jwt_previous_key_id,
         )
         self.SECRET_KEY = self.auth.secret_key
         self.ALGORITHM = self.auth.algorithm
         self.ACCESS_TOKEN_EXPIRE_MINUTES = self.auth.access_token_expire_minutes
+        self.JWT_ISSUER = self.auth.jwt_issuer
+        self.JWT_AUDIENCE = self.auth.jwt_audience
+        self.JWT_KEY_ID = self.auth.jwt_key_id
+        self.JWT_PREVIOUS_SECRET_KEY = self.auth.jwt_previous_secret_key
+        self.JWT_PREVIOUS_KEY_ID = self.auth.jwt_previous_key_id
         self.OTP_PEPPER = self.auth.otp_pepper
         self.OTP_EXPIRE_MINUTES = self.auth.otp_expire_minutes
         self.OTP_RESEND_COOLDOWN_SECONDS = self.auth.otp_resend_cooldown_seconds
@@ -189,11 +243,15 @@ class EnterpriseSettings:
             "app_env": self.APP_ENV.value,
             "database_name": self.DATABASE_NAME,
             "jwt_algorithm": self.ALGORITHM,
+            "jwt_issuer": self.JWT_ISSUER,
+            "jwt_audience": self.JWT_AUDIENCE,
+            "jwt_key_id": self.JWT_KEY_ID,
             "access_token_expire_minutes": self.ACCESS_TOKEN_EXPIRE_MINUTES,
             "allowed_origins_count": len(self.ALLOWED_ORIGINS),
             "log_level": self.logging.level,
             "log_json": self.logging.json_format,
             "secret_key": _REDACTED_VALUE,
+            "jwt_previous_secret_key": _REDACTED_VALUE if self.JWT_PREVIOUS_SECRET_KEY else "",
             "otp_pepper": _REDACTED_VALUE,
             "google_client_secret": _REDACTED_VALUE if self.GOOGLE_CLIENT_SECRET else "",
         }
