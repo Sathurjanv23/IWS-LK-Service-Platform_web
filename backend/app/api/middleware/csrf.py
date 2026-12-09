@@ -17,6 +17,28 @@ from app.core.settings import EnterpriseSettings
 SAFE_HTTP_METHODS: frozenset[str] = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
 CSRF_HEADER_NAME: str = "X-CSRF-Token"
 CSRF_ERROR_CODE: str = "csrf_validation_failed"
+PRE_AUTH_DOUBLE_SUBMIT_EXEMPT_PATHS: frozenset[str] = frozenset(
+    {
+        "/auth/login",
+        "/api/v1/auth/login",
+        "/auth/admin/login",
+        "/api/v1/auth/admin/login",
+        "/auth/register",
+        "/api/v1/auth/register",
+        "/auth/verify-otp",
+        "/api/v1/auth/verify-otp",
+        "/auth/resend-otp",
+        "/api/v1/auth/resend-otp",
+        "/auth/send-magic-link",
+        "/api/v1/auth/send-magic-link",
+        "/auth/verify-magic-link",
+        "/api/v1/auth/verify-magic-link",
+        "/auth/forgot-password",
+        "/api/v1/auth/forgot-password",
+        "/auth/reset-password",
+        "/api/v1/auth/reset-password",
+    }
+)
 
 
 def _normalize_origin(raw: str | None) -> str | None:
@@ -100,7 +122,7 @@ class CsrfProtectionMiddleware(BaseHTTPMiddleware):
                 cookie_cfg.csrf_cookie_name,
             )
         )
-        if has_cookie_credentials:
+        if has_cookie_credentials and request.url.path.rstrip("/") not in PRE_AUTH_DOUBLE_SUBMIT_EXEMPT_PATHS:
             csrf_cookie = request.cookies.get(cookie_cfg.csrf_cookie_name, "")
             csrf_header = request.headers.get(CSRF_HEADER_NAME, "")
             if not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
