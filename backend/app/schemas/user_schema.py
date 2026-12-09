@@ -1,24 +1,41 @@
 """Pydantic schemas for User-related requests and responses."""
 
 import re
-from typing import Optional, List
+from typing import List, Optional
+
+from app.modules.identity.password_policy import (
+    PASSWORD_REGEX_RULES,
+    validate_password_confirmation,
+    validate_password_policy,
+)
+from app.shared.errors import ValidationError as DomainValidationError
 from pydantic import BaseModel, EmailStr, field_validator, model_validator
 
 
-PASSWORD_REGEX_RULES = [
-    (r".{8,}", "at least 8 characters"),
-    (r"[A-Z]", "at least one uppercase letter"),
-    (r"[a-z]", "at least one lowercase letter"),
-    (r"\d", "at least one number"),
-    (r"[@$!%*?&#^()_\-+=\[\]{}|]", "at least one special character"),
+def validate_password_strength(password: str, *, email: Optional[str] = None) -> str:
+    try:
+        return validate_password_policy(password, email=email)
+    except DomainValidationError as exc:
+        raise ValueError(exc.message) from exc
+
+
+__all__ = [
+    "PASSWORD_REGEX_RULES",
+    "validate_password_strength",
+    "RegisterSchema",
+    "LoginSchema",
+    "VerifyOtpSchema",
+    "ResendOtpSchema",
+    "MagicLinkRequestSchema",
+    "MagicLinkVerifySchema",
+    "ForgotPasswordSchema",
+    "ResetPasswordSchema",
+    "UpdateProfileSchema",
+    "ChangePasswordSchema",
+    "AdminLoginSchema",
+    "AdminInviteSchema",
+    "AcceptAdminInviteSchema",
 ]
-
-
-def validate_password_strength(password: str) -> str:
-    for pattern, message in PASSWORD_REGEX_RULES:
-        if not re.search(pattern, password):
-            raise ValueError(f"Password must contain {message}")
-    return password
 
 
 class RegisterSchema(BaseModel):
@@ -30,6 +47,7 @@ class RegisterSchema(BaseModel):
     district: str
     town: str
     password: str
+    confirm_password: Optional[str] = None
 
     @field_validator("first_name", "last_name")
     @classmethod
@@ -60,7 +78,17 @@ class RegisterSchema(BaseModel):
     @field_validator("password")
     @classmethod
     def password_strong(cls, v: str) -> str:
-        return validate_password_strength(v.strip())
+        return validate_password_strength(v)
+
+    @model_validator(mode="after")
+    def verify_password_context(self) -> "RegisterSchema":
+        try:
+            validate_password_policy(self.password, email=str(self.email))
+            validate_password_confirmation(self.password, self.confirm_password)
+        except DomainValidationError as exc:
+            raise ValueError(exc.message) from exc
+        return self
+
 
     @field_validator("district", "town")
     @classmethod
@@ -108,11 +136,21 @@ class ForgotPasswordSchema(BaseModel):
 class ResetPasswordSchema(BaseModel):
     token: str
     password: str
+    confirm_password: Optional[str] = None
 
     @field_validator("password")
     @classmethod
     def password_strong(cls, v: str) -> str:
-        return validate_password_strength(v.strip())
+        return validate_password_strength(v)
+
+    @model_validator(mode="after")
+    def verify_confirmation(self) -> "ResetPasswordSchema":
+        try:
+            validate_password_confirmation(self.password, self.confirm_password)
+        except DomainValidationError as exc:
+            raise ValueError(exc.message) from exc
+        return self
+
 
 
 class UpdateProfileSchema(BaseModel):
@@ -138,11 +176,21 @@ class UpdateProfileSchema(BaseModel):
 class ChangePasswordSchema(BaseModel):
     current_password: str
     new_password: str
+    confirm_password: Optional[str] = None
 
     @field_validator("new_password")
     @classmethod
     def password_strong(cls, v: str) -> str:
-        return validate_password_strength(v.strip())
+        return validate_password_strength(v)
+
+    @model_validator(mode="after")
+    def verify_confirmation(self) -> "ChangePasswordSchema":
+        try:
+            validate_password_confirmation(self.new_password, self.confirm_password)
+        except DomainValidationError as exc:
+            raise ValueError(exc.message) from exc
+        return self
+
 
 
 class AdminLoginSchema(BaseModel):
@@ -168,9 +216,18 @@ class AdminInviteSchema(BaseModel):
 class AcceptAdminInviteSchema(BaseModel):
     token: str
     password: str
+    confirm_password: Optional[str] = None
     phone: Optional[str] = "0770000000"
 
     @field_validator("password")
     @classmethod
     def password_strong(cls, v: str) -> str:
-        return validate_password_strength(v.strip())
+        return validate_password_strength(v)
+
+    @model_validator(mode="after")
+    def verify_confirmation(self) -> "AcceptAdminInviteSchema":
+        try:
+            validate_password_confirmation(self.password, self.confirm_password)
+        except DomainValidationError as exc:
+            raise ValueError(exc.message) from exc
+        return self
