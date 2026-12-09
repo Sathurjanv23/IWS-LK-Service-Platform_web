@@ -10,6 +10,7 @@ from app.infrastructure.security.jwt_service import (
 from app.infrastructure.security.password_service import (
     Argon2Parameters,
     Argon2PasswordService,
+    CompositePasswordService,
     PasswordVerificationResult,
 )
 
@@ -45,6 +46,7 @@ __all__ = [
     "AccessTokenService",
     "Argon2Parameters",
     "Argon2PasswordService",
+    "CompositePasswordService",
     "DecodedToken",
     "PasswordVerificationResult",
     "TokenUse",
