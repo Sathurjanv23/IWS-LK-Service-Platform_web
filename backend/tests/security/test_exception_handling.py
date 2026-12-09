@@ -1,8 +1,5 @@
 """Security and mapping tests for global exception handling."""
 
-from fastapi.testclient import TestClient
-from pydantic import BaseModel
-
 from app.bootstrap.app_factory import create_app
 from app.core.settings import build_settings
 from app.shared.errors import (
@@ -11,6 +8,8 @@ from app.shared.errors import (
     InvalidStateTransitionError,
     NotFoundError,
 )
+from fastapi.testclient import TestClient
+from pydantic import BaseModel
 
 
 def test_domain_exceptions_and_500_redaction():

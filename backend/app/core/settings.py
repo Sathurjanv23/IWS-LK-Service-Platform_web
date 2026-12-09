@@ -3,11 +3,12 @@ Environment-aware enterprise configuration with fail-fast validation and redacti
 Supports: development, testing, staging, production.
 """
 
+import os
 from dataclasses import dataclass
 from enum import Enum
-import os
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional
+
 from dotenv import load_dotenv
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]

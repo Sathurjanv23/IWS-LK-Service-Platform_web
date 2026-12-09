@@ -2,8 +2,6 @@
 
 import mongomock
 import pytest
-from pymongo import ASCENDING
-
 from app.infrastructure.database.repositories import (
     MongoApplicationRepository,
     MongoReviewRepository,
@@ -12,6 +10,7 @@ from app.infrastructure.database.repositories import (
 )
 from app.shared.errors import DuplicateResourceError
 from app.shared.pagination import PageRequest
+from pymongo import ASCENDING
 
 
 def test_user_and_task_repositories_crud_pagination_and_atomic_update():

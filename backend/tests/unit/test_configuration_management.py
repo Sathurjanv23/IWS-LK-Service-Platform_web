@@ -3,7 +3,6 @@
 import pytest
 from app.core.settings import Environment, build_settings
 
-
 _VALID_PROD_KEY = "a" * 64
 _VALID_PROD_PEPPER = "b" * 64
 

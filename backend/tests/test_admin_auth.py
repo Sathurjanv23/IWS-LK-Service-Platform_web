@@ -2,7 +2,7 @@
 Comprehensive automated tests for IWS.LK Admin Authentication, Lockout, and Invitation Flow.
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import pytest
 from app.utils.auth import hash_password, verify_password, create_access_token
 from app.schemas.user_schema import validate_password_strength
@@ -46,7 +46,7 @@ def test_admin_role_authorization_check():
 
 def test_lockout_mechanism():
     """Verify progressive temporary lockout after 5 consecutive failed attempts."""
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     user_state = {"failed_attempts": 0, "locked_until": None}
 
     for i in range(1, 6):
@@ -68,7 +68,7 @@ def test_admin_invitation_token_consumption():
     tokens_db[raw_token] = {
         "email": "new.admin@iws.lk",
         "type": "admin_invite",
-        "expires_at": datetime.utcnow() + timedelta(hours=48),
+        "expires_at": datetime.now(timezone.utc) + timedelta(hours=48),
         "used": False,
     }
 

@@ -1,13 +1,12 @@
 """Integration tests for /health, /health/live, /health/ready, /health/startup, and /health/diagnostics."""
 
 import mongomock
-from fastapi.testclient import TestClient
-from pymongo.errors import ConnectionFailure
-
 from app.bootstrap.app_factory import create_app
 from app.core.settings import build_settings
 from app.infrastructure.database.mongo import MongoDatabaseManager
 from app.utils.auth import get_current_user
+from fastapi.testclient import TestClient
+from pymongo.errors import ConnectionFailure
 
 
 def test_health_live_ready_and_unready_database_scenarios():

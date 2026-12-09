@@ -2,11 +2,11 @@
 
 import json
 import logging
-from fastapi.testclient import TestClient
 
 from app.bootstrap.app_factory import create_app
 from app.core.settings import build_settings
 from app.infrastructure.observability.logging import JsonLogFormatter, redact_sensitive, sanitize_correlation_id
+from fastapi.testclient import TestClient
 
 
 def test_secret_redaction_and_log_injection_sanitization():

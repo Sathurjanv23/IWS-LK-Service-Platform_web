@@ -2,18 +2,16 @@
 
 import mongomock
 import pytest
-
 from app.infrastructure.database.consistency import (
     MongoIdempotencyStore,
     atomic_versioned_update,
     execute_idempotent,
 )
-from app.infrastructure.database.repositories import MongoTaskRepository
+from app.infrastructure.database.repositories import MongoApplicationRepository, MongoTaskRepository
 from app.modules.jobs.application import TaskApplicationService
 from app.modules.jobs.domain import TaskStatus
 from app.shared.context import ActorContext
 from app.shared.errors import ConflictError
-from app.infrastructure.database.repositories import MongoApplicationRepository
 
 
 def test_idempotency_replay_and_payload_mismatch_conflict():

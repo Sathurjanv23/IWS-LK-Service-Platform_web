@@ -1,13 +1,12 @@
 """Integration tests for MongoDB lifecycle manager, dependency override, and error translation."""
 
 import mongomock
-from pymongo.errors import ConnectionFailure, DuplicateKeyError
-
 from app.core.settings import DatabaseSettings
 from app.database import get_db
 from app.infrastructure.database.mongo import MongoDatabaseManager, ensure_indexes, translate_mongo_error
 from app.shared.errors import DuplicateResourceError, ExternalDependencyError
 from main import app
+from pymongo.errors import ConnectionFailure, DuplicateKeyError
 
 
 def test_mongo_manager_lifecycle_and_indexes():

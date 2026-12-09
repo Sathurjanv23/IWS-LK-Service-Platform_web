@@ -1,9 +1,9 @@
 """Structured JSON/text logging with automatic secret redaction and correlation ID injection."""
 
-from contextvars import ContextVar, Token
 import json
 import logging
 import re
+from contextvars import ContextVar, Token
 from typing import Optional
 
 _correlation_id_ctx: ContextVar[str] = ContextVar("correlation_id", default="-")

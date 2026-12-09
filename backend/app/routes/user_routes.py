@@ -3,7 +3,7 @@ User profile routes: view and update profile, change password, assigned jobs for
 """
 
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -120,7 +120,7 @@ async def upload_profile_photo(
                 pass
 
     avatar_url = f"http://127.0.0.1:8000/uploads/profile-photos/{filename}"
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
 
     users_collection.update_one(
         {"_id": current_user["_id"]},
@@ -164,7 +164,7 @@ def remove_profile_photo(current_user: dict = Depends(get_current_user)):
                 "profile_photo_url": "",
             },
             "$set": {
-                "updated_at": datetime.utcnow(),
+                "updated_at": datetime.now(timezone.utc),
             }
         },
     )
