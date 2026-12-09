@@ -55,3 +55,18 @@ def test_nginx_and_backend_security_baseline_headers():
     res = client.get("/health/live")
     assert res.status_code == 200
     assert "traceback" not in res.text.lower()
+    assert res.headers.get("x-content-type-options") == "nosniff"
+    assert res.headers.get("x-frame-options") == "DENY"
+    assert res.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+    assert "permissions-policy" in res.headers
+    api_csp = res.headers.get("content-security-policy", "")
+    assert "default-src 'none'" in api_csp
+    assert "frame-ancestors 'none'" in api_csp
+
+    docs_res = client.get("/docs")
+    assert docs_res.status_code == 200
+    assert docs_res.headers.get("x-frame-options") == "DENY"
+    docs_csp = docs_res.headers.get("content-security-policy", "")
+    assert "frame-ancestors 'none'" in docs_csp
+    assert "object-src 'none'" in docs_csp
+    assert "'unsafe-inline'" not in docs_csp
