@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Tuple
+from typing import Any, Optional, Tuple
 
 from bson import ObjectId
 from bson.errors import InvalidId
@@ -15,17 +15,19 @@ from app.core.settings import EnterpriseSettings
 from app.infrastructure.database.repositories.session_repository import MongoSessionRepository
 from app.infrastructure.database.repositories.user_repository import MongoUserRepository
 from app.infrastructure.security.cookies import (
+    clear_session_cookies,
     generate_csrf_value,
     set_access_cookie,
     set_session_cookies,
 )
-from app.infrastructure.security.jwt_service import AccessTokenService
+from app.infrastructure.security.jwt_service import AccessTokenService, TokenUse
 from app.modules.identity.domain import AccountStatus
 from app.modules.identity.session_domain import DeviceMetadata, SessionRevocationReason
 from app.modules.identity.session_service import (
     SessionLifecycleService,
     SessionPolicyConfig,
     SessionRevocationService,
+    digest_refresh_secret,
 )
 from app.shared.errors import AuthenticationError, AuthorizationError
 
@@ -212,3 +214,87 @@ def rotate_login_session(
         session_id=rotated.session.session_id,
         expires_in=expires_in,
     )
+
+
+def revoke_current_session(
+    request: Request,
+    response: Response,
+    *,
+    authorization: Optional[str],
+    cfg: EnterpriseSettings,
+    db: Any,
+) -> bool:
+    """Revoke the caller's current session (via JWT ``sid`` or refresh cookie) and clear cookies."""
+    session_repo = MongoSessionRepository(db)
+    user_repo = MongoUserRepository(db)
+    revoker = SessionRevocationService(session_repo, user_repo)
+
+    revoked = False
+    raw_access: Optional[str] = None
+    if authorization and authorization.startswith("Bearer "):
+        candidate = authorization.split(" ", 1)[1].strip()
+        if candidate:
+            raw_access = candidate
+    if raw_access is None:
+        cookie_access = (request.cookies.get(cfg.cookies.access_cookie_name) or "").strip()
+        if cookie_access:
+            raw_access = cookie_access
+
+    if raw_access:
+        try:
+            decoded = AccessTokenService(cfg.auth).verify_token(
+                raw_access,
+                expected_use=TokenUse.ACCESS,
+            )
+            if decoded.session_id:
+                revoked = revoker.revoke_single_session(
+                    session_id=decoded.session_id,
+                    user_id=decoded.subject,
+                    reason=SessionRevocationReason.LOGOUT,
+                )
+        except AuthenticationError:
+            revoked = False
+
+    if not revoked:
+        raw_refresh = (request.cookies.get(cfg.cookies.refresh_cookie_name) or "").strip()
+        if len(raw_refresh) >= 32:
+            digest = digest_refresh_secret(raw_refresh, hmac_key=cfg.SESSION_HMAC_KEY)
+            session = session_repo.get_by_refresh_digest(digest)
+            if session is not None:
+                revoked = revoker.revoke_single_session(
+                    session_id=session.session_id,
+                    user_id=session.user_id,
+                    reason=SessionRevocationReason.LOGOUT,
+                )
+
+    clear_session_cookies(response, cookie_settings=cfg.cookies)
+    return revoked
+
+
+def revoke_all_user_sessions(
+    response: Response,
+    *,
+    user_id: str,
+    current_session_id: Optional[str],
+    keep_current: bool,
+    cfg: EnterpriseSettings,
+    db: Any,
+) -> int:
+    """Revoke all sessions (or all other sessions) for an authenticated user."""
+    session_repo = MongoSessionRepository(db)
+    user_repo = MongoUserRepository(db)
+    revoker = SessionRevocationService(session_repo, user_repo)
+
+    if keep_current and current_session_id:
+        return revoker.revoke_other_sessions(
+            user_id=user_id,
+            current_session_id=current_session_id,
+        )
+
+    count = revoker.revoke_all_sessions(
+        user_id=user_id,
+        reason=SessionRevocationReason.LOGOUT_ALL,
+        except_session_id=None,
+    )
+    clear_session_cookies(response, cookie_settings=cfg.cookies)
+    return count
