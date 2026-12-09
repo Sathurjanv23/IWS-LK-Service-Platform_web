@@ -106,6 +106,13 @@ jobs:
           path: backend/bandit-sast-report.json
           retention-days: 14
 
+      - name: Run API Contract Tests
+        env:
+          SECRET_KEY: test-secret-key-that-is-at-least-64-characters-long-for-ci-testing-purposes
+          OTP_PEPPER: test-pepper-key-that-is-at-least-64-characters-long-for-ci-testing
+        run: |
+          python -m pytest tests/contract -p no:cacheprovider -v
+
       - name: Run Pytest Test Suite
         env:
           SECRET_KEY: test-secret-key-that-is-at-least-64-characters-long-for-ci-testing-purposes

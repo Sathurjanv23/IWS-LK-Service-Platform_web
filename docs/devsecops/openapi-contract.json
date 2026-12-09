@@ -1,0 +1,587 @@
+{
+  "openapi": "3.1.0",
+  "title": "IWS.LK Service Platform API",
+  "endpoints": {
+    "/": [
+      "GET"
+    ],
+    "/admin/admins": [
+      "GET"
+    ],
+    "/admin/admins/{admin_id}/role": [
+      "PUT"
+    ],
+    "/admin/admins/{admin_id}/status": [
+      "PUT"
+    ],
+    "/admin/applications": [
+      "GET"
+    ],
+    "/admin/audit-log": [
+      "GET"
+    ],
+    "/admin/dashboard": [
+      "GET"
+    ],
+    "/admin/invite": [
+      "POST"
+    ],
+    "/admin/reviews": [
+      "GET"
+    ],
+    "/admin/tasks": [
+      "GET"
+    ],
+    "/admin/tasks/{task_id}/cancel": [
+      "PUT"
+    ],
+    "/admin/top-workers": [
+      "GET"
+    ],
+    "/admin/users": [
+      "GET"
+    ],
+    "/admin/users/{user_id}/activate": [
+      "PUT"
+    ],
+    "/admin/users/{user_id}/suspend": [
+      "PUT"
+    ],
+    "/ai/demand-forecast": [
+      "GET"
+    ],
+    "/ai/emergency-match": [
+      "POST"
+    ],
+    "/ai/price-estimate": [
+      "POST"
+    ],
+    "/ai/sentiment-analysis": [
+      "POST"
+    ],
+    "/ai/skill-recommendations": [
+      "GET"
+    ],
+    "/ai/task-understanding": [
+      "POST"
+    ],
+    "/ai/trust-score/{user_id}": [
+      "GET"
+    ],
+    "/ai/worker-recommendations": [
+      "POST"
+    ],
+    "/api/v1/admin/admins": [
+      "GET"
+    ],
+    "/api/v1/admin/admins/{admin_id}/role": [
+      "PUT"
+    ],
+    "/api/v1/admin/admins/{admin_id}/status": [
+      "PUT"
+    ],
+    "/api/v1/admin/applications": [
+      "GET"
+    ],
+    "/api/v1/admin/audit-log": [
+      "GET"
+    ],
+    "/api/v1/admin/dashboard": [
+      "GET"
+    ],
+    "/api/v1/admin/invite": [
+      "POST"
+    ],
+    "/api/v1/admin/reviews": [
+      "GET"
+    ],
+    "/api/v1/admin/tasks": [
+      "GET"
+    ],
+    "/api/v1/admin/tasks/{task_id}/cancel": [
+      "PUT"
+    ],
+    "/api/v1/admin/top-workers": [
+      "GET"
+    ],
+    "/api/v1/admin/users": [
+      "GET"
+    ],
+    "/api/v1/admin/users/{user_id}/activate": [
+      "PUT"
+    ],
+    "/api/v1/admin/users/{user_id}/suspend": [
+      "PUT"
+    ],
+    "/api/v1/ai/demand-forecast": [
+      "GET"
+    ],
+    "/api/v1/ai/emergency-match": [
+      "POST"
+    ],
+    "/api/v1/ai/price-estimate": [
+      "POST"
+    ],
+    "/api/v1/ai/sentiment-analysis": [
+      "POST"
+    ],
+    "/api/v1/ai/skill-recommendations": [
+      "GET"
+    ],
+    "/api/v1/ai/task-understanding": [
+      "POST"
+    ],
+    "/api/v1/ai/trust-score/{user_id}": [
+      "GET"
+    ],
+    "/api/v1/ai/worker-recommendations": [
+      "POST"
+    ],
+    "/api/v1/applications/": [
+      "POST"
+    ],
+    "/api/v1/applications/my-applications": [
+      "GET"
+    ],
+    "/api/v1/applications/{application_id}/accept": [
+      "PUT"
+    ],
+    "/api/v1/applications/{application_id}/reject": [
+      "PUT"
+    ],
+    "/api/v1/auth/admin/accept-invite": [
+      "POST"
+    ],
+    "/api/v1/auth/admin/login": [
+      "POST"
+    ],
+    "/api/v1/auth/forgot-password": [
+      "POST"
+    ],
+    "/api/v1/auth/google/callback": [
+      "GET"
+    ],
+    "/api/v1/auth/google/login": [
+      "GET"
+    ],
+    "/api/v1/auth/google/url": [
+      "GET"
+    ],
+    "/api/v1/auth/login": [
+      "POST"
+    ],
+    "/api/v1/auth/me": [
+      "GET"
+    ],
+    "/api/v1/auth/register": [
+      "POST"
+    ],
+    "/api/v1/auth/resend-otp": [
+      "POST"
+    ],
+    "/api/v1/auth/reset-password": [
+      "POST"
+    ],
+    "/api/v1/auth/send-magic-link": [
+      "POST"
+    ],
+    "/api/v1/auth/verify-magic-link": [
+      "POST"
+    ],
+    "/api/v1/auth/verify-otp": [
+      "POST"
+    ],
+    "/api/v1/chat/bot": [
+      "POST"
+    ],
+    "/api/v1/chat/send": [
+      "POST"
+    ],
+    "/api/v1/chat/{task_id}": [
+      "GET"
+    ],
+    "/api/v1/client/applications/{application_id}/accept": [
+      "PUT"
+    ],
+    "/api/v1/client/applications/{application_id}/reject": [
+      "PUT"
+    ],
+    "/api/v1/client/dashboard": [
+      "GET"
+    ],
+    "/api/v1/client/tasks": [
+      "GET",
+      "POST"
+    ],
+    "/api/v1/client/tasks/{task_id}/applications": [
+      "GET"
+    ],
+    "/api/v1/client/top-workers": [
+      "GET"
+    ],
+    "/api/v1/notifications/": [
+      "GET"
+    ],
+    "/api/v1/notifications/read-all": [
+      "PUT"
+    ],
+    "/api/v1/notifications/unread-count": [
+      "GET"
+    ],
+    "/api/v1/notifications/{notification_id}/read": [
+      "PUT"
+    ],
+    "/api/v1/recommendations/jobs": [
+      "GET"
+    ],
+    "/api/v1/recommendations/top-workers": [
+      "GET"
+    ],
+    "/api/v1/reviews/": [
+      "POST"
+    ],
+    "/api/v1/reviews/task/{task_id}": [
+      "GET"
+    ],
+    "/api/v1/reviews/user/{user_id}": [
+      "GET"
+    ],
+    "/api/v1/tasks": [
+      "POST"
+    ],
+    "/api/v1/tasks/": [
+      "GET",
+      "POST"
+    ],
+    "/api/v1/tasks/available": [
+      "GET"
+    ],
+    "/api/v1/tasks/my-tasks": [
+      "GET"
+    ],
+    "/api/v1/tasks/{task_id}": [
+      "DELETE",
+      "GET",
+      "PUT"
+    ],
+    "/api/v1/tasks/{task_id}/applications": [
+      "GET"
+    ],
+    "/api/v1/tasks/{task_id}/cancel": [
+      "PUT"
+    ],
+    "/api/v1/tasks/{task_id}/confirm-completion": [
+      "PUT"
+    ],
+    "/api/v1/tasks/{task_id}/invoice": [
+      "GET"
+    ],
+    "/api/v1/tasks/{task_id}/otp/generate": [
+      "POST"
+    ],
+    "/api/v1/tasks/{task_id}/otp/verify": [
+      "POST"
+    ],
+    "/api/v1/tasks/{task_id}/worker-complete": [
+      "PUT"
+    ],
+    "/api/v1/user/assigned-jobs": [
+      "GET"
+    ],
+    "/api/v1/user/change-password": [
+      "PUT"
+    ],
+    "/api/v1/user/dashboard/client": [
+      "GET"
+    ],
+    "/api/v1/user/dashboard/worker": [
+      "GET"
+    ],
+    "/api/v1/user/profile": [
+      "GET",
+      "PUT"
+    ],
+    "/api/v1/user/profile-photo": [
+      "DELETE",
+      "POST"
+    ],
+    "/api/v1/worker/applications": [
+      "GET"
+    ],
+    "/api/v1/worker/assigned-jobs": [
+      "GET"
+    ],
+    "/api/v1/worker/availability": [
+      "PUT"
+    ],
+    "/api/v1/worker/certificates": [
+      "POST"
+    ],
+    "/api/v1/worker/dashboard": [
+      "GET"
+    ],
+    "/api/v1/worker/jobs": [
+      "GET"
+    ],
+    "/api/v1/worker/jobs/{task_id}/dispute": [
+      "POST"
+    ],
+    "/api/v1/worker/jobs/{task_id}/progress": [
+      "POST"
+    ],
+    "/api/v1/worker/jobs/{task_id}/request-completion": [
+      "POST"
+    ],
+    "/api/v1/worker/portfolio": [
+      "POST"
+    ],
+    "/api/v1/worker/portfolio/{item_id}": [
+      "DELETE"
+    ],
+    "/api/v1/worker/profile": [
+      "GET",
+      "PUT"
+    ],
+    "/api/v1/worker/skills": [
+      "POST"
+    ],
+    "/api/v1/worker/skills/{skill_name}": [
+      "DELETE"
+    ],
+    "/api/v1/worker/tasks/{task_id}/apply": [
+      "POST"
+    ],
+    "/applications/": [
+      "POST"
+    ],
+    "/applications/my-applications": [
+      "GET"
+    ],
+    "/applications/{application_id}/accept": [
+      "PUT"
+    ],
+    "/applications/{application_id}/reject": [
+      "PUT"
+    ],
+    "/auth/admin/accept-invite": [
+      "POST"
+    ],
+    "/auth/admin/login": [
+      "POST"
+    ],
+    "/auth/forgot-password": [
+      "POST"
+    ],
+    "/auth/google/callback": [
+      "GET"
+    ],
+    "/auth/google/login": [
+      "GET"
+    ],
+    "/auth/google/url": [
+      "GET"
+    ],
+    "/auth/login": [
+      "POST"
+    ],
+    "/auth/me": [
+      "GET"
+    ],
+    "/auth/register": [
+      "POST"
+    ],
+    "/auth/resend-otp": [
+      "POST"
+    ],
+    "/auth/reset-password": [
+      "POST"
+    ],
+    "/auth/send-magic-link": [
+      "POST"
+    ],
+    "/auth/verify-magic-link": [
+      "POST"
+    ],
+    "/auth/verify-otp": [
+      "POST"
+    ],
+    "/chat/bot": [
+      "POST"
+    ],
+    "/chat/send": [
+      "POST"
+    ],
+    "/chat/{task_id}": [
+      "GET"
+    ],
+    "/client/applications/{application_id}/accept": [
+      "PUT"
+    ],
+    "/client/applications/{application_id}/reject": [
+      "PUT"
+    ],
+    "/client/dashboard": [
+      "GET"
+    ],
+    "/client/tasks": [
+      "GET",
+      "POST"
+    ],
+    "/client/tasks/{task_id}/applications": [
+      "GET"
+    ],
+    "/client/top-workers": [
+      "GET"
+    ],
+    "/health": [
+      "GET"
+    ],
+    "/health/diagnostics": [
+      "GET"
+    ],
+    "/health/live": [
+      "GET"
+    ],
+    "/health/ready": [
+      "GET"
+    ],
+    "/health/startup": [
+      "GET"
+    ],
+    "/notifications/": [
+      "GET"
+    ],
+    "/notifications/read-all": [
+      "PUT"
+    ],
+    "/notifications/unread-count": [
+      "GET"
+    ],
+    "/notifications/{notification_id}/read": [
+      "PUT"
+    ],
+    "/recommendations/jobs": [
+      "GET"
+    ],
+    "/recommendations/top-workers": [
+      "GET"
+    ],
+    "/reviews/": [
+      "POST"
+    ],
+    "/reviews/task/{task_id}": [
+      "GET"
+    ],
+    "/reviews/user/{user_id}": [
+      "GET"
+    ],
+    "/tasks/": [
+      "GET",
+      "POST"
+    ],
+    "/tasks/available": [
+      "GET"
+    ],
+    "/tasks/my-tasks": [
+      "GET"
+    ],
+    "/tasks/{task_id}": [
+      "DELETE",
+      "GET",
+      "PUT"
+    ],
+    "/tasks/{task_id}/applications": [
+      "GET"
+    ],
+    "/tasks/{task_id}/cancel": [
+      "PUT"
+    ],
+    "/tasks/{task_id}/confirm-completion": [
+      "PUT"
+    ],
+    "/tasks/{task_id}/invoice": [
+      "GET"
+    ],
+    "/tasks/{task_id}/otp/generate": [
+      "POST"
+    ],
+    "/tasks/{task_id}/otp/verify": [
+      "POST"
+    ],
+    "/tasks/{task_id}/worker-complete": [
+      "PUT"
+    ],
+    "/uploads/private/{file_id}": [
+      "GET"
+    ],
+    "/uploads/profile-photos/{filename}": [
+      "GET"
+    ],
+    "/user/assigned-jobs": [
+      "GET"
+    ],
+    "/user/change-password": [
+      "PUT"
+    ],
+    "/user/dashboard/client": [
+      "GET"
+    ],
+    "/user/dashboard/worker": [
+      "GET"
+    ],
+    "/user/profile": [
+      "GET",
+      "PUT"
+    ],
+    "/user/profile-photo": [
+      "DELETE",
+      "POST"
+    ],
+    "/worker/applications": [
+      "GET"
+    ],
+    "/worker/assigned-jobs": [
+      "GET"
+    ],
+    "/worker/availability": [
+      "PUT"
+    ],
+    "/worker/certificates": [
+      "POST"
+    ],
+    "/worker/dashboard": [
+      "GET"
+    ],
+    "/worker/jobs": [
+      "GET"
+    ],
+    "/worker/jobs/{task_id}/dispute": [
+      "POST"
+    ],
+    "/worker/jobs/{task_id}/progress": [
+      "POST"
+    ],
+    "/worker/jobs/{task_id}/request-completion": [
+      "POST"
+    ],
+    "/worker/portfolio": [
+      "POST"
+    ],
+    "/worker/portfolio/{item_id}": [
+      "DELETE"
+    ],
+    "/worker/profile": [
+      "GET",
+      "PUT"
+    ],
+    "/worker/skills": [
+      "POST"
+    ],
+    "/worker/skills/{skill_name}": [
+      "DELETE"
+    ],
+    "/worker/tasks/{task_id}/apply": [
+      "POST"
+    ]
+  }
+}
