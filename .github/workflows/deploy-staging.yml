@@ -1,0 +1,49 @@
+name: IWS.LK Staging Smoke & Promotion Gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_environment:
+        description: "Target verification environment"
+        required: true
+        default: "staging"
+        type: choice
+        options:
+          - staging
+          - production-dry-run
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  staging-smoke:
+    name: Isolated Staging Smoke Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Enforce Production Security Gate (SEC-001 Block Check)
+        if: inputs.target_environment == 'production-dry-run'
+        run: |
+          if [ "${{ vars.SEC_001_OAUTH_ROTATED || 'false' }}" != "true" ]; then
+            echo "::error::PRODUCTION BLOCKED — SEC-001 Google OAuth credential rotation is not confirmed."
+            exit 1
+          fi
+
+      - name: Boot Isolated Staging Compose Stack and Execute Smoke Checks
+        run: |
+          set -euo pipefail
+          trap 'docker compose logs --no-color || true; docker compose down -v --remove-orphans || true' EXIT
+          docker compose up -d --build --wait
+          python3 scripts/smoke-check.py --backend-url http://127.0.0.1:8000 --frontend-url http://127.0.0.1:5173
