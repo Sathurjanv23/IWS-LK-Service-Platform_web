@@ -8,7 +8,8 @@ import logging
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from app.config import settings
+from app.config import settings as default_settings
+from app.core.settings import EnterpriseSettings
 from app.database import users_collection
 from app.infrastructure.security.jwt_service import (
     AccessTokenService,
@@ -23,7 +24,9 @@ from app.modules.identity.session_domain import SessionStatus
 from app.shared.errors import AuthenticationError
 from bson import ObjectId
 from bson.errors import InvalidId
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
+
+settings = default_settings
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +68,35 @@ def create_access_token(
     )
 
 
+def _resolve_auth_settings(request: Optional[Request] = None) -> EnterpriseSettings:
+    """Resolve active settings, honoring both test monkeypatches and isolated app state."""
+    if settings is not default_settings:
+        return settings
+    if request is not None:
+        app_obj = getattr(request, "app", None)
+        state_obj = getattr(app_obj, "state", None)
+        app_cfg = getattr(state_obj, "settings", None)
+        if isinstance(app_cfg, EnterpriseSettings):
+            return app_cfg
+    return settings
+
+
+def verify_access_token_string(
+    raw_token: str,
+    *,
+    cfg: Optional[EnterpriseSettings] = None,
+) -> DecodedToken:
+    """Verify a raw serialized access JWT string via AccessTokenService."""
+    active_cfg = cfg or _resolve_auth_settings()
+    try:
+        return AccessTokenService(active_cfg.auth).verify_token(
+            raw_token,
+            expected_use=TokenUse.ACCESS,
+        )
+    except AuthenticationError as exc:
+        raise HTTPException(status_code=401, detail=exc.message) from exc
+
+
 def verify_bearer_access_token(authorization: Optional[str]) -> DecodedToken:
     """Validate Authorization header format and cryptographic JWT access-token claims."""
     if not authorization:
@@ -77,13 +109,31 @@ def verify_bearer_access_token(authorization: Optional[str]) -> DecodedToken:
     if not token:
         raise HTTPException(status_code=401, detail="Invalid authorization format")
 
-    try:
-        return AccessTokenService(settings.auth).verify_token(
-            token,
-            expected_use=TokenUse.ACCESS,
-        )
-    except AuthenticationError as exc:
-        raise HTTPException(status_code=401, detail=exc.message) from exc
+    return verify_access_token_string(token)
+
+
+def extract_access_token(
+    request: Optional[Request],
+    authorization: Optional[str],
+    *,
+    cfg: Optional[EnterpriseSettings] = None,
+) -> str:
+    """Extract JWT from explicit Bearer header first, falling back to HttpOnly access cookie."""
+    if authorization is not None:
+        if not authorization.startswith("Bearer "):
+            raise HTTPException(status_code=401, detail="Invalid authorization format")
+        bearer_token = authorization.split(" ", 1)[1].strip()
+        if not bearer_token:
+            raise HTTPException(status_code=401, detail="Invalid authorization format")
+        return bearer_token
+
+    if request is not None:
+        active_cfg = cfg or _resolve_auth_settings(request)
+        cookie_token = (request.cookies.get(active_cfg.cookies.access_cookie_name) or "").strip()
+        if cookie_token:
+            return cookie_token
+
+    raise HTTPException(status_code=401, detail="Authentication credentials required")
 
 
 def _normalize_utc(value: object) -> Optional[datetime]:
@@ -96,14 +146,20 @@ def _normalize_utc(value: object) -> Optional[datetime]:
 
 # ── Current-user dependency ───────────────────────────────────────────────────
 
-def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
+def get_current_user(
+    request: Request,
+    authorization: Optional[str] = Header(None),
+) -> dict:
     """
     FastAPI dependency that:
-    1. Extracts and verifies the Bearer JWT via AccessTokenService (iss/aud/alg/nbf/exp/token_use).
-    2. Looks up the full user document from MongoDB.
-    3. Enforces account lifecycle status and token invalidation watermark (tokens_valid_after).
+    1. Extracts JWT from Authorization Bearer header or HttpOnly access cookie.
+    2. Verifies JWT via AccessTokenService (iss/aud/alg/nbf/exp/token_use).
+    3. Looks up the full user document from MongoDB.
+    4. Enforces account lifecycle status, active session status, and tokens_valid_after watermark.
     """
-    decoded = verify_bearer_access_token(authorization)
+    active_cfg = _resolve_auth_settings(request)
+    raw_token = extract_access_token(request, authorization, cfg=active_cfg)
+    decoded = verify_access_token_string(raw_token, cfg=active_cfg)
 
     try:
         user = users_collection.find_one({"_id": ObjectId(decoded.subject)})

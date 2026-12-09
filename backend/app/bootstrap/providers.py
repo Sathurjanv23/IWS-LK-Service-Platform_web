@@ -9,10 +9,16 @@ from app.database import get_db
 from app.infrastructure.database.repositories import (
     MongoApplicationRepository,
     MongoReviewRepository,
+    MongoSessionRepository,
     MongoTaskRepository,
     MongoUserRepository,
 )
 from app.modules.identity.application import IdentityProfileService
+from app.modules.identity.session_service import (
+    SessionLifecycleService,
+    SessionPolicyConfig,
+    SessionRevocationService,
+)
 from app.modules.jobs.application import TaskApplicationService
 from app.shared.clock import Clock, UtcClock
 from app.shared.context import ActorContext
@@ -31,6 +37,10 @@ def get_user_repository(db: Database = Depends(get_db)) -> MongoUserRepository:
     return MongoUserRepository(db)
 
 
+def get_session_repository(db: Database = Depends(get_db)) -> MongoSessionRepository:
+    return MongoSessionRepository(db)
+
+
 def get_task_repository(db: Database = Depends(get_db)) -> MongoTaskRepository:
     return MongoTaskRepository(db)
 
@@ -47,6 +57,30 @@ def get_identity_profile_service(
     user_repo: MongoUserRepository = Depends(get_user_repository),
 ) -> IdentityProfileService:
     return IdentityProfileService(user_repo)
+
+
+def get_session_policy_config(
+    cfg: EnterpriseSettings = Depends(get_settings),
+) -> SessionPolicyConfig:
+    return SessionPolicyConfig(
+        hmac_key=cfg.SESSION_HMAC_KEY,
+        refresh_ttl_days=cfg.REFRESH_TOKEN_EXPIRE_DAYS,
+        grace_seconds=cfg.SESSION_ROTATION_GRACE_SECONDS,
+    )
+
+
+def get_session_lifecycle_service(
+    session_repo: MongoSessionRepository = Depends(get_session_repository),
+    policy: SessionPolicyConfig = Depends(get_session_policy_config),
+) -> SessionLifecycleService:
+    return SessionLifecycleService(session_repo, policy)
+
+
+def get_session_revocation_service(
+    session_repo: MongoSessionRepository = Depends(get_session_repository),
+    user_repo: MongoUserRepository = Depends(get_user_repository),
+) -> SessionRevocationService:
+    return SessionRevocationService(session_repo, user_repo)
 
 
 def get_task_application_service(
