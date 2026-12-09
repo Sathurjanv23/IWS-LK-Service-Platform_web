@@ -1,13 +1,12 @@
 """Regression tests for SEC-003 and SEC-004: JWT claims/TTL, algorithm pinning, and CORS policy."""
 
+import jwt
 import mongomock
-from bson import ObjectId
-from fastapi.testclient import TestClient
-from jose import jwt
-
-from main import app
 from app.config import settings
 from app.utils import auth as auth_utils
+from bson import ObjectId
+from fastapi.testclient import TestClient
+from main import app
 
 
 def test_access_token_claims_and_default_ttl():
@@ -24,7 +23,11 @@ def test_tampered_and_missing_exp_tokens_rejected():
     no_exp = jwt.encode({"sub": "507f1f77bcf86cd799439011"}, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
     assert client.get("/user/profile", headers={"Authorization": f"Bearer {no_exp}"}).status_code == 401
 
-    wrong_secret = jwt.encode({"sub": "507f1f77bcf86cd799439011", "exp": 9999999999}, "wrong-secret", algorithm="HS256")
+    wrong_secret = jwt.encode(
+        {"sub": "507f1f77bcf86cd799439011", "exp": 9999999999},
+        "wrong-secret-key-at-least-32-bytes",
+        algorithm="HS256",
+    )
     assert client.get("/user/profile", headers={"Authorization": f"Bearer {wrong_secret}"}).status_code == 401
 
 

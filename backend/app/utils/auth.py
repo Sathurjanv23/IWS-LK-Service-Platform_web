@@ -1,15 +1,16 @@
 """
 Authentication utilities: password hashing, JWT creation/verification,
 FastAPI dependency for the current user.
-Uses python-jose exclusively — PyJWT is not installed.
+Uses PyJWT[crypto] exclusively — python-jose and ecdsa have been removed.
 """
 
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Optional, List
+from typing import List, Optional
 
-from fastapi import Depends, HTTPException, Header
-from jose import JWTError, jwt
+import jwt
+from fastapi import Depends, Header, HTTPException
+from jwt import ExpiredSignatureError, PyJWTError
 from passlib.context import CryptContext
 
 from app.config import settings
@@ -82,11 +83,11 @@ def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
             token,
             settings.SECRET_KEY,
             algorithms=[settings.ALGORITHM],
-            options={"require_sub": True, "require_exp": True},
+            options={"require": ["exp", "sub"]},
         )
-    except jwt.ExpiredSignatureError:
+    except ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")
-    except JWTError:
+    except PyJWTError:
         raise HTTPException(status_code=401, detail="Invalid token")
 
     user_id = payload.get("sub")
