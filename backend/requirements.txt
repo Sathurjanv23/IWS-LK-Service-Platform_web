@@ -19,7 +19,7 @@ pydantic[email]==2.14.4
 email-validator==2.4.0
 
 # ─── Image Processing ─────────────────────────────────────────────────────────
-pillow>=10.0.0
+pillow>=13.0.0
 
 # ─── HTTP (for Ollama AI assistant) ──────────────────────────────────────────
 requests==2.34.2
