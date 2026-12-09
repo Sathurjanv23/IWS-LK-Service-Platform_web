@@ -7,6 +7,11 @@ from app.infrastructure.security.jwt_service import (
     DecodedToken,
     TokenUse,
 )
+from app.infrastructure.security.password_service import (
+    Argon2Parameters,
+    Argon2PasswordService,
+    PasswordVerificationResult,
+)
 
 if TYPE_CHECKING:
     from app.utils.auth import (
@@ -38,7 +43,10 @@ def __getattr__(name: str) -> Any:
 
 __all__ = [
     "AccessTokenService",
+    "Argon2Parameters",
+    "Argon2PasswordService",
     "DecodedToken",
+    "PasswordVerificationResult",
     "TokenUse",
     "hash_password",
     "verify_password",
