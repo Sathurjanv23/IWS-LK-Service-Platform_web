@@ -323,8 +323,8 @@ jobs:
 
       - name: Scan Dockerfiles and Compose IaC With Trivy
         run: |
-          trivy config . --scanners misconfig --severity HIGH,CRITICAL --format json -o trivy-iac-report.json
-          trivy config . --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 --table-mode summary
+          trivy config . --severity HIGH,CRITICAL --format json -o trivy-iac-report.json
+          trivy config . --severity HIGH,CRITICAL --exit-code 1 --table-mode summary
 
       - name: Scan Built Container Images With Trivy
         run: |
