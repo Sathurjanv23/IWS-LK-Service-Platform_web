@@ -44,3 +44,12 @@ ignore_errors = true
 [tool.bandit]
 targets = ["app", "main.py"]
 exclude_dirs = ["tests", ".venv"]
+
+[tool.coverage.run]
+source = ["app"]
+omit = ["tests/*", "app/__init__.py"]
+
+[tool.coverage.report]
+fail_under = 60
+show_missing = true
+skip_empty = true

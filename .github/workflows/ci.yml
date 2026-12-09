@@ -116,7 +116,15 @@ jobs:
           GOOGLE_CLIENT_SECRET: "test-google-client-secret-placeholder"
           GOOGLE_REDIRECT_URI: "http://127.0.0.1:8000/auth/google/callback"
         run: |
-          python -m pytest -p no:cacheprovider -v
+          python -m pytest -p no:cacheprovider -v --cov=app --cov-report=term-missing --cov-report=xml:coverage.xml
+
+      - name: Upload Backend Coverage Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-coverage-xml
+          path: backend/coverage.xml
+          retention-days: 14
 
   # ─── FRONTEND BUILD & TEST JOB ─────────────────────────────────────────────
   frontend-ci:
@@ -141,8 +149,8 @@ jobs:
       - name: Install Frontend Dependencies
         run: npm ci
 
-      - name: Run Frontend Unit Tests
-        run: npm test
+      - name: Run Frontend Unit Tests With Coverage
+        run: npm run test:coverage
 
       - name: Run ESLint
         run: npm run lint
