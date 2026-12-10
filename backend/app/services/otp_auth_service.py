@@ -7,16 +7,18 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Tuple
 
+from app.config import settings
+from app.database import users_collection
+from app.modules.identity.domain import HashScheme
+from app.utils.auth import hash_password
+from app.utils.helpers import send_email
 from fastapi import HTTPException
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
-from app.config import settings
-from app.database import users_collection
-from app.utils.auth import hash_password
-from app.utils.helpers import send_email
-
 logger = logging.getLogger(__name__)
+
+PUBLIC_REGISTRATION_ROLES = frozenset({"CLIENT", "WORKER", "BUSINESS"})
 
 OTP_FIELDS = {
     "otp_hash": "", "otp_expires_at": "", "otp_attempts": "",
@@ -90,11 +92,11 @@ def build_otp_email(first_name: str, otp: str) -> Tuple[str, str]:
                 Hello <strong>{name_display}</strong>,<br><br>
                 Thank you for registering on <strong>IWS.LK</strong>. Please use the following 6-digit verification code to confirm your email address:
               </p>
-              
+
               <div style="background-color: #f0f9ff; border: 2px dashed #0284c7; border-radius: 12px; padding: 20px; text-align: center; margin: 24px 0;">
                 <span style="font-size: 34px; font-weight: 800; letter-spacing: 8px; color: #0369a1; font-family: monospace;">{otp}</span>
               </div>
-              
+
               <p style="margin: 0 0 16px 0; color: #64748b; font-size: 14px; text-align: center;">
                 ⏳ This code is valid for <strong>{expire_mins} minutes</strong>.
               </p>
@@ -119,21 +121,36 @@ def build_otp_email(first_name: str, otp: str) -> Tuple[str, str]:
 
 def register(data):
     email = str(data.email).strip().lower()
-    role = data.role.strip().upper()
+    role = str(data.role).strip().upper()
+    if role not in PUBLIC_REGISTRATION_ROLES:
+        raise HTTPException(
+            status_code=403,
+            detail="Administrative or unsupported roles cannot self-register.",
+        )
+
     logger.info("Registration requested for %s (role: %s)", mask_email(email), role)
 
-    existing = users_collection.find_one({"email": email})
+    existing = users_collection.find_one({"$or": [{"normalized_email": email}, {"email": email}]})
     if existing:
         if existing.get("email_verified"):
             raise HTTPException(status_code=409, detail="An account with this email already exists.")
-        
-        # User exists but is unverified (Pending) — refresh details & issue new OTP
+
         now = utcnow()
+        locked = as_utc(existing.get("otp_locked_until"))
+        if locked and locked > now:
+            remaining_mins = max(1, int((locked - now).total_seconds() // 60) + 1)
+            raise HTTPException(
+                status_code=423,
+                detail=f"Verification is temporarily locked due to too many failed attempts. Try again in {remaining_mins} minutes.",
+            )
+
+        # User exists but is unverified (Pending) — atomically refresh details & issue new OTP
         otp = generate_otp()
-        users_collection.update_one(
+        update_result = users_collection.update_one(
             {"_id": existing["_id"], "email_verified": False},
             {
                 "$set": {
+                    "normalized_email": email,
                     "first_name": data.first_name.strip(),
                     "last_name": data.last_name.strip(),
                     "phone": data.phone.strip(),
@@ -141,16 +158,20 @@ def register(data):
                     "district": data.district.strip(),
                     "town": data.town.strip(),
                     "password": hash_password(data.password),
+                    "password_scheme": HashScheme.ARGON2ID.value,
+                    "password_updated_at": now,
                     "otp_hash": hash_otp(email, otp),
                     "otp_expires_at": now + timedelta(minutes=settings.OTP_EXPIRE_MINUTES),
                     "otp_attempts": 0,
                     "otp_last_sent_at": now,
-                    "otp_resend_count": 0,
-                    "otp_resend_window_started_at": now,
+                    "otp_resend_count": int(existing.get("otp_resend_count", 0)),
+                    "otp_resend_window_started_at": existing.get("otp_resend_window_started_at") or now,
                 },
-                "$unset": {"otp_locked_until": ""},
             },
         )
+        if getattr(update_result, "matched_count", 0) != 1:
+            raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
         plain_msg, html_msg = build_otp_email(data.first_name.strip(), otp)
         if not send_email(email, "IWS.LK - Email Verification Code", plain_msg, html_body=html_msg, raise_on_error=False):
             logger.warning("OTP email delivery failed for pending account %s", mask_email(email))
@@ -172,11 +193,14 @@ def register(data):
         "first_name": data.first_name.strip(),
         "last_name": data.last_name.strip(),
         "email": email,
+        "normalized_email": email,
         "phone": data.phone.strip(),
         "role": role,
         "district": data.district.strip(),
         "town": data.town.strip(),
         "password": hash_password(data.password),
+        "password_scheme": HashScheme.ARGON2ID.value,
+        "password_updated_at": now,
         "created_at": now,
         "status": "Pending",
         "email_verified": False,
