@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { adminLogin } from "../services/api";
 import { useLanguage } from "../context/useLanguage";
+import { useAuth } from "../context/useAuth";
 
 const LANGUAGE_LABELS = {
   en: "English",
@@ -24,6 +25,7 @@ const LANGUAGE_LABELS = {
 export default function AdminLogin() {
   const navigate = useNavigate();
   const { t, language, setLanguage } = useLanguage();
+  const { applyAuthPayload } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -44,17 +46,13 @@ export default function AdminLogin() {
     try {
       setLoading(true);
       const res = await adminLogin({ email: normalizedEmail, password });
-
-      const token = res.token || res.access_token;
       const user = res.user;
 
-      if (!token || !user) {
+      if (!user) {
         throw new Error("Invalid authentication response received.");
       }
 
-      localStorage.setItem("token", token);
-      localStorage.setItem("user", JSON.stringify(user));
-      window.dispatchEvent(new Event("auth-changed"));
+      applyAuthPayload(res);
 
       navigate("/admin-dashboard", { replace: true });
     } catch (err) {

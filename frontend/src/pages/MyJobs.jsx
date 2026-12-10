@@ -35,11 +35,12 @@ import {
   fileJobDispute,
 } from "../services/api";
 import { useLanguage } from "../context/useLanguage";
+import { useAuth } from "../context/useAuth";
 
 export default function MyJobs() {
   const navigate = useNavigate();
   const { t } = useLanguage();
-  const user = JSON.parse(localStorage.getItem("user") || "null");
+  const { user } = useAuth();
   const role = user?.role?.toUpperCase() || "WORKER";
 
   const [activeTab, setActiveTab] = useState(role === "CLIENT" ? "my_tasks" : "assigned");

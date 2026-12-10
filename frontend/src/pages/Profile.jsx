@@ -48,6 +48,7 @@ import {
   fetchAuthenticatedAssetUrl,
 } from "../services/api";
 import { useLanguage } from "../context/useLanguage";
+import { useAuth } from "../context/useAuth";
 
 const SRI_LANKA_DISTRICTS = [
   "Colombo", "Gampaha", "Kalutara", "Kandy", "Matale", "Nuwara Eliya",
@@ -76,18 +77,10 @@ function getInitials(firstName = "", lastName = "") {
 
 export default function Profile() {
   const { t } = useLanguage();
+  const { user: authUser, updateUser } = useAuth();
   const fileInputRef = useRef(null);
 
-  // Cached user info to determine role
-  const cachedUser = (() => {
-    try {
-      return JSON.parse(localStorage.getItem("user") || "null");
-    } catch {
-      return null;
-    }
-  })();
-
-  const rawRole = String(cachedUser?.role || "").trim().toUpperCase();
+  const rawRole = String(authUser?.role || "").trim().toUpperCase();
   const isWorker = rawRole === "WORKER" || rawRole === "ADMIN";
 
   const [activeTab, setActiveTab] = useState("overview");
@@ -170,19 +163,7 @@ export default function Profile() {
         emergency_available: data.emergency_available ?? true,
       });
 
-      // Synchronize cached user
-      let latestCachedUser = null;
-      try {
-        latestCachedUser = JSON.parse(localStorage.getItem("user") || "null");
-      } catch {
-        latestCachedUser = null;
-      }
-      const updatedUser = {
-        ...(latestCachedUser || {}),
-        ...data,
-      };
-      localStorage.setItem("user", JSON.stringify(updatedUser));
-      window.dispatchEvent(new Event("auth-changed"));
+      updateUser(data);
     } catch (err) {
       console.error("Fetch profile error:", err);
       if (err.message && err.message.toLowerCase().includes("access denied")) {
@@ -193,7 +174,7 @@ export default function Profile() {
     } finally {
       setLoading(false);
     }
-  }, [isWorker]);
+  }, [isWorker, updateUser]);
 
   useEffect(() => {
     const timer = setTimeout(loadProfile, 0);
@@ -253,9 +234,7 @@ export default function Profile() {
       setEditMode(false);
       showToast(res?.message || "Profile updated successfully!");
 
-      const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
-      localStorage.setItem("user", JSON.stringify({ ...currentUser, ...updated }));
-      window.dispatchEvent(new Event("auth-changed"));
+      updateUser(updated);
     } catch (err) {
       console.error("Save profile error:", err);
       setErrorMessage(err.message || "Failed to save profile.");
@@ -288,11 +267,7 @@ export default function Profile() {
       const newAvatarUrl = res.avatar_url;
 
       setProfile((prev) => ({ ...prev, avatar_url: newAvatarUrl }));
-
-      const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
-      currentUser.avatar_url = newAvatarUrl;
-      localStorage.setItem("user", JSON.stringify(currentUser));
-      window.dispatchEvent(new Event("auth-changed"));
+      updateUser({ avatar_url: newAvatarUrl });
 
       showToast(t("photoUpdated") || "Profile photo updated successfully!");
     } catch (err) {
@@ -314,11 +289,7 @@ export default function Profile() {
       await removeProfilePhoto();
 
       setProfile((prev) => ({ ...prev, avatar_url: null }));
-
-      const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
-      delete currentUser.avatar_url;
-      localStorage.setItem("user", JSON.stringify(currentUser));
-      window.dispatchEvent(new Event("auth-changed"));
+      updateUser({ avatar_url: null });
 
       showToast(t("photoRemoved") || "Profile photo removed.");
     } catch (err) {

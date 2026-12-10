@@ -13,6 +13,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { useLanguage } from "../context/useLanguage";
+import { useAuth } from "../context/useAuth";
 import {
   getClientDashboard,
   getClientTasks,
@@ -22,8 +23,7 @@ import {
 export default function ClientDashboard() {
   const navigate = useNavigate();
   const { t } = useLanguage();
-
-  const user = JSON.parse(localStorage.getItem("user") || "null");
+  const { user } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({

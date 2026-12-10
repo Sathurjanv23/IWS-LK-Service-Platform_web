@@ -1,21 +1,12 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { verifyMagicLink } from "../services/api";
-
-function getDashboardPath(user) {
-  if (!user || !user.role) return "/tasks";
-
-  const role = String(user.role).toUpperCase();
-
-  if (role === "ADMIN") return "/admin-dashboard";
-  if (role === "CLIENT") return "/client-dashboard";
-  if (role === "WORKER") return "/worker-dashboard";
-
-  return "/tasks";
-}
+import { useAuth } from "../context/useAuth";
+import { AUTH_STATES, getDashboardPath } from "../context/authStateHelpers";
 
 export default function MagicLogin() {
   const navigate = useNavigate();
+  const { applyAuthPayload } = useAuth();
 
   const [status, setStatus] = useState("loading"); // loading | success | error
   const [message, setMessage] = useState("Logging you in...");
@@ -30,10 +21,16 @@ export default function MagicLogin() {
         }
 
         const res = await verifyMagicLink(token);
+        const nextState = applyAuthPayload(res);
 
-        localStorage.setItem("token", res.token);
-        localStorage.setItem("user", JSON.stringify(res.user));
-        window.dispatchEvent(new Event("auth-changed"));
+        if (nextState === AUTH_STATES.MFA_REQUIRED) {
+          setStatus("success");
+          setMessage("Multi-factor verification required. Redirecting...");
+          setTimeout(() => {
+            navigate("/login", { replace: true });
+          }, 800);
+          return;
+        }
 
         setStatus("success");
         setMessage("Login successful! Redirecting...");
@@ -56,7 +53,7 @@ export default function MagicLogin() {
     }
 
     login();
-  }, [navigate]);
+  }, [applyAuthPayload, navigate]);
 
   return (
     <div className="flex min-h-[calc(100vh-72px)] items-center justify-center bg-slate-50">

@@ -46,25 +46,44 @@ test.describe("IWS.LK Critical Browser Workflows", () => {
     const errors = [];
     page.on("pageerror", (err) => errors.push(err.message));
 
+    const clientUser = {
+      id: "65f000000000000000000001",
+      first_name: "Nimal",
+      last_name: "Perera",
+      email: "nimal@example.com",
+      role: "CLIENT",
+      status: "Active",
+      email_verified: true,
+      district: "Colombo",
+    };
+    let sessionActive = false;
+
     await page.route("http://127.0.0.1:8000/**", async (route) => {
       const url = route.request().url();
       if (url.endsWith("/auth/login")) {
+        sessionActive = true;
         return route.fulfill({
           status: 200,
           contentType: "application/json",
           body: JSON.stringify({
             access_token: "e2e-mock-jwt-token",
             token_type: "bearer",
-            user: {
-              id: "65f000000000000000000001",
-              first_name: "Nimal",
-              last_name: "Perera",
-              email: "nimal@example.com",
-              role: "CLIENT",
-              status: "Active",
-              district: "Colombo",
-            },
+            user: clientUser,
           }),
+        });
+      }
+      if (url.endsWith("/auth/me")) {
+        if (!sessionActive) {
+          return route.fulfill({
+            status: 401,
+            contentType: "application/json",
+            body: JSON.stringify({ detail: "Not authenticated" }),
+          });
+        }
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(clientUser),
         });
       }
       if (url.includes("/client/dashboard")) {
@@ -102,6 +121,7 @@ test.describe("IWS.LK Critical Browser Workflows", () => {
     await page.getByRole("button", { name: /Sign In/i }).click();
 
     await expect(page).toHaveURL(/\/client-dashboard$/);
+    expect(await page.evaluate(() => localStorage.getItem("token"))).toBeNull();
 
     // Client attempting to visit admin-only route must be redirected back to /client-dashboard
     await page.goto("/admin-dashboard");

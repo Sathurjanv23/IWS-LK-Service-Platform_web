@@ -22,8 +22,11 @@ import {
   getCurrentUser,
   resendOtp,
   getGoogleAuthUrl,
+  setInMemoryAccessToken,
 } from "../services/api";
 import { useLanguage } from "../context/useLanguage";
+import { useAuth } from "../context/useAuth";
+import { AUTH_STATES, getDashboardPath } from "../context/authStateHelpers";
 
 const LANGUAGE_LABELS = {
   en: "English",
@@ -34,6 +37,7 @@ const LANGUAGE_LABELS = {
 export default function Login() {
   const navigate = useNavigate();
   const { t, language, setLanguage } = useLanguage();
+  const { applyAuthPayload, clearSession } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -60,28 +64,15 @@ export default function Login() {
   };
 
   const clearAuthStorage = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
+    clearSession(AUTH_STATES.EXPIRED, "", false);
   };
 
-  const saveAuth = (tokenValue, user) => {
-    localStorage.setItem("token", tokenValue);
-    localStorage.setItem("user", JSON.stringify(user));
-    window.dispatchEvent(new Event("auth-changed"));
+  const saveAuth = (payload) => {
+    applyAuthPayload(payload);
   };
 
   const redirectByRole = (user) => {
-    if (!user || !user.role) {
-      navigate("/tasks", { replace: true });
-      return;
-    }
-
-    const role = String(user.role).trim().toUpperCase();
-    if (role === "ADMIN") return navigate("/admin-dashboard", { replace: true });
-    if (role === "CLIENT") return navigate("/client-dashboard", { replace: true });
-    if (role === "WORKER") return navigate("/worker-dashboard", { replace: true });
-
-    navigate("/tasks", { replace: true });
+    navigate(getDashboardPath(user), { replace: true });
   };
 
   // Handle URL Magic Link token, Google OAuth token or active session check
@@ -107,16 +98,14 @@ export default function Login() {
     }
 
     async function bootstrapLogin() {
-      const token = localStorage.getItem("token");
-
       if (tokenFromUrl) {
         try {
           setLoading(true);
           clearAuthStorage();
 
-          localStorage.setItem("token", tokenFromUrl);
+          setInMemoryAccessToken(tokenFromUrl);
           const currentUser = await getCurrentUser();
-          saveAuth(tokenFromUrl, currentUser);
+          saveAuth({ access_token: tokenFromUrl, user: currentUser });
 
           showToast("Welcome to IWS.LK! Authentication successful.");
           window.history.replaceState({}, document.title, "/login");
@@ -129,16 +118,6 @@ export default function Login() {
           setCustomError(err.message || "Failed to complete authentication.");
         } finally {
           setLoading(false);
-        }
-      }
-
-      if (token) {
-        try {
-          const currentUser = await getCurrentUser();
-          saveAuth(token, currentUser);
-          redirectByRole(currentUser);
-        } catch {
-          clearAuthStorage();
         }
       }
     }
@@ -178,14 +157,13 @@ export default function Login() {
       clearAuthStorage();
 
       const res = await loginUser({ email: normalizedEmail, password });
-      const tokenValue = res.token || res.access_token;
       const user = res.user;
 
-      if (!tokenValue || !user) {
+      if (!user) {
         throw new Error("Login response incomplete.");
       }
 
-      saveAuth(tokenValue, user);
+      saveAuth(res);
       redirectByRole(user);
     } catch (err) {
       console.error("Login attempt failed:", err);

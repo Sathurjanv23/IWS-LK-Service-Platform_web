@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useLanguage } from "../context/useLanguage";
+import { useAuth } from "../context/useAuth";
 import {
   getAdminDashboard,
   getAllUsers,
@@ -32,8 +33,7 @@ import {
 
 export default function AdminDashboard() {
   const { t } = useLanguage();
-
-  const user = JSON.parse(localStorage.getItem("user") || "null");
+  const { user } = useAuth();
   const adminRole = user?.admin_role || user?.role || "ADMIN";
 
   const [activeTab, setActiveTab] = useState("overview");
