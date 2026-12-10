@@ -423,6 +423,29 @@ def revoke_all_user_sessions(
     return count
 
 
+def revoke_user_sessions_on_credential_update(
+    *,
+    user_id: str,
+    reason: SessionRevocationReason,
+    cfg: EnterpriseSettings,
+    db: Any,
+    response: Optional[Response] = None,
+    keep_session_id: Optional[str] = None,
+    now: Optional[datetime] = None,
+) -> int:
+    """Revoke active user sessions and advance the watermark on password reset/change."""
+    revoker = SessionRevocationService(MongoSessionRepository(db), MongoUserRepository(db))
+    revoked_count = revoker.revoke_on_credential_change(
+        user_id=user_id,
+        reason=reason,
+        keep_session_id=keep_session_id,
+        now=now,
+    )
+    if keep_session_id is None and response is not None:
+        clear_session_cookies(response, cookie_settings=cfg.cookies)
+    return revoked_count
+
+
 def list_user_sessions(
     *,
     user_id: str,

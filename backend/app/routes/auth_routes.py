@@ -48,6 +48,7 @@ from app.infrastructure.security.session_issuer import (
     revoke_all_user_sessions,
     revoke_current_session,
     revoke_target_session,
+    revoke_user_sessions_on_credential_update,
     rotate_login_session,
 )
 from app.modules.identity.audit_domain import (
@@ -69,6 +70,7 @@ from app.modules.identity.oauth_domain import (
     evaluate_oauth_login_policy,
 )
 from app.modules.identity.rate_limit import AuthRateLimitService, RateLimitPolicy
+from app.modules.identity.session_domain import SessionRevocationReason
 from app.modules.identity.token_domain import AuthTokenPurpose
 from app.modules.identity.token_service import AuthTokenService
 from app.routes.mfa_routes import issue_mfa_challenge_payload
@@ -833,21 +835,57 @@ def forgot_password(data: ForgotPasswordSchema, request: Request):
 
 
 # ── RESET PASSWORD ───────────────────────────────────────────────────────────
-@router.post("/reset-password")
-def reset_password(data: ResetPasswordSchema, request: Request):
+@router.post("/reset-password", response_model=AuthMessageResponse)
+def reset_password(data: ResetPasswordSchema, request: Request, response: Response):
+    """Consume single-use recovery token, update password to Argon2id, revoke sessions & keep MFA."""
     active_cfg = _resolve_active_settings(request)
+    rl = active_cfg.rate_limits
+    _enforce_rate_limits(
+        request,
+        [
+            (
+                RateLimitPolicy("recovery_reset_ip", rl.login_per_ip, rl.window_seconds),
+                _client_ip_for_limits(request),
+            )
+        ],
+    )
     record = _consume_token(
         data.token.strip(),
         AuthTokenPurpose.CREDENTIAL_RECOVERY.value,
         cfg=active_cfg,
     )
-    user = users_collection.find_one(
-        {"$or": [{"normalized_email": record["email"]}, {"email": record["email"]}]}
-    )
+    raw_user_id = str(record.get("user_id") or "").strip()
+    user = None
+    if raw_user_id and ObjectId.is_valid(raw_user_id):
+        user = users_collection.find_one({"_id": ObjectId(raw_user_id)})
+    if user is None:
+        user = users_collection.find_one(
+            {"$or": [{"normalized_email": record["email"]}, {"email": record["email"]}]}
+        )
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    active_db = _resolve_active_db()
     now = datetime.now(timezone.utc)
+    user_id = str(user["_id"])
+    status_value = str(user.get("status") or "")
+    if status_value in ("Suspended", "Disabled"):
+        record_auth_event(
+            db=active_db,
+            event_type=AuthAuditEventType.CREDENTIAL_RESET,
+            outcome=AuthAuditOutcome.BLOCKED,
+            request=request,
+            user_id=user_id,
+            actor_role=str(user.get("role") or ""),
+            email=str(user.get("email") or ""),
+            metadata={"reason": "account_unavailable"},
+            now=now,
+        )
+        raise HTTPException(status_code=403, detail="Your account is unavailable. Contact support.")
+
+    if not user.get("email_verified"):
+        raise HTTPException(status_code=403, detail="Account email is not verified.")
+
     users_collection.update_one(
         {"_id": user["_id"]},
         {
@@ -855,21 +893,39 @@ def reset_password(data: ResetPasswordSchema, request: Request):
                 "password": hash_password(data.password),
                 "password_scheme": HashScheme.ARGON2ID.value,
                 "password_updated_at": now,
+                "failed_login_attempts": 0,
+                "locked_until": None,
+                "last_failed_login_at": None,
                 "updated_at": now,
             }
         },
     )
+    revoked_sessions = revoke_user_sessions_on_credential_update(
+        user_id=user_id,
+        reason=SessionRevocationReason.CREDENTIAL_RESET,
+        cfg=active_cfg,
+        db=active_db,
+        response=response,
+        keep_session_id=None,
+        now=now,
+    )
     record_auth_event(
-        db=_resolve_active_db(),
+        db=active_db,
         event_type=AuthAuditEventType.CREDENTIAL_RESET,
         outcome=AuthAuditOutcome.SUCCESS,
         request=request,
-        user_id=str(user["_id"]),
+        user_id=user_id,
         actor_role=str(user.get("role") or ""),
         email=str(user.get("email") or ""),
+        metadata={
+            "revoked_sessions": revoked_sessions,
+            "mfa_preserved": bool(user.get("mfa_enabled")),
+        },
         now=now,
     )
-    return {"message": "Password reset successfully. You can now log in with your new password."}
+    return AuthMessageResponse(
+        message="Password reset successfully. You can now log in with your new password."
+    )
 
 
 # ── EMAIL CHANGE VERIFICATION ─────────────────────────────────────────────────
