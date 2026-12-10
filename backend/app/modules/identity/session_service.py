@@ -5,7 +5,7 @@ import hmac
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 from uuid import uuid4
 
 from app.modules.identity.domain import AccountStatus
@@ -72,6 +72,20 @@ class RotatedSessionBundle:
     session: SessionEntity
     new_refresh_value: Optional[str]
     grace_replay: bool = False
+
+
+@dataclass(frozen=True)
+class ActiveSessionView:
+    """Privacy-safe session representation for device management UIs."""
+
+    session_id: str
+    device_label: str
+    ip_prefix: str
+    amr: List[str]
+    created_at: datetime
+    last_seen_at: datetime
+    expires_at: datetime
+    is_current: bool = False
 
 
 class SessionLifecycleService:
@@ -248,3 +262,26 @@ class SessionRevocationService:
             except_session_id=None,
             now=now,
         )
+
+    def list_active_sessions(
+        self,
+        *,
+        user_id: str,
+        current_session_id: Optional[str] = None,
+        now: Optional[datetime] = None,
+    ) -> List[ActiveSessionView]:
+        ref = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        sessions = self._sessions.list_active_for_user(user_id, now=ref)
+        return [
+            ActiveSessionView(
+                session_id=sess.session_id,
+                device_label=sess.device.device_label,
+                ip_prefix=sess.device.ip_prefix,
+                amr=list(sess.amr),
+                created_at=sess.created_at,
+                last_seen_at=sess.last_seen_at,
+                expires_at=sess.expires_at,
+                is_current=bool(current_session_id and sess.session_id == current_session_id),
+            )
+            for sess in sessions
+        ]
