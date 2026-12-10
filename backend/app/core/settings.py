@@ -109,6 +109,19 @@ class CookieSettings:
 
 
 @dataclass(frozen=True)
+class AuthRateLimitSettings:
+    window_seconds: int = 300
+    login_per_ip: int = 25
+    login_per_account: int = 10
+    register_per_ip: int = 15
+    otp_per_target: int = 12
+    recovery_per_target: int = 5
+    refresh_per_ip: int = 60
+    mfa_per_user: int = 10
+    passkey_per_ip: int = 30
+
+
+@dataclass(frozen=True)
 class StorageSettings:
     upload_dir: str
     max_profile_photo_bytes: int = 5 * 1024 * 1024
@@ -278,6 +291,18 @@ class EnterpriseSettings:
             secure=cookie_secure,
             domain=cookie_domain,
             refresh_path=refresh_cookie_path,
+        )
+
+        self.rate_limits = AuthRateLimitSettings(
+            window_seconds=max(10, int((env.get("AUTH_RATE_LIMIT_WINDOW_SECONDS") or "300").strip())),
+            login_per_ip=max(1, int((env.get("AUTH_RATE_LIMIT_LOGIN_IP") or "25").strip())),
+            login_per_account=max(1, int((env.get("AUTH_RATE_LIMIT_LOGIN_ACCOUNT") or "10").strip())),
+            register_per_ip=max(1, int((env.get("AUTH_RATE_LIMIT_REGISTER_IP") or "15").strip())),
+            otp_per_target=max(1, int((env.get("AUTH_RATE_LIMIT_OTP_TARGET") or "12").strip())),
+            recovery_per_target=max(1, int((env.get("AUTH_RATE_LIMIT_RECOVERY_TARGET") or "5").strip())),
+            refresh_per_ip=max(1, int((env.get("AUTH_RATE_LIMIT_REFRESH_IP") or "60").strip())),
+            mfa_per_user=max(1, int((env.get("AUTH_RATE_LIMIT_MFA_USER") or "10").strip())),
+            passkey_per_ip=max(1, int((env.get("AUTH_RATE_LIMIT_PASSKEY_IP") or "30").strip())),
         )
 
         # Email / SMTP

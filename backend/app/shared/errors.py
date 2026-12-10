@@ -58,3 +58,18 @@ class ExternalDependencyError(AppError):
 class ServiceUnavailableError(AppError):
     code = "service_unavailable"
     http_status = 503
+
+
+class RateLimitError(AppError):
+    code = "rate_limit_exceeded"
+    http_status = 429
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        retry_after_seconds: int = 60,
+        code: str | None = None,
+    ) -> None:
+        super().__init__(message, code=code)
+        self.retry_after_seconds = max(1, int(retry_after_seconds))

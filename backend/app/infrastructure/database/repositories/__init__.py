@@ -1,5 +1,6 @@
 """MongoDB repository adapter implementations."""
 
+from app.infrastructure.database.repositories.rate_limit_repository import MongoAuthRateLimiter
 from app.infrastructure.database.repositories.review_repository import MongoReviewRepository
 from app.infrastructure.database.repositories.session_repository import MongoSessionRepository
 from app.infrastructure.database.repositories.task_repository import (
@@ -10,6 +11,7 @@ from app.infrastructure.database.repositories.token_repository import MongoAuthT
 from app.infrastructure.database.repositories.user_repository import MongoUserRepository
 
 __all__ = [
+    "MongoAuthRateLimiter",
     "MongoAuthTokenRepository",
     "MongoUserRepository",
     "MongoSessionRepository",
