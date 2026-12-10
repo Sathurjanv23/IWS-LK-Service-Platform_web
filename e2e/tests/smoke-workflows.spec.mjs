@@ -118,7 +118,7 @@ test.describe("IWS.LK Critical Browser Workflows", () => {
     await page.goto("/login");
     await page.fill("#login-email", "nimal@example.com");
     await page.fill("#login-password", "Strong1!Password");
-    await page.getByRole("button", { name: /Sign In/i }).click();
+    await page.getByRole("button", { name: "Sign In", exact: true }).click();
 
     await expect(page).toHaveURL(/\/client-dashboard$/);
     expect(await page.evaluate(() => localStorage.getItem("token"))).toBeNull();
