@@ -138,6 +138,22 @@ class MongoSessionRepository:
         except PyMongoError as exc:
             raise translate_mongo_error(exc) from exc
 
+    def list_recent_for_user(
+        self,
+        user_id: str,
+        *,
+        limit: int = 20,
+    ) -> List[SessionEntity]:
+        try:
+            cursor = (
+                self._col.find({"user_id": user_id})
+                .sort("created_at", DESCENDING)
+                .limit(max(1, limit))
+            )
+            return [_from_doc(doc) for doc in cursor]
+        except PyMongoError as exc:
+            raise translate_mongo_error(exc) from exc
+
     def rotate_refresh_token(
         self,
         *,

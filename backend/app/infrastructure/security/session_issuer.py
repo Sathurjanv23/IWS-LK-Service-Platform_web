@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
@@ -21,6 +22,7 @@ from app.infrastructure.security.cookies import (
     set_session_cookies,
 )
 from app.infrastructure.security.jwt_service import AccessTokenService, TokenUse
+from app.infrastructure.security.security_alerts import assess_and_notify_login
 from app.modules.identity.domain import AccountStatus
 from app.modules.identity.session_domain import DeviceMetadata, SessionRevocationReason
 from app.modules.identity.session_service import (
@@ -31,6 +33,8 @@ from app.modules.identity.session_service import (
     digest_refresh_secret,
 )
 from app.shared.errors import AuthenticationError, AuthorizationError
+
+logger = logging.getLogger(__name__)
 
 
 class AuthScheme(str, Enum):
@@ -65,12 +69,24 @@ def issue_login_session(
     cfg: EnterpriseSettings,
     db: Any,
     amr: Tuple[str, ...] = ("pwd",),
+    prior_failed_attempts: int = 0,
 ) -> IssuedLoginTokens:
     """Persist a device session, mint a ``sid``-bound access JWT, and set session/CSRF cookies."""
     device = DeviceMetadata.from_request(
         user_agent=request.headers.get("user-agent"),
         ip_address=_extract_client_ip(request),
     )
+    user_id = str(user["_id"])
+    try:
+        assess_and_notify_login(
+            db=db,
+            user=user,
+            role=role,
+            device=device,
+            prior_failed_attempts=prior_failed_attempts,
+        )
+    except Exception as exc:
+        logger.warning("Suspicious login assessment failed cleanly for user %s: %s", user_id, exc)
     lifecycle = SessionLifecycleService(
         MongoSessionRepository(db),
         SessionPolicyConfig(
@@ -79,7 +95,6 @@ def issue_login_session(
             grace_seconds=cfg.SESSION_ROTATION_GRACE_SECONDS,
         ),
     )
-    user_id = str(user["_id"])
     bundle = lifecycle.issue_session(
         user_id=user_id,
         device=device,

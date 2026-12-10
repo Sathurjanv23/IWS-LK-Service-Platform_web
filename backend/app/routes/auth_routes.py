@@ -371,6 +371,7 @@ def login_user(data: LoginSchema, request: Request, response: Response):
     if status_value == "Disabled":
         raise HTTPException(status_code=403, detail="Your account has been disabled. Contact support.")
 
+    prior_failed_attempts = int(user.get("failed_login_attempts") or 0)
     _cas_rehash_password_if_needed(
         user,
         data.password,
@@ -387,6 +388,7 @@ def login_user(data: LoginSchema, request: Request, response: Response):
         cfg=active_cfg,
         db=_resolve_active_db(),
         amr=("pwd",),
+        prior_failed_attempts=prior_failed_attempts,
     )
     return {
         "message": "Login successful",
@@ -879,6 +881,7 @@ def admin_login(data: AdminLoginSchema, request: Request, response: Response):
     if admin_status == "Disabled":
         raise HTTPException(status_code=403, detail="Your administrative account has been disabled.")
 
+    prior_failed_attempts = int(user.get("failed_login_attempts") or 0)
     _cas_rehash_password_if_needed(
         user,
         data.password,
@@ -897,6 +900,7 @@ def admin_login(data: AdminLoginSchema, request: Request, response: Response):
         cfg=active_cfg,
         db=_resolve_active_db(),
         amr=("pwd",),
+        prior_failed_attempts=prior_failed_attempts,
     )
 
     # Record successful login in audit log
