@@ -25,6 +25,7 @@ def test_legacy_and_v1_auth_session_parity():
         "/passkeys/login/options": {"post"},
         "/passkeys/login/verify": {"post"},
         "/passkeys/{credential_id}": {"patch", "delete"},
+        "/change-password": {"post", "put"},
         "/login": {"post"},
         "/admin/login": {"post"},
         "/verify-magic-link": {"post"},
@@ -62,6 +63,8 @@ def test_session_endpoints_declare_explicit_typed_response_schemas():
         ("/api/v1/auth/passkeys/login/verify", "post"): "PasskeyLoginVerifyResponse",
         ("/api/v1/auth/passkeys/{credential_id}", "patch"): "PasskeyRenameResponse",
         ("/api/v1/auth/passkeys/{credential_id}", "delete"): "PasskeyDeleteResponse",
+        ("/api/v1/auth/change-password", "post"): "ChangePasswordResponse",
+        ("/api/v1/auth/change-password", "put"): "ChangePasswordResponse",
     }
     for (path, method), schema_name in expected_refs.items():
         op = paths[path][method]
@@ -100,6 +103,8 @@ def test_v1_session_routes_enforce_auth_fail_closed():
     assert client.get("/api/v1/auth/mfa/status").status_code == 401
     assert client.post("/api/v1/auth/mfa/totp/setup").status_code == 401
     assert client.post("/api/v1/auth/logout-all").status_code == 401
+    assert client.post("/api/v1/auth/change-password").status_code == 401
+    assert client.put("/api/v1/user/change-password").status_code == 401
     assert client.patch("/api/v1/auth/passkeys/nonexistent", json={"device_name": "Updated"}).status_code == 401
     assert client.delete("/api/v1/auth/passkeys/nonexistent").status_code == 401
     assert client.delete("/api/v1/auth/sessions/nonexistent").status_code == 401

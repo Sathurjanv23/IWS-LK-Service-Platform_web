@@ -13,12 +13,13 @@ Security decisions:
 
 import logging
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
 from app.api.standards import (
     ActiveSessionResponse,
     ActiveSessionsResponse,
     AuthMessageResponse,
+    ChangePasswordResponse,
     LogoutAllResponse,
     LogoutResponse,
     RefreshSessionResponse,
@@ -31,6 +32,7 @@ from app.core.settings import EnterpriseSettings
 from app.database import db_manager as default_db_manager
 from app.database import tokens_collection, users_collection
 from app.infrastructure.database.repositories.audit_repository import MongoAuthAuditRepository
+from app.infrastructure.database.repositories.mfa_repository import MongoMfaRepository
 from app.infrastructure.database.repositories.rate_limit_repository import MongoAuthRateLimiter
 from app.infrastructure.database.repositories.token_repository import MongoAuthTokenRepository
 from app.infrastructure.database.repositories.user_repository import MongoUserRepository
@@ -51,6 +53,7 @@ from app.infrastructure.security.session_issuer import (
     revoke_user_sessions_on_credential_update,
     rotate_login_session,
 )
+from app.infrastructure.security.totp_service import TotpService
 from app.modules.identity.audit_domain import (
     AuthAuditEventType,
     AuthAuditOutcome,
@@ -79,6 +82,7 @@ from app.routes.passkey_routes import router as passkey_router
 from app.schemas.user_schema import (
     AcceptAdminInviteSchema,
     AdminLoginSchema,
+    ChangePasswordSchema,
     EmailChangeConfirmSchema,
     EmailChangeRequestSchema,
     ForgotPasswordSchema,
@@ -925,6 +929,197 @@ def reset_password(data: ResetPasswordSchema, request: Request, response: Respon
     )
     return AuthMessageResponse(
         message="Password reset successfully. You can now log in with your new password."
+    )
+
+
+def _verify_totp_step_up_for_user(
+    *,
+    current_user: dict,
+    raw_code: str,
+    cfg: EnterpriseSettings,
+    db: Any,
+    now: datetime,
+) -> bool:
+    envelope = str(current_user.get("mfa_totp_envelope") or "").strip()
+    if not envelope:
+        return False
+    user_id = str(current_user["_id"])
+    try:
+        slot = TotpService(cfg.MFA_ENCRYPTION_KEY).verify_matching_slot(
+            user_id=user_id,
+            encrypted_envelope=envelope,
+            raw_code=raw_code,
+            used_slots=list(current_user.get("mfa_used_totp_slots") or ()),
+            now=now,
+        )
+    except ValidationError:
+        return False
+    if slot is None:
+        return False
+    return MongoMfaRepository(db).claim_totp_slot(user_id, slot, now=now)
+
+
+def perform_change_password(
+    *,
+    data: ChangePasswordSchema,
+    request: Request,
+    response: Response,
+    current_user: dict,
+) -> ChangePasswordResponse:
+    """Shared hardened password change flow enforcing verification, Argon2id & session invalidation."""
+    active_cfg = _resolve_active_settings(request)
+    active_db = _resolve_active_db()
+    user_id = str(current_user["_id"])
+    rl = active_cfg.rate_limits
+    _enforce_rate_limits(
+        request,
+        [
+            (RateLimitPolicy("change_password_user", rl.mfa_per_user, rl.window_seconds), user_id),
+            (
+                RateLimitPolicy("change_password_ip", rl.login_per_ip, rl.window_seconds),
+                _client_ip_for_limits(request),
+            ),
+        ],
+    )
+
+    now = datetime.now(timezone.utc)
+    stored_hash = str(current_user.get("password") or "").strip()
+    if stored_hash:
+        verification = verify_password_with_rehash(data.current_password or "", stored_hash)
+        if not verification.valid:
+            record_auth_event(
+                db=active_db,
+                event_type=AuthAuditEventType.CREDENTIAL_CHANGED,
+                outcome=AuthAuditOutcome.FAILURE,
+                request=request,
+                user_id=user_id,
+                actor_role=str(current_user.get("role") or ""),
+                email=str(current_user.get("email") or ""),
+                metadata={"reason": "invalid_current_password"},
+                now=now,
+            )
+            raise HTTPException(status_code=400, detail="Current password is incorrect")
+
+        if data.new_password == data.current_password:
+            raise HTTPException(status_code=400, detail="New password must differ from your current password.")
+
+        if data.code is not None and data.code.strip():
+            if not _verify_totp_step_up_for_user(
+                current_user=current_user,
+                raw_code=data.code,
+                cfg=active_cfg,
+                db=active_db,
+                now=now,
+            ):
+                record_auth_event(
+                    db=active_db,
+                    event_type=AuthAuditEventType.CREDENTIAL_CHANGED,
+                    outcome=AuthAuditOutcome.FAILURE,
+                    request=request,
+                    user_id=user_id,
+                    actor_role=str(current_user.get("role") or ""),
+                    email=str(current_user.get("email") or ""),
+                    metadata={"reason": "invalid_mfa_stepup"},
+                    now=now,
+                )
+                raise HTTPException(status_code=401, detail="Invalid verification code.")
+    else:
+        if not current_user.get("mfa_enabled"):
+            record_auth_event(
+                db=active_db,
+                event_type=AuthAuditEventType.CREDENTIAL_CHANGED,
+                outcome=AuthAuditOutcome.BLOCKED,
+                request=request,
+                user_id=user_id,
+                actor_role=str(current_user.get("role") or ""),
+                email=str(current_user.get("email") or ""),
+                metadata={"reason": "step_up_required"},
+                now=now,
+            )
+            raise HTTPException(
+                status_code=400,
+                detail="Accounts without a local password must set one via /auth/forgot-password or enable MFA first.",
+            )
+        if not (data.code or "").strip():
+            raise HTTPException(
+                status_code=401,
+                detail="TOTP verification code is required for passwordless account updates.",
+            )
+        if not _verify_totp_step_up_for_user(
+            current_user=current_user,
+            raw_code=data.code or "",
+            cfg=active_cfg,
+            db=active_db,
+            now=now,
+        ):
+            record_auth_event(
+                db=active_db,
+                event_type=AuthAuditEventType.CREDENTIAL_CHANGED,
+                outcome=AuthAuditOutcome.FAILURE,
+                request=request,
+                user_id=user_id,
+                actor_role=str(current_user.get("role") or ""),
+                email=str(current_user.get("email") or ""),
+                metadata={"reason": "invalid_mfa_stepup"},
+                now=now,
+            )
+            raise HTTPException(status_code=401, detail="Invalid verification code.")
+
+    users_collection.update_one(
+        {"_id": current_user["_id"]},
+        {
+            "$set": {
+                "password": hash_password(data.new_password),
+                "password_scheme": HashScheme.ARGON2ID.value,
+                "password_updated_at": now,
+                "updated_at": now,
+            }
+        },
+    )
+
+    current_sid = _extract_current_session_id(request, active_cfg)
+    keep_sid = current_sid if (data.keep_current_session and current_sid) else None
+    revoked_sessions = revoke_user_sessions_on_credential_update(
+        user_id=user_id,
+        reason=SessionRevocationReason.CREDENTIAL_CHANGE,
+        cfg=active_cfg,
+        db=active_db,
+        response=response,
+        keep_session_id=keep_sid,
+        now=now,
+    )
+    record_auth_event(
+        db=active_db,
+        event_type=AuthAuditEventType.CREDENTIAL_CHANGED,
+        outcome=AuthAuditOutcome.SUCCESS,
+        request=request,
+        user_id=user_id,
+        actor_role=str(current_user.get("role") or ""),
+        email=str(current_user.get("email") or ""),
+        session_id=current_sid,
+        metadata={"revoked_sessions": revoked_sessions, "keep_current_session": bool(keep_sid)},
+        now=now,
+    )
+    return ChangePasswordResponse(
+        message="Password changed successfully",
+        revoked_sessions=revoked_sessions,
+    )
+
+
+@router.post("/change-password", response_model=ChangePasswordResponse)
+@router.put("/change-password", response_model=ChangePasswordResponse)
+def change_password_route(
+    data: ChangePasswordSchema,
+    request: Request,
+    response: Response,
+    current_user: dict = Depends(get_current_user),
+):
+    """Change authenticated user password with re-verification and session invalidation."""
+    return perform_change_password(
+        data=data,
+        request=request,
+        response=response,
+        current_user=current_user,
     )
 
 

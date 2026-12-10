@@ -5,12 +5,13 @@ User profile routes: view and update profile, change password, assigned jobs for
 import logging
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
-
-from app.database import users_collection, tasks_collection, applications_collection
-from app.schemas.user_schema import UpdateProfileSchema, ChangePasswordSchema
-from app.utils.auth import get_current_user, require_roles, hash_password, verify_password
-from app.utils.helpers import serialize_user, serialize_task, serialize_application
+from app.api.standards import ChangePasswordResponse
+from app.database import applications_collection, tasks_collection, users_collection
+from app.routes.auth_routes import perform_change_password
+from app.schemas.user_schema import ChangePasswordSchema, UpdateProfileSchema
+from app.utils.auth import get_current_user, require_roles
+from app.utils.helpers import serialize_task, serialize_user
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/user", tags=["User Profile"])
@@ -171,19 +172,19 @@ def remove_profile_photo(current_user: dict = Depends(get_current_user)):
     }
 
 
-@router.put("/change-password")
+@router.put("/change-password", response_model=ChangePasswordResponse)
 def change_password(
     data: ChangePasswordSchema,
+    request: Request,
+    response: Response,
     current_user: dict = Depends(get_current_user),
 ):
-    if not verify_password(data.current_password, current_user.get("password", "")):
-        raise HTTPException(status_code=400, detail="Current password is incorrect")
-
-    users_collection.update_one(
-        {"_id": current_user["_id"]},
-        {"$set": {"password": hash_password(data.new_password), "updated_at": datetime.utcnow()}},
+    return perform_change_password(
+        data=data,
+        request=request,
+        response=response,
+        current_user=current_user,
     )
-    return {"message": "Password changed successfully"}
 
 
 @router.get("/assigned-jobs")
