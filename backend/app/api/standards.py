@@ -150,3 +150,49 @@ class SecurityActivityResponse(BaseModel):
 
     events: List[SecurityActivityEventResponse]
     total: int
+
+
+class MfaStatusResponse(BaseModel):
+    """Non-sensitive MFA enrollment summary."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool
+    totp_configured: bool
+    pending_setup: bool
+    recovery_codes_remaining: int
+    passkey_count: int
+    mfa_enrolled_at: Optional[datetime] = None
+
+
+class TotpSetupResponse(BaseModel):
+    """One-time TOTP provisioning bundle with local inline SVG QR."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    otpauth_uri: str
+    qr_svg: str
+    manual_entry: str
+
+
+class MfaEnableResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    message: str
+    enabled: bool
+    recovery_codes: List[str]
+
+
+class MfaRecoveryCodesResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    message: str
+    recovery_codes: List[str]
+    count: int
+
+
+class MfaDisableResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    message: str
+    enabled: bool

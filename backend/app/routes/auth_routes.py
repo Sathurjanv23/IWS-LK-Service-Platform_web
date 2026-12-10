@@ -70,6 +70,7 @@ from app.modules.identity.oauth_domain import (
 from app.modules.identity.rate_limit import AuthRateLimitService, RateLimitPolicy
 from app.modules.identity.token_domain import AuthTokenPurpose
 from app.modules.identity.token_service import AuthTokenService
+from app.routes.mfa_routes import router as mfa_router
 from app.schemas.user_schema import (
     AcceptAdminInviteSchema,
     AdminLoginSchema,
@@ -1563,5 +1564,8 @@ def unlink_google_account(
         metadata={"provider": ExternalProvider.GOOGLE.value},
     )
     return {"message": "Google account unlinked successfully.", "provider": "google"}
+
+
+router.include_router(mfa_router)
 
 

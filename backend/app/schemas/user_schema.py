@@ -256,3 +256,12 @@ class EmailChangeConfirmSchema(BaseModel):
 
 class OAuthExchangeSchema(BaseModel):
     code: str
+
+
+class TotpConfirmSchema(BaseModel):
+    code: str
+
+
+class MfaReauthActionSchema(BaseModel):
+    current_password: Optional[str] = None
+    code: Optional[str] = None
