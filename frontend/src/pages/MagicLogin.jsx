@@ -33,6 +33,7 @@ export default function MagicLogin() {
 
         localStorage.setItem("token", res.token);
         localStorage.setItem("user", JSON.stringify(res.user));
+        window.dispatchEvent(new Event("auth-changed"));
 
         setStatus("success");
         setMessage("Login successful! Redirecting...");
