@@ -22,11 +22,14 @@ from app.api.standards import (
     LogoutResponse,
     RefreshSessionResponse,
     RevokeSessionResponse,
+    SecurityActivityEventResponse,
+    SecurityActivityResponse,
 )
 from app.config import settings as default_settings
 from app.core.settings import EnterpriseSettings
 from app.database import db_manager as default_db_manager
 from app.database import tokens_collection, users_collection
+from app.infrastructure.database.repositories.audit_repository import MongoAuthAuditRepository
 from app.infrastructure.database.repositories.rate_limit_repository import MongoAuthRateLimiter
 from app.infrastructure.database.repositories.token_repository import MongoAuthTokenRepository
 from app.infrastructure.database.repositories.user_repository import MongoUserRepository
@@ -46,7 +49,11 @@ from app.infrastructure.security.session_issuer import (
     revoke_target_session,
     rotate_login_session,
 )
-from app.modules.identity.audit_domain import AuthAuditEventType, AuthAuditOutcome
+from app.modules.identity.audit_domain import (
+    AuthAuditEventType,
+    AuthAuditOutcome,
+    AuthAuditService,
+)
 from app.modules.identity.domain import (
     EmailAddress,
     ExternalIdentity,
@@ -99,7 +106,7 @@ from app.utils.auth import (
 from app.utils.helpers import send_email, serialize_user
 from bson import ObjectId
 from bson.errors import InvalidId
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pymongo.errors import DuplicateKeyError
 from slowapi import Limiter
@@ -612,6 +619,30 @@ def revoke_device_session(
         "session_id": session_id,
         "is_current": bool(current_sid and session_id == current_sid),
     }
+
+
+@router.get("/security-activity", response_model=SecurityActivityResponse)
+def list_my_security_activity(
+    limit: int = Query(20, ge=1, le=50),
+    current_user: dict = Depends(get_current_user),
+):
+    """Return recent authentication and security events strictly scoped to the caller."""
+    events = AuthAuditService(MongoAuthAuditRepository(_resolve_active_db())).list_user_activity(
+        str(current_user["_id"]),
+        limit=limit,
+    )
+    items = [
+        SecurityActivityEventResponse(
+            event_id=ev.event_id,
+            event_type=ev.event_type.value,
+            outcome=ev.outcome.value,
+            device_label=ev.device_label,
+            ip_prefix=ev.ip_prefix,
+            created_at=ev.created_at,
+        )
+        for ev in events
+    ]
+    return SecurityActivityResponse(events=items, total=len(items))
 
 
 # ── CURRENT USER ──────────────────────────────────────────────────────────────

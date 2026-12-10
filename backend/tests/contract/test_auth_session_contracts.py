@@ -12,6 +12,7 @@ def test_legacy_and_v1_auth_session_parity():
         "/logout-all": {"post"},
         "/sessions": {"get"},
         "/sessions/{session_id}": {"delete"},
+        "/security-activity": {"get"},
         "/login": {"post"},
         "/admin/login": {"post"},
         "/verify-magic-link": {"post"},
@@ -35,6 +36,7 @@ def test_session_endpoints_declare_explicit_typed_response_schemas():
         ("/api/v1/auth/logout-all", "post"): "LogoutAllResponse",
         ("/api/v1/auth/sessions", "get"): "ActiveSessionsResponse",
         ("/api/v1/auth/sessions/{session_id}", "delete"): "RevokeSessionResponse",
+        ("/api/v1/auth/security-activity", "get"): "SecurityActivityResponse",
     }
     for (path, method), schema_name in expected_refs.items():
         op = paths[path][method]
@@ -69,5 +71,6 @@ def test_all_response_schemas_exclude_credential_and_digest_fields():
 def test_v1_session_routes_enforce_auth_fail_closed():
     client = TestClient(app)
     assert client.get("/api/v1/auth/sessions").status_code == 401
+    assert client.get("/api/v1/auth/security-activity").status_code == 401
     assert client.post("/api/v1/auth/logout-all").status_code == 401
     assert client.delete("/api/v1/auth/sessions/nonexistent").status_code == 401
