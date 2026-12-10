@@ -6,14 +6,16 @@ All endpoints require ADMIN role.
 import logging
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-
 from app.database import (
-    users_collection, tasks_collection, applications_collection,
-    reviews_collection, audit_collection,
+    applications_collection,
+    audit_collection,
+    reviews_collection,
+    tasks_collection,
+    users_collection,
 )
 from app.utils.auth import require_roles
-from app.utils.helpers import serialize_user, serialize_task, serialize_application, parse_object_id
+from app.utils.helpers import parse_object_id, serialize_application, serialize_task, serialize_user
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin"])
@@ -191,16 +193,51 @@ def get_audit_log(
     total = audit_collection.count_documents({})
     logs = [
         {
-            "id": str(l["_id"]),
-            "adminId": l.get("admin_id"),
-            "action": l.get("action"),
-            "target": l.get("target"),
-            "detail": l.get("detail"),
-            "createdAt": str(l.get("created_at", "")),
+            "id": str(entry["_id"]),
+            "adminId": entry.get("admin_id"),
+            "action": entry.get("action"),
+            "target": entry.get("target"),
+            "detail": entry.get("detail"),
+            "createdAt": str(entry.get("created_at", "")),
         }
-        for l in audit_collection.find({}).sort("created_at", -1).skip(skip).limit(limit)
+        for entry in audit_collection.find({}).sort("created_at", -1).skip(skip).limit(limit)
     ]
     return {"logs": logs, "total": total, "page": page, "limit": limit}
+
+
+@router.get("/security-events")
+def get_security_events(
+    current_user: dict = Depends(ADMIN_ONLY),
+    event_type: str = Query(""),
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=100),
+):
+    """Return privacy-redacted structured authentication security events for administrators."""
+    from app.database import db_manager
+
+    active_db = getattr(users_collection, "database", None) or db_manager.get_database()
+    audit_col = active_db["auth_audit_logs"]
+    query: dict = {}
+    if event_type.strip():
+        query["event_type"] = event_type.strip().lower()
+
+    skip = (page - 1) * limit
+    total = audit_col.count_documents(query)
+    events = [
+        {
+            "event_id": str(ev.get("event_id") or ev.get("_id")),
+            "user_id": ev.get("user_id"),
+            "event_type": ev.get("event_type"),
+            "outcome": ev.get("outcome"),
+            "actor_role": ev.get("actor_role") or "",
+            "device_label": ev.get("device_label") or "Unknown Device",
+            "ip_prefix": ev.get("ip_prefix") or "unknown",
+            "target_email_masked": ev.get("target_email_masked"),
+            "created_at": str(ev.get("created_at", "")),
+        }
+        for ev in audit_col.find(query).sort("created_at", -1).skip(skip).limit(limit)
+    ]
+    return {"events": events, "total": total, "page": page, "limit": limit}
 
 
 # ── Top Workers ───────────────────────────────────────────────────────────────

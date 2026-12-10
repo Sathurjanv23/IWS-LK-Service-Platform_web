@@ -130,3 +130,23 @@ class RevokeSessionResponse(BaseModel):
     message: str
     session_id: str
     is_current: bool
+
+
+class SecurityActivityEventResponse(BaseModel):
+    """Sanitized self-service authentication audit item."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    event_id: str
+    event_type: str
+    outcome: str
+    device_label: str
+    ip_prefix: str
+    created_at: datetime
+
+
+class SecurityActivityResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    events: List[SecurityActivityEventResponse]
+    total: int
