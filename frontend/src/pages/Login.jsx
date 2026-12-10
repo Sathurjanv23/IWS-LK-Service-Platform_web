@@ -19,11 +19,11 @@ import {
 import {
   loginUser,
   sendMagicLink,
-  getCurrentUser,
+  exchangeOAuthCode,
   resendOtp,
   getGoogleAuthUrl,
-  setInMemoryAccessToken,
 } from "../services/api";
+import { API_BASE_URL } from "../config/env";
 import { useLanguage } from "../context/useLanguage";
 import { useAuth } from "../context/useAuth";
 import { AUTH_STATES, getDashboardPath } from "../context/authStateHelpers";
@@ -37,7 +37,7 @@ const LANGUAGE_LABELS = {
 export default function Login() {
   const navigate = useNavigate();
   const { t, language, setLanguage } = useLanguage();
-  const { applyAuthPayload, clearSession } = useAuth();
+  const { status, statusMessage, applyAuthPayload, clearSession } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -75,54 +75,70 @@ export default function Login() {
     navigate(getDashboardPath(user), { replace: true });
   };
 
-  // Handle URL Magic Link token, Google OAuth token or active session check
+  // Handle Google OAuth single-use ?oauth_code= exchange & structured redirect notices
   useEffect(() => {
     const searchParams = new URLSearchParams(window.location.search);
-    const tokenFromUrl = searchParams.get("token");
+    const oauthCode = searchParams.get("oauth_code");
+    const oauthLink = searchParams.get("oauth_link");
     const errorFromUrl = searchParams.get("error");
 
     if (errorFromUrl) {
       window.history.replaceState({}, document.title, "/login");
       const timer = setTimeout(() => {
         if (errorFromUrl === "google_oauth_cancelled") {
-          showToast("Google sign-in was cancelled.");
+          showToast(t("oauthCancelledAlert"));
         } else if (errorFromUrl === "account_suspended") {
           setErrorType("GENERIC");
-          setCustomError("Your account has been suspended. Please contact IWS.LK support.");
+          setCustomError(t("oauthSuspendedAlert"));
+        } else if (errorFromUrl === "oauth_admin_blocked") {
+          setErrorType("GENERIC");
+          setCustomError(t("oauthAdminBlockedAlert"));
+        } else if (errorFromUrl === "oauth_link_required") {
+          setErrorType("GENERIC");
+          setCustomError(t("oauthLinkRequiredAlert"));
         } else {
           setErrorType("GENERIC");
-          setCustomError("Authentication with Google failed. Please try again or use your password.");
+          setCustomError(t("oauthExchangeFailedAlert"));
         }
       }, 0);
       return () => clearTimeout(timer);
     }
 
-    async function bootstrapLogin() {
-      if (tokenFromUrl) {
-        try {
-          setLoading(true);
-          clearAuthStorage();
+    if (oauthLink === "google_linked") {
+      window.history.replaceState({}, document.title, "/login");
+      const timer = setTimeout(() => showToast(t("oauthLinkedSuccess")), 0);
+      return () => clearTimeout(timer);
+    }
 
-          setInMemoryAccessToken(tokenFromUrl);
-          const currentUser = await getCurrentUser();
-          saveAuth({ access_token: tokenFromUrl, user: currentUser });
+    async function completeOAuthExchange() {
+      if (!oauthCode) return;
+      window.history.replaceState({}, document.title, "/login");
+      try {
+        setLoading(true);
+        clearAuthStorage();
 
-          showToast("Welcome to IWS.LK! Authentication successful.");
-          window.history.replaceState({}, document.title, "/login");
-          redirectByRole(currentUser);
+        const exchanged = await exchangeOAuthCode(oauthCode);
+        const nextState = applyAuthPayload(exchanged);
+        if (nextState === AUTH_STATES.MFA_REQUIRED) {
+          setErrorType("MFA_REQUIRED");
+          setCustomError(t("mfaStepRequiredNotice"));
           return;
-        } catch (err) {
-          console.error("Token verification error:", err);
-          clearAuthStorage();
-          setErrorType("GENERIC");
-          setCustomError(err.message || "Failed to complete authentication.");
-        } finally {
-          setLoading(false);
         }
+        if (exchanged?.user) {
+          showToast("Welcome to IWS.LK! Authentication successful.");
+          redirectByRole(exchanged.user);
+        }
+      } catch (err) {
+        console.error("OAuth code exchange error:", err);
+        clearAuthStorage();
+        setErrorType("GENERIC");
+        setCustomError(err.message || t("oauthExchangeFailedAlert"));
+      } finally {
+        setLoading(false);
       }
     }
 
-    bootstrapLogin();
+    void completeOAuthExchange();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -157,25 +173,31 @@ export default function Login() {
       clearAuthStorage();
 
       const res = await loginUser({ email: normalizedEmail, password });
-      const user = res.user;
+      const nextState = saveAuth(res);
 
-      if (!user) {
+      if (nextState === AUTH_STATES.MFA_REQUIRED) {
+        setErrorType("MFA_REQUIRED");
+        setCustomError(t("mfaStepRequiredNotice"));
+        return;
+      }
+
+      if (!res.user) {
         throw new Error("Login response incomplete.");
       }
 
-      saveAuth(res);
-      redirectByRole(user);
+      redirectByRole(res.user);
     } catch (err) {
       console.error("Login attempt failed:", err);
       clearAuthStorage();
 
       const msg = String(err.message || "").toLowerCase();
 
-      if (msg.includes("verify your email") || msg.includes("unverified")) {
-        setErrorType("UNVERIFIED");
-      } else if (msg.includes("locked") || msg.includes("too many")) {
+      if (err.status === 423 || err.status === 429 || msg.includes("locked") || msg.includes("too many")) {
         setErrorType("LOCKED");
-        setCustomError(err.message);
+        const waitHint = err.retryAfter ? ` (${err.retryAfter}s)` : "";
+        setCustomError(`${err.message || t("accountLockedAlert")}${waitHint}`);
+      } else if (msg.includes("verify your email") || msg.includes("unverified")) {
+        setErrorType("UNVERIFIED");
       } else if (msg.includes("network") || msg.includes("reach the backend") || msg.includes("failed to fetch")) {
         setErrorType("OFFLINE");
       } else {
@@ -223,7 +245,7 @@ export default function Login() {
 
     try {
       setResendLoading(true);
-      await resendOtp({ email: normalizedEmail });
+      await resendOtp(normalizedEmail);
       showToast("A new 6-digit verification code has been dispatched to your email.");
     } catch (err) {
       showToast(err.message || "Failed to resend verification code.");
@@ -240,11 +262,11 @@ export default function Login() {
       if (res?.url) {
         window.location.href = res.url;
       } else {
-        window.location.href = "http://127.0.0.1:8000/auth/google/login";
+        window.location.href = `${API_BASE_URL}/auth/google/login`;
       }
     } catch (err) {
       console.error("Google login error:", err);
-      window.location.href = "http://127.0.0.1:8000/auth/google/login";
+      window.location.href = `${API_BASE_URL}/auth/google/login`;
     } finally {
       setGoogleLoading(false);
     }
@@ -388,6 +410,27 @@ export default function Login() {
                 >
                   Retry
                 </button>
+              </div>
+            )}
+
+            {errorType === "LOCKED" && (
+              <div role="alert" className="p-4 bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold rounded-2xl flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+                <span>{customError || t("accountLockedAlert")}</span>
+              </div>
+            )}
+
+            {errorType === "MFA_REQUIRED" && (
+              <div role="status" className="p-4 bg-sky-50 border border-sky-200 text-sky-900 text-xs font-semibold rounded-2xl flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-[#0F566B] flex-shrink-0 mt-0.5" />
+                <span>{customError || t("mfaStepRequiredNotice")}</span>
+              </div>
+            )}
+
+            {!errorType && status === AUTH_STATES.SUSPENDED && statusMessage && (
+              <div role="alert" className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold rounded-2xl flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+                <span>{statusMessage}</span>
               </div>
             )}
 

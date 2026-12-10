@@ -15,6 +15,7 @@ import {
 import { adminLogin } from "../services/api";
 import { useLanguage } from "../context/useLanguage";
 import { useAuth } from "../context/useAuth";
+import { AUTH_STATES } from "../context/authStateHelpers";
 
 const LANGUAGE_LABELS = {
   en: "English",
@@ -46,20 +47,26 @@ export default function AdminLogin() {
     try {
       setLoading(true);
       const res = await adminLogin({ email: normalizedEmail, password });
-      const user = res.user;
+      const nextState = applyAuthPayload(res);
 
-      if (!user) {
-        throw new Error("Invalid authentication response received.");
+      if (nextState === AUTH_STATES.MFA_REQUIRED) {
+        setErrorMessage(t("mfaStepRequiredNotice"));
+        return;
       }
 
-      applyAuthPayload(res);
+      if (!res.user) {
+        throw new Error("Invalid authentication response received.");
+      }
 
       navigate("/admin-dashboard", { replace: true });
     } catch (err) {
       console.error("Admin login error:", err);
-      setErrorMessage(
-        err.message || "Invalid admin credentials or account access is unavailable."
-      );
+      const waitHint = err.retryAfter ? ` (${err.retryAfter}s)` : "";
+      if (err.status === 423 || err.status === 429) {
+        setErrorMessage(`${err.message || t("accountTemporarilyLocked")}${waitHint}`);
+      } else {
+        setErrorMessage(err.message || t("invalidAdminCredentials"));
+      }
     } finally {
       setLoading(false);
     }

@@ -11,6 +11,12 @@ const REQUIRED_KEYS = [
   "worker",
   "district",
   "agreeTerms",
+  "accountLockedAlert",
+  "oauthAdminBlockedAlert",
+  "oauthLinkRequiredAlert",
+  "mfaStepRequiredNotice",
+  "signInWithPasskey",
+  "securitySettingsTitle",
 ];
 
 test("trilingual dictionary defines English, Tamil, and Sinhala languages", () => {
