@@ -251,7 +251,7 @@ def verify(data):
     if not otp_candidate.isdigit() or len(otp_candidate) != 6:
         raise HTTPException(status_code=400, detail="OTP must be exactly 6 digits.")
 
-    user = users_collection.find_one({"email": email})
+    user = users_collection.find_one({"$or": [{"normalized_email": email}, {"email": email}]})
     if not user:
         raise HTTPException(status_code=404, detail="Account not found. Please register first.")
 
@@ -267,6 +267,16 @@ def verify(data):
             detail=f"Verification is temporarily locked due to too many failed attempts. Try again in {remaining_mins} minutes.",
         )
 
+    if int(user.get("otp_attempts", 0)) >= settings.OTP_MAX_ATTEMPTS:
+        users_collection.update_one(
+            {"_id": user["_id"], "email_verified": False},
+            {"$set": {"otp_locked_until": now + timedelta(minutes=settings.OTP_LOCK_MINUTES)}},
+        )
+        raise HTTPException(
+            status_code=423,
+            detail=f"Too many incorrect attempts. Verification is locked for {settings.OTP_LOCK_MINUTES} minutes.",
+        )
+
     saved_hash = user.get("otp_hash")
     expires = as_utc(user.get("otp_expires_at"))
 
@@ -278,11 +288,16 @@ def verify(data):
 
     if not hmac.compare_digest(saved_hash, hash_otp(email, otp_candidate)):
         updated = users_collection.find_one_and_update(
-            {"_id": user["_id"], "email_verified": False, "otp_hash": saved_hash},
+            {
+                "_id": user["_id"],
+                "email_verified": False,
+                "otp_hash": saved_hash,
+                "otp_attempts": {"$lt": settings.OTP_MAX_ATTEMPTS},
+            },
             {"$inc": {"otp_attempts": 1}},
             return_document=ReturnDocument.AFTER,
         )
-        attempts = (updated or user).get("otp_attempts", 0)
+        attempts = (updated or user).get("otp_attempts", settings.OTP_MAX_ATTEMPTS)
         if attempts >= settings.OTP_MAX_ATTEMPTS:
             users_collection.update_one(
                 {"_id": user["_id"], "email_verified": False},
@@ -297,9 +312,19 @@ def verify(data):
         raise HTTPException(status_code=400, detail="Invalid OTP. Please check the code sent to your email.")
 
     result = users_collection.update_one(
-        {"_id": user["_id"], "email_verified": False, "otp_hash": saved_hash},
         {
-            "$set": {"email_verified": True, "status": "Active", "verified_at": now},
+            "_id": user["_id"],
+            "email_verified": False,
+            "otp_hash": saved_hash,
+            "otp_attempts": {"$lt": settings.OTP_MAX_ATTEMPTS},
+        },
+        {
+            "$set": {
+                "email_verified": True,
+                "status": "Active",
+                "verified_at": now,
+                "normalized_email": email,
+            },
             "$unset": OTP_FIELDS,
         },
     )
@@ -312,7 +337,7 @@ def verify(data):
 
 def resend(data):
     email = str(data.email).strip().lower()
-    user = users_collection.find_one({"email": email})
+    user = users_collection.find_one({"$or": [{"normalized_email": email}, {"email": email}]})
 
     if not user:
         raise HTTPException(status_code=404, detail="Account not found. Please register first.")
@@ -347,8 +372,14 @@ def resend(data):
         raise HTTPException(status_code=429, detail="Hourly OTP resend limit reached. Please try again later.")
 
     otp = generate_otp()
+    cas_filter = {"_id": user["_id"], "email_verified": False}
+    if "otp_last_sent_at" in user:
+        cas_filter["otp_last_sent_at"] = user["otp_last_sent_at"]
+    if "otp_resend_count" in user:
+        cas_filter["otp_resend_count"] = user["otp_resend_count"]
+
     result = users_collection.update_one(
-        {"_id": user["_id"], "email_verified": False},
+        cas_filter,
         {
             "$set": {
                 "otp_hash": hash_otp(email, otp),
@@ -362,7 +393,10 @@ def resend(data):
         },
     )
     if result.modified_count != 1:
-        raise HTTPException(status_code=409, detail="Account state changed. Please try again.")
+        raise HTTPException(
+            status_code=429,
+            detail="OTP resend already in progress or cooldown active. Please wait before retrying.",
+        )
 
     first_name = user.get("first_name", "")
     plain_msg, html_msg = build_otp_email(first_name, otp)
