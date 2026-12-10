@@ -37,6 +37,7 @@ from app.core.settings import EnterpriseSettings
 from app.database import db_manager as default_db_manager
 from app.database import tokens_collection, users_collection
 from app.infrastructure.database.repositories.token_repository import MongoAuthTokenRepository
+from app.infrastructure.database.repositories.user_repository import MongoUserRepository
 from app.infrastructure.security.cookies import clear_session_cookies
 from app.infrastructure.security.google_oidc import (
     GOOGLE_EXCHANGE_ENDPOINT,
@@ -52,8 +53,18 @@ from app.infrastructure.security.session_issuer import (
     revoke_target_session,
     rotate_login_session,
 )
-from app.modules.identity.domain import HashScheme, is_privileged_role
-from app.modules.identity.oauth_domain import OAuthActionKind, evaluate_oauth_login_policy
+from app.modules.identity.domain import (
+    EmailAddress,
+    ExternalIdentity,
+    ExternalProvider,
+    HashScheme,
+    is_privileged_role,
+)
+from app.modules.identity.oauth_domain import (
+    OAuthActionKind,
+    ensure_unlink_keeps_auth_factor,
+    evaluate_oauth_login_policy,
+)
 from app.modules.identity.token_domain import AuthTokenPurpose
 from app.modules.identity.token_service import AuthTokenService
 from app.shared.errors import AuthenticationError, AuthorizationError, ConflictError, ValidationError
@@ -949,6 +960,30 @@ def google_oauth_callback(
         logger.error("Google OAuth callback network/processing error: %s", exc)
         return _oauth_error_redirect(active_cfg.FRONTEND_URL, "google_auth_failed", active_cfg)
 
+    if tx.flow_mode == "link" and tx.owner_user_id:
+        owner = users_collection.find_one({"_id": ObjectId(tx.owner_user_id)}) if ObjectId.is_valid(tx.owner_user_id) else None
+        if not owner or is_privileged_role(str(owner.get("role") or "")) or is_privileged_role(str(owner.get("admin_role") or "")):
+            return _oauth_error_redirect(active_cfg.FRONTEND_URL, "oauth_admin_blocked", active_cfg)
+        repo = MongoUserRepository(_resolve_active_db())
+        try:
+            repo.link_external_identity(
+                tx.owner_user_id,
+                ExternalIdentity(
+                    provider=ExternalProvider.GOOGLE,
+                    provider_subject=profile.provider_subject,
+                    email=EmailAddress(profile.email),
+                    email_verified=True,
+                    linked_at=datetime.now(timezone.utc),
+                ),
+            )
+        except ConflictError:
+            resp = RedirectResponse(f"{active_cfg.FRONTEND_URL}/profile?oauth_link=conflict")
+            _clear_oauth_tx_cookie(resp, active_cfg)
+            return resp
+        link_resp = RedirectResponse(f"{active_cfg.FRONTEND_URL}/profile?oauth_link=success")
+        _clear_oauth_tx_cookie(link_resp, active_cfg)
+        return link_resp
+
     user_by_subject = users_collection.find_one(
         {
             "$or": [
@@ -1127,5 +1162,100 @@ def exchange_oauth_login_code(
         "session_id": issued.session_id,
         "user": serialize_user(user),
     }
+
+
+@router.get("/oauth/links")
+def list_oauth_links(current_user: dict = Depends(get_current_user)):
+    """Return linked external OAuth providers and local-credential availability."""
+    raw_links = list(current_user.get("external_identities") or [])
+    providers = []
+    seen = set()
+    for item in raw_links:
+        if not isinstance(item, dict):
+            continue
+        prov = str(item.get("provider") or "").lower()
+        if not prov:
+            continue
+        seen.add(prov)
+        providers.append(
+            {
+                "provider": prov,
+                "email": item.get("email") or current_user.get("email"),
+                "linked_at": item.get("linked_at"),
+            }
+        )
+    if current_user.get("google_id") and "google" not in seen:
+        providers.append(
+            {
+                "provider": "google",
+                "email": current_user.get("email"),
+                "linked_at": None,
+            }
+        )
+    return {
+        "has_password": bool(str(current_user.get("password") or "").strip()),
+        "providers": providers,
+    }
+
+
+@router.post("/oauth/google/link-url")
+def start_google_link_flow(
+    request: Request,
+    response: Response,
+    current_user: dict = Depends(get_current_user),
+):
+    """Initialize an authenticated OAuth PKCE transaction to explicitly link Google."""
+    if is_privileged_role(str(current_user.get("role") or "")) or is_privileged_role(
+        str(current_user.get("admin_role") or "")
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Administrative accounts cannot link external OAuth providers.",
+        )
+
+    active_cfg = _resolve_active_settings(request)
+    try:
+        tx = _google_oidc_service(active_cfg).start_transaction(
+            flow_mode="link",
+            owner_user_id=str(current_user["_id"]),
+        )
+    except AuthenticationError as exc:
+        raise HTTPException(status_code=503, detail=exc.message) from exc
+    _set_oauth_tx_cookie(response, tx, active_cfg)
+    return {"url": tx.authorize_url}
+
+
+@router.delete("/oauth/links/google")
+def unlink_google_account(
+    current_user: dict = Depends(get_current_user),
+):
+    """Explicitly unlink Google provider while preventing removal of sole authentication factor."""
+    active_db = _resolve_active_db()
+    user_id = str(current_user["_id"])
+    passkey_count = active_db["webauthn_credentials"].count_documents(
+        {"user_id": user_id, "revoked_at": None}
+    )
+    try:
+        ensure_unlink_keeps_auth_factor(
+            current_user,
+            provider="google",
+            active_passkey_count=passkey_count,
+        )
+    except ValidationError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+
+    has_google = bool(current_user.get("google_id")) or any(
+        isinstance(item, dict) and str(item.get("provider") or "").lower() == "google"
+        for item in (current_user.get("external_identities") or [])
+    )
+    if not has_google:
+        raise HTTPException(status_code=404, detail="Google account is not linked.")
+
+    MongoUserRepository(active_db).unlink_external_identity(
+        user_id,
+        ExternalProvider.GOOGLE,
+        updated_at=datetime.now(timezone.utc),
+    )
+    return {"message": "Google account unlinked successfully.", "provider": "google"}
 
 

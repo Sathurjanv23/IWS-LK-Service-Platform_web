@@ -99,3 +99,23 @@ def evaluate_oauth_login_policy(
         return OAuthActionKind.LINK_LEGACY_SOCIAL, user_by_email
 
     return OAuthActionKind.CREATE_NEW_USER, None
+
+
+def ensure_unlink_keeps_auth_factor(
+    user: Mapping[str, Any],
+    *,
+    provider: str,
+    active_passkey_count: int = 0,
+) -> None:
+    """Prevent users from locking themselves out by removing their sole authentication method."""
+    has_local_credential = bool(str(user.get("password") or "").strip())
+    other_external = [
+        link
+        for link in (user.get("external_identities") or ())
+        if isinstance(link, Mapping) and str(link.get("provider") or "").lower() != provider.lower()
+    ]
+    has_passkey = active_passkey_count > 0 or bool(user.get("passkeys"))
+    if not has_local_credential and not other_external and not has_passkey:
+        raise ValidationError(
+            "Cannot unlink your only sign-in method. Set a password or register a passkey first."
+        )
