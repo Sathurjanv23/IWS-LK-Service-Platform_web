@@ -47,6 +47,7 @@ class AuthAuditEventType(str, Enum):
     LOGOUT = "logout"
     LOGOUT_ALL = "logout_all"
     CREDENTIAL_CHANGED = "credential_changed"
+    CREDENTIAL_RECOVERY_REQUESTED = "credential_recovery_requested"
     CREDENTIAL_RESET = "credential_reset"
     OTP_VERIFIED = "otp_verified"
     OTP_LOCKED = "otp_locked"

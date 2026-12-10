@@ -190,3 +190,12 @@ class AuthTokenService:
         if consumed is None:
             raise AuthenticationError("Invalid or expired token")
         return consumed
+
+    def simulate_secret_token_work(self, *, purpose: AuthTokenPurpose) -> None:
+        """Execute equivalent CSPRNG + HMAC digest work on ineligible recovery lookups."""
+        digest_purpose_secret(
+            purpose=purpose,
+            raw_value=generate_csprng_secret(32),
+            pepper=self._pepper,
+            destination="",
+        )

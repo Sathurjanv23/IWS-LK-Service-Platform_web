@@ -18,6 +18,7 @@ from typing import Optional
 from app.api.standards import (
     ActiveSessionResponse,
     ActiveSessionsResponse,
+    AuthMessageResponse,
     LogoutAllResponse,
     LogoutResponse,
     RefreshSessionResponse,
@@ -145,7 +146,13 @@ def _purpose_from_legacy_label(label: str) -> AuthTokenPurpose:
 
 # ── OTP helpers ───────────────────────────────────────────────────────────────
 # ── Token helpers (HMAC-hashed & single-use in auth_tokens) ───────────────────
-def _store_token(email: str, token_type: str, *, cfg: Optional[EnterpriseSettings] = None) -> str:
+def _store_token(
+    email: str,
+    token_type: str,
+    *,
+    cfg: Optional[EnterpriseSettings] = None,
+    user_id: Optional[str] = None,
+) -> str:
     """Issue a high-entropy HMAC-hashed one-time token in ``auth_tokens``."""
     active_cfg = cfg or settings
     purpose = _purpose_from_legacy_label(token_type)
@@ -158,6 +165,7 @@ def _store_token(email: str, token_type: str, *, cfg: Optional[EnterpriseSetting
         purpose=purpose,
         destination=email,
         ttl_minutes=ttl_minutes,
+        user_id=user_id,
     )
     return issued.plaintext_value
 
@@ -752,12 +760,9 @@ def verify_magic_link(data: MagicLinkVerifySchema, request: Request, response: R
 
 
 # ── FORGOT PASSWORD ───────────────────────────────────────────────────────────
-@router.post("/forgot-password")
+@router.post("/forgot-password", response_model=AuthMessageResponse)
 def forgot_password(data: ForgotPasswordSchema, request: Request):
-    """
-    Always returns the same success message to prevent user enumeration.
-    Sends email only if the account exists and is verified.
-    """
+    """Issue a user-bound recovery token when eligible while returning uniform responses."""
     email = str(data.email).strip().lower()
     active_cfg = _resolve_active_settings(request)
     rl = active_cfg.rate_limits
@@ -769,9 +774,20 @@ def forgot_password(data: ForgotPasswordSchema, request: Request):
         ],
     )
     user = users_collection.find_one({"$or": [{"normalized_email": email}, {"email": email}]})
+    active_db = _resolve_active_db()
+    now = datetime.now(timezone.utc)
+    status_value = str((user or {}).get("status") or "")
+    is_available = status_value not in ("Suspended", "Disabled")
+    is_eligible = bool(user and user.get("email_verified") and is_available)
 
-    if user and user.get("email_verified"):
-        token = _store_token(email, AuthTokenPurpose.CREDENTIAL_RECOVERY.value, cfg=active_cfg)
+    if is_eligible and user is not None:
+        user_id = str(user["_id"])
+        token = _store_token(
+            email,
+            AuthTokenPurpose.CREDENTIAL_RECOVERY.value,
+            cfg=active_cfg,
+            user_id=user_id,
+        )
         reset_link = f"{active_cfg.FRONTEND_URL}/reset-password?token={token}"
         send_email(
             email,
@@ -784,10 +800,36 @@ def forgot_password(data: ForgotPasswordSchema, request: Request):
             ),
             raise_on_error=False,
         )
+        record_auth_event(
+            db=active_db,
+            event_type=AuthAuditEventType.CREDENTIAL_RECOVERY_REQUESTED,
+            outcome=AuthAuditOutcome.SUCCESS,
+            request=request,
+            user_id=user_id,
+            actor_role=str(user.get("role") or ""),
+            email=email,
+            now=now,
+        )
+    else:
+        _auth_token_service(active_cfg).simulate_secret_token_work(
+            purpose=AuthTokenPurpose.CREDENTIAL_RECOVERY
+        )
+        if user is not None:
+            record_auth_event(
+                db=active_db,
+                event_type=AuthAuditEventType.CREDENTIAL_RECOVERY_REQUESTED,
+                outcome=AuthAuditOutcome.BLOCKED,
+                request=request,
+                user_id=str(user["_id"]),
+                actor_role=str(user.get("role") or ""),
+                email=email,
+                metadata={"reason": "account_unavailable" if not is_available else "email_unverified"},
+                now=now,
+            )
 
-    return {
-        "message": "If an account with this email exists, a password reset link has been sent."
-    }
+    return AuthMessageResponse(
+        message="If an account with this email exists, a password reset link has been sent."
+    )
 
 
 # ── RESET PASSWORD ───────────────────────────────────────────────────────────
