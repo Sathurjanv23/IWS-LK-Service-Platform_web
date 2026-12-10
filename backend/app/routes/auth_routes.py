@@ -36,6 +36,7 @@ from app.config import settings as default_settings
 from app.core.settings import EnterpriseSettings
 from app.database import db_manager as default_db_manager
 from app.database import tokens_collection, users_collection
+from app.infrastructure.database.repositories.rate_limit_repository import MongoAuthRateLimiter
 from app.infrastructure.database.repositories.token_repository import MongoAuthTokenRepository
 from app.infrastructure.database.repositories.user_repository import MongoUserRepository
 from app.infrastructure.security.cookies import clear_session_cookies
@@ -65,9 +66,16 @@ from app.modules.identity.oauth_domain import (
     ensure_unlink_keeps_auth_factor,
     evaluate_oauth_login_policy,
 )
+from app.modules.identity.rate_limit import AuthRateLimitService, RateLimitPolicy
 from app.modules.identity.token_domain import AuthTokenPurpose
 from app.modules.identity.token_service import AuthTokenService
-from app.shared.errors import AuthenticationError, AuthorizationError, ConflictError, ValidationError
+from app.shared.errors import (
+    AuthenticationError,
+    AuthorizationError,
+    ConflictError,
+    RateLimitError,
+    ValidationError,
+)
 from app.schemas.user_schema import (
     AcceptAdminInviteSchema,
     AdminLoginSchema,
@@ -155,21 +163,63 @@ def _consume_token(token: str, token_type: str, *, cfg: Optional[EnterpriseSetti
     return {"email": entity.destination, "user_id": entity.user_id, "purpose": entity.purpose.value}
 
 
+def _client_ip_for_limits(request: Request) -> str:
+    forwarded = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    if forwarded:
+        return forwarded
+    return request.client.host if request.client else "unknown"
+
+
+def _enforce_rate_limits(
+    request: Request,
+    checks: list[tuple[RateLimitPolicy, str]],
+) -> None:
+    try:
+        AuthRateLimitService(MongoAuthRateLimiter(_resolve_active_db())).enforce(checks)
+    except RateLimitError as exc:
+        raise HTTPException(
+            status_code=429,
+            detail=exc.message,
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        ) from exc
+
+
 # ── REGISTER ──────────────────────────────────────────────────────────────────
 @router.post("/register")
-def register_user(data: RegisterSchema):
+def register_user(data: RegisterSchema, request: Request):
+    cfg = _resolve_active_settings(request)
+    rl = cfg.rate_limits
+    _enforce_rate_limits(
+        request,
+        [(RateLimitPolicy("register_ip", rl.register_per_ip, rl.window_seconds), _client_ip_for_limits(request))],
+    )
     return secure_register(data)
 
 
 # ── VERIFY OTP ────────────────────────────────────────────────────────────────
 @router.post("/verify-otp")
-def verify_otp(data: VerifyOtpSchema):
+def verify_otp(data: VerifyOtpSchema, request: Request):
+    cfg = _resolve_active_settings(request)
+    rl = cfg.rate_limits
+    _enforce_rate_limits(
+        request,
+        [
+            (RateLimitPolicy("otp_target", rl.otp_per_target, rl.window_seconds), str(data.email).strip().lower()),
+            (RateLimitPolicy("otp_ip", rl.login_per_ip, rl.window_seconds), _client_ip_for_limits(request)),
+        ],
+    )
     return secure_verify(data)
 
 
 # ── RESEND OTP ────────────────────────────────────────────────────────────────
 @router.post("/resend-otp")
-def resend_otp(data: ResendOtpSchema):
+def resend_otp(data: ResendOtpSchema, request: Request):
+    cfg = _resolve_active_settings(request)
+    rl = cfg.rate_limits
+    _enforce_rate_limits(
+        request,
+        [(RateLimitPolicy("otp_resend_ip", rl.register_per_ip, rl.window_seconds), _client_ip_for_limits(request))],
+    )
     return secure_resend(data)
 
 
@@ -216,7 +266,16 @@ def _resolve_active_settings(request: Request) -> EnterpriseSettings:
 # ── LOGIN ─────────────────────────────────────────────────────────────────────
 @router.post("/login")
 def login_user(data: LoginSchema, request: Request, response: Response):
+    active_cfg = _resolve_active_settings(request)
+    rl = active_cfg.rate_limits
     email = str(data.email).strip().lower()
+    _enforce_rate_limits(
+        request,
+        [
+            (RateLimitPolicy("login_ip", rl.login_per_ip, rl.window_seconds), _client_ip_for_limits(request)),
+            (RateLimitPolicy("login_acct", rl.login_per_account, rl.window_seconds), email),
+        ],
+    )
     user = users_collection.find_one({"email": email})
     stored_hash = user.get("password", "") if user else ""
     verification = verify_password_with_rehash(data.password, stored_hash) if user else None
@@ -270,6 +329,11 @@ def login_user(data: LoginSchema, request: Request, response: Response):
 def refresh_access_session(request: Request, response: Response):
     """Rotate the HttpOnly refresh credential and return a fresh short-lived access JWT."""
     active_cfg = _resolve_active_settings(request)
+    rl = active_cfg.rate_limits
+    _enforce_rate_limits(
+        request,
+        [(RateLimitPolicy("refresh_ip", rl.refresh_per_ip, rl.window_seconds), _client_ip_for_limits(request))],
+    )
     try:
         issued = rotate_login_session(
             request,
@@ -426,6 +490,15 @@ def get_me(current_user: dict = Depends(get_current_user)):
 @router.post("/send-magic-link")
 def send_magic_link(data: MagicLinkRequestSchema, request: Request):
     email = str(data.email).strip().lower()
+    active_cfg = _resolve_active_settings(request)
+    rl = active_cfg.rate_limits
+    _enforce_rate_limits(
+        request,
+        [
+            (RateLimitPolicy("recovery_target", rl.recovery_per_target, rl.window_seconds), email),
+            (RateLimitPolicy("recovery_ip", rl.login_per_ip, rl.window_seconds), _client_ip_for_limits(request)),
+        ],
+    )
     user = users_collection.find_one({"$or": [{"normalized_email": email}, {"email": email}]})
 
     # Always return success to avoid enumeration
@@ -498,8 +571,16 @@ def forgot_password(data: ForgotPasswordSchema, request: Request):
     Sends email only if the account exists and is verified.
     """
     email = str(data.email).strip().lower()
-    user = users_collection.find_one({"$or": [{"normalized_email": email}, {"email": email}]})
     active_cfg = _resolve_active_settings(request)
+    rl = active_cfg.rate_limits
+    _enforce_rate_limits(
+        request,
+        [
+            (RateLimitPolicy("recovery_target", rl.recovery_per_target, rl.window_seconds), email),
+            (RateLimitPolicy("recovery_ip", rl.login_per_ip, rl.window_seconds), _client_ip_for_limits(request)),
+        ],
+    )
+    user = users_collection.find_one({"$or": [{"normalized_email": email}, {"email": email}]})
 
     if user and user.get("email_verified"):
         token = _store_token(email, AuthTokenPurpose.CREDENTIAL_RECOVERY.value, cfg=active_cfg)
@@ -660,6 +741,15 @@ def admin_login(data: AdminLoginSchema, request: Request, response: Response):
     Enforces server-side stored role check, account lockout protection, and audit logging.
     """
     email = str(data.email).strip().lower()
+    active_cfg = _resolve_active_settings(request)
+    rl = active_cfg.rate_limits
+    _enforce_rate_limits(
+        request,
+        [
+            (RateLimitPolicy("admin_login_ip", rl.login_per_ip, rl.window_seconds), _client_ip_for_limits(request)),
+            (RateLimitPolicy("admin_login_acct", rl.login_per_account, rl.window_seconds), email),
+        ],
+    )
     user = users_collection.find_one({"email": email})
 
     ADMIN_ROLES = ("ADMIN", "SUPER_ADMIN", "SUPPORT_ADMIN", "VERIFICATION_ADMIN")
