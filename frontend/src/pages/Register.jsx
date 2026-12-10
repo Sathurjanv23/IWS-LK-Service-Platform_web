@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { registerUser, getGoogleAuthUrl } from "../services/api";
+import { API_BASE_URL } from "../config/env";
 import { useLanguage } from "../context/useLanguage";
 import {
   SRI_LANKA_DISTRICTS,
@@ -156,6 +157,8 @@ export default function Register() {
       newErrors.password = "Password is required";
     } else if (!isPasswordValid) {
       newErrors.password = "Password does not satisfy security requirements";
+    } else if (new TextEncoder().encode(formData.password).length > 128) {
+      newErrors.password = "Password must not exceed 128 UTF-8 bytes";
     }
     if (!formData.confirm_password) {
       newErrors.confirm_password = "Confirm password is required";
@@ -245,11 +248,11 @@ export default function Register() {
       if (res?.url) {
         window.location.href = res.url;
       } else {
-        window.location.href = "http://127.0.0.1:8000/auth/google/login";
+        window.location.href = `${API_BASE_URL}/auth/google/login`;
       }
     } catch (err) {
       console.error("Google OAuth error:", err);
-      window.location.href = "http://127.0.0.1:8000/auth/google/login";
+      window.location.href = `${API_BASE_URL}/auth/google/login`;
     } finally {
       setGoogleLoading(false);
     }

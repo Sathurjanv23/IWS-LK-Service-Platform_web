@@ -1,13 +1,17 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { verifyOtp, resendOtp } from "../services/api";
+import { useLanguage } from "../context/useLanguage";
+import { useAuth } from "../context/useAuth";
 
 export default function VerifyOtp() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const { t } = useLanguage();
+  const { pendingEmail } = useAuth();
 
   const rawEmail = params.get("email") || "";
-  const initialEmail = rawEmail ? decodeURIComponent(rawEmail).trim() : "";
+  const initialEmail = (rawEmail ? decodeURIComponent(rawEmail) : pendingEmail || "").trim();
 
   const [email, setEmail] = useState(initialEmail);
   const [otp, setOtp] = useState("");
@@ -87,6 +91,10 @@ export default function VerifyOtp() {
       });
       setCooldown(60);
     } catch (error) {
+      const waitSeconds = Number(error?.retryAfter || 0);
+      if (waitSeconds > 0) {
+        setCooldown(waitSeconds);
+      }
       setStatus({
         type: "error",
         message: error?.message || "Failed to resend OTP. Please try again later.",
@@ -104,10 +112,10 @@ export default function VerifyOtp() {
             OTP
           </div>
           <h1 className="text-3xl font-bold text-[#1F6E8C]">
-            Verify Email
+            {t("verifyOtpTitle")}
           </h1>
           <p className="mt-2 text-sm text-slate-500">
-            Enter the 6-digit OTP sent to your email address.
+            {t("verifyOtpSubtitle")}
           </p>
         </div>
 
@@ -126,7 +134,7 @@ export default function VerifyOtp() {
           )}
 
           <div>
-            <label className="block mb-1 text-xs font-semibold text-slate-600">Email Address</label>
+            <label className="block mb-1 text-xs font-semibold text-slate-600">{t("emailAddress")}</label>
             <input
               type="email"
               value={email}
@@ -160,7 +168,7 @@ export default function VerifyOtp() {
             disabled={loading || resending || otp.trim().length !== 6}
             className="w-full rounded-xl bg-[#1F6E8C] py-3 font-bold text-white shadow transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {loading ? "Verifying..." : "Verify OTP"}
+            {loading ? "Verifying..." : t("verifyEmail")}
           </button>
 
           <button
@@ -169,14 +177,18 @@ export default function VerifyOtp() {
             disabled={resending || loading || cooldown > 0}
             className="w-full rounded-xl border border-[#1F6E8C] py-3 font-semibold text-[#1F6E8C] transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {resending ? "Sending New OTP..." : cooldown > 0 ? `Resend OTP in ${cooldown}s` : "Resend OTP"}
+            {resending
+              ? "Sending New OTP..."
+              : cooldown > 0
+              ? `${t("resendOtpCooldown")} ${cooldown}s`
+              : t("resendVerification")}
           </button>
         </form>
 
         <p className="mt-6 text-center text-sm text-slate-600">
-          Already verified?{" "}
+          {t("alreadyAccount")}{" "}
           <Link to="/login" className="font-bold text-[#1F6E8C] hover:underline">
-            Login
+            {t("signIn")}
           </Link>
         </p>
       </div>
