@@ -95,3 +95,38 @@ class ActiveSessionsResponse(BaseModel):
 
     sessions: List[ActiveSessionResponse]
     total: int
+
+
+class RefreshSessionResponse(BaseModel):
+    """Typed single-use refresh rotation payload never exposing raw refresh secrets."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    access_token: str
+    token: str
+    token_type: str
+    expires_in: int
+    session_id: str
+
+
+class LogoutResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    message: str
+    revoked: bool
+
+
+class LogoutAllResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    message: str
+    revoked_count: int
+    kept_current: bool
+
+
+class RevokeSessionResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    message: str
+    session_id: str
+    is_current: bool

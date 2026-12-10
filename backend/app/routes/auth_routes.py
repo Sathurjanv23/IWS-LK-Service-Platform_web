@@ -22,7 +22,14 @@ from fastapi.responses import JSONResponse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
-from app.api.standards import ActiveSessionResponse, ActiveSessionsResponse
+from app.api.standards import (
+    ActiveSessionResponse,
+    ActiveSessionsResponse,
+    LogoutAllResponse,
+    LogoutResponse,
+    RefreshSessionResponse,
+    RevokeSessionResponse,
+)
 from app.config import settings as default_settings
 from app.core.settings import EnterpriseSettings
 from app.database import db_manager as default_db_manager
@@ -223,7 +230,7 @@ def login_user(data: LoginSchema, request: Request, response: Response):
 
 
 # ── REFRESH SESSION ──────────────────────────────────────────────────────────
-@router.post("/refresh")
+@router.post("/refresh", response_model=RefreshSessionResponse)
 def refresh_access_session(request: Request, response: Response):
     """Rotate the HttpOnly refresh credential and return a fresh short-lived access JWT."""
     active_cfg = _resolve_active_settings(request)
@@ -254,7 +261,7 @@ def refresh_access_session(request: Request, response: Response):
 
 
 # ── LOGOUT & LOGOUT-ALL ──────────────────────────────────────────────────────
-@router.post("/logout")
+@router.post("/logout", response_model=LogoutResponse)
 def logout_session(
     request: Request,
     response: Response,
@@ -287,7 +294,7 @@ def _extract_current_session_id(
         return None
 
 
-@router.post("/logout-all")
+@router.post("/logout-all", response_model=LogoutAllResponse)
 def logout_all_sessions(
     request: Request,
     response: Response,
@@ -346,7 +353,7 @@ def list_active_device_sessions(
     return ActiveSessionsResponse(sessions=items, total=len(items))
 
 
-@router.delete("/sessions/{session_id}")
+@router.delete("/sessions/{session_id}", response_model=RevokeSessionResponse)
 def revoke_device_session(
     session_id: str,
     request: Request,
