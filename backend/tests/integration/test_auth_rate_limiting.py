@@ -7,6 +7,7 @@ from app.bootstrap.app_factory import create_app
 from app.core.settings import build_settings
 from app.infrastructure.database.mongo import MongoDatabaseManager
 from app.infrastructure.database.repositories import MongoAuthRateLimiter
+from app.modules.identity import rate_limit as rate_limit_module
 from app.modules.identity.rate_limit import AuthRateLimitService, RateLimitPolicy
 from app.routes import auth_routes
 from app.utils import auth as auth_utils
@@ -29,6 +30,11 @@ def test_mongo_rate_limiter_enforces_across_isolated_app_workers_and_hashes_keys
     )
     monkeypatch.setattr(auth_routes, "users_collection", shared_db["users"])
     monkeypatch.setattr(auth_utils, "users_collection", shared_db["users"])
+    monkeypatch.setattr(
+        rate_limit_module,
+        "_current_utc",
+        lambda: datetime(2026, 12, 10, 4, 0, 10, tzinfo=timezone.utc),
+    )
 
     cfg = build_settings(
         {
