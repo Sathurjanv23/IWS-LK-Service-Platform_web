@@ -15,6 +15,7 @@ from fastapi import Request, Response
 from app.core.settings import EnterpriseSettings
 from app.infrastructure.database.repositories.session_repository import MongoSessionRepository
 from app.infrastructure.database.repositories.user_repository import MongoUserRepository
+from app.infrastructure.security.audit_logger import record_auth_event
 from app.infrastructure.security.cookies import (
     clear_session_cookies,
     generate_csrf_value,
@@ -23,6 +24,7 @@ from app.infrastructure.security.cookies import (
 )
 from app.infrastructure.security.jwt_service import AccessTokenService, TokenUse
 from app.infrastructure.security.security_alerts import assess_and_notify_login
+from app.modules.identity.audit_domain import AuthAuditEventType, AuthAuditOutcome
 from app.modules.identity.domain import AccountStatus
 from app.modules.identity.session_domain import DeviceMetadata, SessionRevocationReason
 from app.modules.identity.session_service import (
@@ -77,14 +79,18 @@ def issue_login_session(
         ip_address=_extract_client_ip(request),
     )
     user_id = str(user["_id"])
+    suspicious_flag = False
+    suspicious_reasons: List[str] = []
     try:
-        assess_and_notify_login(
+        assessment = assess_and_notify_login(
             db=db,
             user=user,
             role=role,
             device=device,
             prior_failed_attempts=prior_failed_attempts,
         )
+        suspicious_flag = assessment.suspicious
+        suspicious_reasons = [r.value for r in assessment.reasons]
     except Exception as exc:
         logger.warning("Suspicious login assessment failed cleanly for user %s: %s", user_id, exc)
     lifecycle = SessionLifecycleService(
@@ -117,6 +123,36 @@ def issue_login_session(
         access_value=access_token,
         access_max_age_seconds=expires_in,
     )
+    is_admin = role.upper() in _ADMIN_ROLE_SET
+    record_auth_event(
+        db=db,
+        event_type=(
+            AuthAuditEventType.ADMIN_LOGIN_SUCCESS if is_admin else AuthAuditEventType.LOGIN_SUCCESS
+        ),
+        outcome=AuthAuditOutcome.SUCCESS,
+        request=request,
+        user_id=user_id,
+        actor_role=role,
+        session_id=bundle.session.session_id,
+        device_label=device.device_label,
+        ip_prefix=device.ip_prefix,
+        email=str(user.get("email") or ""),
+        metadata={"amr": list(amr), "suspicious": suspicious_flag},
+    )
+    if suspicious_flag:
+        record_auth_event(
+            db=db,
+            event_type=AuthAuditEventType.SUSPICIOUS_LOGIN,
+            outcome=AuthAuditOutcome.ALERT,
+            request=request,
+            user_id=user_id,
+            actor_role=role,
+            session_id=bundle.session.session_id,
+            device_label=device.device_label,
+            ip_prefix=device.ip_prefix,
+            email=str(user.get("email") or ""),
+            metadata={"reasons": suspicious_reasons},
+        )
     return IssuedLoginTokens(
         access_token=access_token,
         session_id=bundle.session.session_id,
@@ -160,7 +196,24 @@ def rotate_login_session(
     )
     revoker = SessionRevocationService(session_repo, user_repo)
 
-    rotated = lifecycle.rotate_session(raw_refresh)
+    try:
+        rotated = lifecycle.rotate_session(raw_refresh)
+    except AuthenticationError as exc:
+        if "reuse detected" in exc.message.lower() and db is not None:
+            digest = digest_refresh_secret(raw_refresh, hmac_key=cfg.SESSION_HMAC_KEY)
+            suspect = db["auth_sessions"].find_one(
+                {"$or": [{"refresh_token_digest": digest}, {"previous_refresh_digest": digest}]}
+            )
+            record_auth_event(
+                db=db,
+                event_type=AuthAuditEventType.REFRESH_REUSE_DETECTED,
+                outcome=AuthAuditOutcome.BLOCKED,
+                request=request,
+                user_id=str(suspect.get("user_id")) if suspect else None,
+                session_id=str(suspect.get("session_id")) if suspect else None,
+                metadata={"family_revoked": True},
+            )
+        raise
 
     try:
         user_oid = ObjectId(rotated.session.user_id)
@@ -225,6 +278,21 @@ def rotate_login_session(
             access_max_age_seconds=expires_in,
         )
 
+    if not rotated.grace_replay:
+        record_auth_event(
+            db=db,
+            event_type=AuthAuditEventType.SESSION_REFRESHED,
+            outcome=AuthAuditOutcome.SUCCESS,
+            request=request,
+            user_id=rotated.session.user_id,
+            actor_role=effective_role,
+            session_id=rotated.session.session_id,
+            device_label=rotated.session.device.device_label,
+            ip_prefix=rotated.session.device.ip_prefix,
+            email=str(user.get("email") or ""),
+            metadata={"generation": rotated.session.rotation_generation},
+        )
+
     return IssuedLoginTokens(
         access_token=access_token,
         session_id=rotated.session.session_id,
@@ -246,6 +314,9 @@ def revoke_current_session(
     revoker = SessionRevocationService(session_repo, user_repo)
 
     revoked = False
+    revoked_user_id: Optional[str] = None
+    revoked_session_id: Optional[str] = None
+    revoked_role: str = ""
     raw_access: Optional[str] = None
     if authorization and authorization.startswith("Bearer "):
         candidate = authorization.split(" ", 1)[1].strip()
@@ -268,6 +339,10 @@ def revoke_current_session(
                     user_id=decoded.subject,
                     reason=SessionRevocationReason.LOGOUT,
                 )
+                if revoked:
+                    revoked_user_id = decoded.subject
+                    revoked_session_id = decoded.session_id
+                    revoked_role = decoded.role
         except AuthenticationError:
             revoked = False
 
@@ -282,8 +357,21 @@ def revoke_current_session(
                     user_id=session.user_id,
                     reason=SessionRevocationReason.LOGOUT,
                 )
+                if revoked:
+                    revoked_user_id = session.user_id
+                    revoked_session_id = session.session_id
 
     clear_session_cookies(response, cookie_settings=cfg.cookies)
+    if revoked and revoked_user_id:
+        record_auth_event(
+            db=db,
+            event_type=AuthAuditEventType.LOGOUT,
+            outcome=AuthAuditOutcome.SUCCESS,
+            request=request,
+            user_id=revoked_user_id,
+            actor_role=revoked_role,
+            session_id=revoked_session_id,
+        )
     return revoked
 
 
@@ -302,10 +390,19 @@ def revoke_all_user_sessions(
     revoker = SessionRevocationService(session_repo, user_repo)
 
     if keep_current and current_session_id:
-        return revoker.revoke_other_sessions(
+        revoked_others = revoker.revoke_other_sessions(
             user_id=user_id,
             current_session_id=current_session_id,
         )
+        record_auth_event(
+            db=db,
+            event_type=AuthAuditEventType.LOGOUT_ALL,
+            outcome=AuthAuditOutcome.SUCCESS,
+            user_id=user_id,
+            session_id=current_session_id,
+            metadata={"keep_current": True, "revoked_count": revoked_others},
+        )
+        return revoked_others
 
     count = revoker.revoke_all_sessions(
         user_id=user_id,
@@ -313,6 +410,14 @@ def revoke_all_user_sessions(
         except_session_id=None,
     )
     clear_session_cookies(response, cookie_settings=cfg.cookies)
+    record_auth_event(
+        db=db,
+        event_type=AuthAuditEventType.LOGOUT_ALL,
+        outcome=AuthAuditOutcome.SUCCESS,
+        user_id=user_id,
+        session_id=current_session_id,
+        metadata={"keep_current": False, "revoked_count": count},
+    )
     return count
 
 
@@ -348,4 +453,12 @@ def revoke_target_session(
     )
     if revoked and current_session_id and target_session_id == current_session_id:
         clear_session_cookies(response, cookie_settings=cfg.cookies)
+    if revoked:
+        record_auth_event(
+            db=db,
+            event_type=AuthAuditEventType.SESSION_REVOKED,
+            outcome=AuthAuditOutcome.SUCCESS,
+            user_id=user_id,
+            session_id=target_session_id,
+        )
     return revoked
