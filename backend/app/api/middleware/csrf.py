@@ -43,6 +43,10 @@ PRE_AUTH_DOUBLE_SUBMIT_EXEMPT_PATHS: frozenset[str] = frozenset(
         "/api/v1/auth/oauth/exchange",
         "/auth/mfa/verify",
         "/api/v1/auth/mfa/verify",
+        "/auth/passkeys/login/options",
+        "/api/v1/auth/passkeys/login/options",
+        "/auth/passkeys/login/verify",
+        "/api/v1/auth/passkeys/login/verify",
     }
 )
 

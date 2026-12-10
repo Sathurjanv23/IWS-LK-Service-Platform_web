@@ -252,3 +252,29 @@ class PasskeyDeleteResponse(BaseModel):
 
     message: str
     credential_id: str
+
+
+class PasskeyRenameResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    message: str
+    passkey: PasskeyItemResponse
+
+
+class PasskeyLoginOptionsResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    challenge_token: str
+    options: Dict[str, Any]
+
+
+class PasskeyLoginVerifyResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    message: str
+    access_token: str
+    token: str
+    token_type: str
+    expires_in: int
+    session_id: str
+    user: Dict[str, Any]
