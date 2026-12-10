@@ -16,6 +16,7 @@ import { adminLogin } from "../services/api";
 import { useLanguage } from "../context/useLanguage";
 import { useAuth } from "../context/useAuth";
 import { AUTH_STATES } from "../context/authStateHelpers";
+import MfaChallengePanel from "../components/auth/MfaChallengePanel";
 
 const LANGUAGE_LABELS = {
   en: "English",
@@ -26,7 +27,7 @@ const LANGUAGE_LABELS = {
 export default function AdminLogin() {
   const navigate = useNavigate();
   const { t, language, setLanguage } = useLanguage();
-  const { applyAuthPayload } = useAuth();
+  const { status, mfaChallenge, applyAuthPayload, clearSession } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -126,6 +127,22 @@ export default function AdminLogin() {
             </div>
           )}
 
+          {status === AUTH_STATES.MFA_REQUIRED && mfaChallenge ? (
+            <MfaChallengePanel
+              mfaChallenge={mfaChallenge}
+              dark
+              onAuthenticated={async (verifiedRes) => {
+                applyAuthPayload(verifiedRes);
+                if (verifiedRes?.user) {
+                  navigate("/admin-dashboard", { replace: true });
+                }
+              }}
+              onCancel={() => {
+                clearSession(AUTH_STATES.EXPIRED, "", false);
+                setErrorMessage("");
+              }}
+            />
+          ) : (
           <form onSubmit={handleSubmit} className="space-y-4 text-xs">
             {/* EMAIL */}
             <div>
@@ -204,6 +221,7 @@ export default function AdminLogin() {
               </button>
             </div>
           </form>
+          )}
 
           {/* NOTICE FOOTER */}
           <div className="mt-6 pt-4 border-t border-slate-100 text-center text-[11px] text-slate-400">
