@@ -20,6 +20,7 @@ class AuthTokenPurpose(str, Enum):
     MAGIC_LOGIN = "magic_login"
     ADMIN_INVITE = "admin_invite"
     OAUTH_EXCHANGE = "oauth_exchange"
+    OAUTH_TX = "oauth_tx"
 
 
 def _utc(ts: datetime) -> datetime:
