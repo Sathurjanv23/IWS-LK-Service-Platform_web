@@ -37,6 +37,8 @@ PRE_AUTH_DOUBLE_SUBMIT_EXEMPT_PATHS: frozenset[str] = frozenset(
         "/api/v1/auth/forgot-password",
         "/auth/reset-password",
         "/api/v1/auth/reset-password",
+        "/auth/admin/accept-invite",
+        "/api/v1/auth/admin/accept-invite",
     }
 )
 

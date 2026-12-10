@@ -19,6 +19,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from pymongo.errors import DuplicateKeyError
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
@@ -34,6 +35,7 @@ from app.config import settings as default_settings
 from app.core.settings import EnterpriseSettings
 from app.database import db_manager as default_db_manager
 from app.database import tokens_collection, users_collection
+from app.infrastructure.database.repositories.token_repository import MongoAuthTokenRepository
 from app.infrastructure.security.cookies import clear_session_cookies
 from app.infrastructure.security.session_issuer import (
     issue_login_session,
@@ -43,12 +45,22 @@ from app.infrastructure.security.session_issuer import (
     revoke_target_session,
     rotate_login_session,
 )
-from app.shared.errors import AuthenticationError, AuthorizationError
+from app.modules.identity.token_domain import AuthTokenPurpose
+from app.modules.identity.token_service import AuthTokenService
+from app.shared.errors import AuthenticationError, AuthorizationError, ValidationError
 from app.schemas.user_schema import (
-    RegisterSchema, LoginSchema, VerifyOtpSchema, ResendOtpSchema,
-    MagicLinkRequestSchema, MagicLinkVerifySchema,
-    ForgotPasswordSchema, ResetPasswordSchema,
-    AdminLoginSchema, AcceptAdminInviteSchema,
+    AcceptAdminInviteSchema,
+    AdminLoginSchema,
+    EmailChangeConfirmSchema,
+    EmailChangeRequestSchema,
+    ForgotPasswordSchema,
+    LoginSchema,
+    MagicLinkRequestSchema,
+    MagicLinkVerifySchema,
+    RegisterSchema,
+    ResendOtpSchema,
+    ResetPasswordSchema,
+    VerifyOtpSchema,
 )
 from app.utils.auth import (
     hash_password,
@@ -71,45 +83,57 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 limiter = Limiter(key_func=get_remote_address)
 
 
-# ── OTP helpers ───────────────────────────────────────────────────────────────
-# ── Token helpers (stored in MongoDB) ────────────────────────────────────────
-def _store_token(email: str, token_type: str) -> str:
-    """
-    Generate a secure token, store it in MongoDB (replacing any old token
-    of the same type for the user), and return it.
-    """
-    token = secrets.token_urlsafe(32)
-    expires_at = datetime.utcnow() + timedelta(
-        # Token type discriminator label ("magic"), not a credential
-        minutes=settings.MAGIC_LINK_EXPIRE_MINUTES
-        if token_type == "magic"  # nosec B105
-        else settings.RESET_TOKEN_EXPIRE_MINUTES
+def _resolve_active_db():
+    db_obj = getattr(users_collection, "database", None)
+    if db_obj is not None:
+        return db_obj
+    return default_db_manager.get_database()
+
+
+def _auth_token_service(cfg: Optional[EnterpriseSettings] = None) -> AuthTokenService:
+    active_cfg = cfg or settings
+    return AuthTokenService(
+        MongoAuthTokenRepository(_resolve_active_db()),
+        pepper=active_cfg.OTP_PEPPER,
     )
-    # Replace existing token of same type for this email
-    tokens_collection.delete_many({"email": email, "type": token_type})
-    tokens_collection.insert_one({
-        "token": token,
-        "email": email,
-        "type": token_type,
-        "expires_at": expires_at,
-        "used": False,
-    })
-    return token
 
 
-def _consume_token(token: str, token_type: str) -> dict:
-    """
-    Find, validate, and consume (delete) a stored token.
-    Raises 400 on invalid/expired token.
-    """
-    record = tokens_collection.find_one({"token": token, "type": token_type})
-    if not record:
-        raise HTTPException(status_code=400, detail="Invalid or expired token")
-    if record.get("used") or record.get("expires_at") < datetime.utcnow():
-        tokens_collection.delete_one({"_id": record["_id"]})
-        raise HTTPException(status_code=400, detail="Token has expired")
-    tokens_collection.delete_one({"_id": record["_id"]})
-    return record
+def _purpose_from_legacy_label(label: str) -> AuthTokenPurpose:
+    if label == AuthTokenPurpose.MAGIC_LOGIN.value or label == "magic":
+        return AuthTokenPurpose.MAGIC_LOGIN
+    return AuthTokenPurpose.CREDENTIAL_RECOVERY
+
+
+# ── OTP helpers ───────────────────────────────────────────────────────────────
+# ── Token helpers (HMAC-hashed & single-use in auth_tokens) ───────────────────
+def _store_token(email: str, token_type: str, *, cfg: Optional[EnterpriseSettings] = None) -> str:
+    """Issue a high-entropy HMAC-hashed one-time token in ``auth_tokens``."""
+    active_cfg = cfg or settings
+    purpose = _purpose_from_legacy_label(token_type)
+    ttl_minutes = (
+        active_cfg.MAGIC_LINK_EXPIRE_MINUTES
+        if purpose == AuthTokenPurpose.MAGIC_LOGIN
+        else active_cfg.RESET_TOKEN_EXPIRE_MINUTES
+    )
+    issued = _auth_token_service(active_cfg).issue_secret_token(
+        purpose=purpose,
+        destination=email,
+        ttl_minutes=ttl_minutes,
+    )
+    return issued.plaintext_value
+
+
+def _consume_token(token: str, token_type: str, *, cfg: Optional[EnterpriseSettings] = None) -> dict:
+    """Atomically validate and consume a hashed one-time token from ``auth_tokens``."""
+    purpose = _purpose_from_legacy_label(token_type)
+    try:
+        entity = _auth_token_service(cfg).consume_secret_token(
+            purpose=purpose,
+            raw_value=token,
+        )
+    except AuthenticationError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    return {"email": entity.destination, "user_id": entity.user_id, "purpose": entity.purpose.value}
 
 
 # ── REGISTER ──────────────────────────────────────────────────────────────────
@@ -168,13 +192,6 @@ def _resolve_active_settings(request: Request) -> EnterpriseSettings:
     if isinstance(app_cfg, EnterpriseSettings):
         return app_cfg
     return settings
-
-
-def _resolve_active_db():
-    db_obj = getattr(users_collection, "database", None)
-    if db_obj is not None:
-        return db_obj
-    return default_db_manager.get_database()
 
 
 # ── LOGIN ─────────────────────────────────────────────────────────────────────
@@ -388,19 +405,20 @@ def get_me(current_user: dict = Depends(get_current_user)):
 
 # ── SEND MAGIC LINK ───────────────────────────────────────────────────────────
 @router.post("/send-magic-link")
-def send_magic_link(data: MagicLinkRequestSchema):
+def send_magic_link(data: MagicLinkRequestSchema, request: Request):
     email = str(data.email).strip().lower()
-    user = users_collection.find_one({"email": email})
+    user = users_collection.find_one({"$or": [{"normalized_email": email}, {"email": email}]})
 
     # Always return success to avoid enumeration
     if not user or not user.get("email_verified"):
         return {"message": "If this email is registered and verified, a magic link has been sent."}
 
-    if user.get("status") == "Suspended":
-        raise HTTPException(status_code=403, detail="Your account has been suspended.")
+    if user.get("status") in ("Suspended", "Disabled"):
+        raise HTTPException(status_code=403, detail="Your account is unavailable.")
 
-    token = _store_token(email, "magic")
-    magic_link = f"{settings.FRONTEND_URL}/magic-login?token={token}"
+    active_cfg = _resolve_active_settings(request)
+    token = _store_token(email, AuthTokenPurpose.MAGIC_LOGIN.value, cfg=active_cfg)
+    magic_link = f"{active_cfg.FRONTEND_URL}/magic-login?token={token}"
 
     send_email(
         email,
@@ -419,8 +437,11 @@ def send_magic_link(data: MagicLinkRequestSchema):
 # ── VERIFY MAGIC LINK ────────────────────────────────────────────────────────
 @router.post("/verify-magic-link")
 def verify_magic_link(data: MagicLinkVerifySchema, request: Request, response: Response):
-    record = _consume_token(data.token.strip(), "magic")
-    user = users_collection.find_one({"email": record["email"]})
+    active_cfg = _resolve_active_settings(request)
+    record = _consume_token(data.token.strip(), AuthTokenPurpose.MAGIC_LOGIN.value, cfg=active_cfg)
+    user = users_collection.find_one(
+        {"$or": [{"normalized_email": record["email"]}, {"email": record["email"]}]}
+    )
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     magic_status = str(user.get("status") or "")
@@ -452,24 +473,25 @@ def verify_magic_link(data: MagicLinkVerifySchema, request: Request, response: R
 
 # ── FORGOT PASSWORD ───────────────────────────────────────────────────────────
 @router.post("/forgot-password")
-def forgot_password(data: ForgotPasswordSchema):
+def forgot_password(data: ForgotPasswordSchema, request: Request):
     """
     Always returns the same success message to prevent user enumeration.
     Sends email only if the account exists and is verified.
     """
     email = str(data.email).strip().lower()
-    user = users_collection.find_one({"email": email})
+    user = users_collection.find_one({"$or": [{"normalized_email": email}, {"email": email}]})
+    active_cfg = _resolve_active_settings(request)
 
     if user and user.get("email_verified"):
-        token = _store_token(email, "reset")
-        reset_link = f"{settings.FRONTEND_URL}/reset-password?token={token}"
+        token = _store_token(email, AuthTokenPurpose.CREDENTIAL_RECOVERY.value, cfg=active_cfg)
+        reset_link = f"{active_cfg.FRONTEND_URL}/reset-password?token={token}"
         send_email(
             email,
             "IWS.LK — Password Reset Link",
             (
                 f"Hello,\n\nClick the link below to reset your password:\n\n"
                 f"  {reset_link}\n\n"
-                f"This link expires in {settings.RESET_TOKEN_EXPIRE_MINUTES} minutes.\n\n"
+                f"This link expires in {active_cfg.RESET_TOKEN_EXPIRE_MINUTES} minutes.\n\n"
                 f"If you did not request this, please ignore this email.\n\nIWS.LK Team"
             ),
             raise_on_error=False,
@@ -482,23 +504,133 @@ def forgot_password(data: ForgotPasswordSchema):
 
 # ── RESET PASSWORD ───────────────────────────────────────────────────────────
 @router.post("/reset-password")
-def reset_password(data: ResetPasswordSchema):
-    record = _consume_token(data.token.strip(), "reset")
-    user = users_collection.find_one({"email": record["email"]})
+def reset_password(data: ResetPasswordSchema, request: Request):
+    active_cfg = _resolve_active_settings(request)
+    record = _consume_token(
+        data.token.strip(),
+        AuthTokenPurpose.CREDENTIAL_RECOVERY.value,
+        cfg=active_cfg,
+    )
+    user = users_collection.find_one(
+        {"$or": [{"normalized_email": record["email"]}, {"email": record["email"]}]}
+    )
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    now = datetime.now(timezone.utc)
     users_collection.update_one(
         {"_id": user["_id"]},
         {
             "$set": {
                 "password": hash_password(data.password),
                 "password_scheme": HashScheme.ARGON2ID.value,
-                "updated_at": datetime.utcnow(),
+                "password_updated_at": now,
+                "updated_at": now,
             }
         },
     )
     return {"message": "Password reset successfully. You can now log in with your new password."}
+
+
+# ── EMAIL CHANGE VERIFICATION ─────────────────────────────────────────────────
+@router.post("/request-email-change")
+def request_email_change(
+    data: EmailChangeRequestSchema,
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+):
+    """Send a 6-digit OTP bound to the authenticated user and new email address."""
+    new_email = str(data.new_email).strip().lower()
+    current_email = str(current_user.get("email") or "").strip().lower()
+    if new_email == current_email:
+        raise HTTPException(status_code=400, detail="New email must differ from your current email.")
+
+    stored_hash = str(current_user.get("password") or "")
+    if stored_hash:
+        verification = verify_password_with_rehash(data.current_password or "", stored_hash)
+        if not verification.valid:
+            raise HTTPException(status_code=401, detail="Current password is invalid.")
+
+    existing = users_collection.find_one(
+        {"$or": [{"normalized_email": new_email}, {"email": new_email}]}
+    )
+    if existing and str(existing["_id"]) != str(current_user["_id"]):
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    active_cfg = _resolve_active_settings(request)
+    issued = _auth_token_service(active_cfg).issue_otp(
+        purpose=AuthTokenPurpose.EMAIL_CHANGE_OTP,
+        destination=new_email,
+        user_id=str(current_user["_id"]),
+        ttl_minutes=active_cfg.OTP_EXPIRE_MINUTES,
+        max_attempts=active_cfg.OTP_MAX_ATTEMPTS,
+    )
+    sent = send_email(
+        new_email,
+        "IWS.LK — Verify Your New Email Address",
+        (
+            f"Hello,\n\nYour email change verification code is: {issued.plaintext_value}\n\n"
+            f"This code expires in {active_cfg.OTP_EXPIRE_MINUTES} minutes.\n\n"
+            "If you did not request an email change, ignore this message.\n\nIWS.LK Security Team"
+        ),
+        raise_on_error=False,
+    )
+    if not sent:
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to send verification email. Please try again later.",
+        )
+    return {
+        "message": "Verification OTP sent to your new email address.",
+        "new_email": new_email,
+    }
+
+
+@router.post("/confirm-email-change")
+def confirm_email_change(
+    data: EmailChangeConfirmSchema,
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+):
+    """Atomically verify destination- and user-bound OTP and update account email."""
+    new_email = str(data.new_email).strip().lower()
+    active_cfg = _resolve_active_settings(request)
+    try:
+        _auth_token_service(active_cfg).verify_and_consume_otp(
+            purpose=AuthTokenPurpose.EMAIL_CHANGE_OTP,
+            destination=new_email,
+            candidate_code=data.otp,
+            user_id=str(current_user["_id"]),
+        )
+    except (AuthenticationError, ValidationError) as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+
+    existing = users_collection.find_one(
+        {"$or": [{"normalized_email": new_email}, {"email": new_email}]}
+    )
+    if existing and str(existing["_id"]) != str(current_user["_id"]):
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    now = datetime.now(timezone.utc)
+    try:
+        users_collection.update_one(
+            {"_id": current_user["_id"]},
+            {
+                "$set": {
+                    "email": new_email,
+                    "normalized_email": new_email,
+                    "email_verified": True,
+                    "updated_at": now,
+                }
+            },
+        )
+    except DuplicateKeyError as exc:
+        raise HTTPException(status_code=409, detail="An account with this email already exists.") from exc
+
+    return {
+        "message": "Email address updated successfully.",
+        "email": new_email,
+    }
 
 
 # ── ADMIN AUTHENTICATION ──────────────────────────────────────────────────────
@@ -623,29 +755,42 @@ def admin_login(data: AdminLoginSchema, request: Request, response: Response):
 
 # ── ACCEPT ADMIN INVITATION ───────────────────────────────────────────────────
 @router.post("/admin/accept-invite")
-def accept_admin_invite(data: AcceptAdminInviteSchema):
+def accept_admin_invite(data: AcceptAdminInviteSchema, request: Request):
     """
     Invited administrator sets their password and activates their account.
     """
-    record = tokens_collection.find_one({"token": data.token.strip(), "type": "admin_invite"})
-    if not record or record.get("expires_at") < datetime.utcnow() or record.get("used"):
-        raise HTTPException(status_code=400, detail="Invalid or expired invitation link")
+    active_cfg = _resolve_active_settings(request)
+    raw_invite = data.token.strip()
+    invite_email: Optional[str] = None
+    try:
+        consumed = _auth_token_service(active_cfg).consume_secret_token(
+            purpose=AuthTokenPurpose.ADMIN_INVITE,
+            raw_value=raw_invite,
+        )
+        invite_email = consumed.destination
+    except AuthenticationError:
+        legacy_record = tokens_collection.find_one({"token": raw_invite, "type": "admin_invite"})
+        if not legacy_record or legacy_record.get("expires_at") < datetime.utcnow() or legacy_record.get("used"):
+            raise HTTPException(status_code=400, detail="Invalid or expired invitation link")
+        tokens_collection.delete_one({"_id": legacy_record["_id"]})
+        invite_email = str(legacy_record["email"]).strip().lower()
 
-    user = users_collection.find_one({"email": record["email"]})
+    user = users_collection.find_one({"$or": [{"normalized_email": invite_email}, {"email": invite_email}]})
     if not user:
         raise HTTPException(status_code=404, detail="Invited administrator account not found")
 
-    tokens_collection.delete_one({"_id": record["_id"]})
-
+    now = datetime.now(timezone.utc)
     users_collection.update_one(
         {"_id": user["_id"]},
         {
             "$set": {
                 "password": hash_password(data.password),
+                "password_scheme": HashScheme.ARGON2ID.value,
+                "password_updated_at": now,
                 "phone": data.phone or user.get("phone", "0770000000"),
                 "status": "Active",
                 "email_verified": True,
-                "updated_at": datetime.utcnow(),
+                "updated_at": now,
             }
         },
     )

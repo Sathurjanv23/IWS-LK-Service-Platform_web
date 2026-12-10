@@ -251,10 +251,11 @@ def invite_admin(
     """
     Super Admin invites another administrator via single-use email invitation token.
     """
-    import secrets
-    from datetime import timedelta
-    from app.database import tokens_collection
     from app.config import settings
+    from app.database import db_manager
+    from app.infrastructure.database.repositories.token_repository import MongoAuthTokenRepository
+    from app.modules.identity.token_domain import AuthTokenPurpose
+    from app.modules.identity.token_service import AuthTokenService
     from app.utils.helpers import send_email
 
     email = str(payload.get("email", "")).strip().lower()
@@ -265,13 +266,14 @@ def invite_admin(
     if not email:
         raise HTTPException(status_code=400, detail="Email is required")
 
-    existing = users_collection.find_one({"email": email})
+    existing = users_collection.find_one({"$or": [{"normalized_email": email}, {"email": email}]})
     if existing:
         raise HTTPException(status_code=400, detail="A user with this email address already exists.")
 
     # Create pending admin user
     new_admin = {
         "email": email,
+        "normalized_email": email,
         "first_name": first_name,
         "last_name": last_name,
         "name": f"{first_name} {last_name}".strip(),
@@ -282,19 +284,19 @@ def invite_admin(
         "created_by": str(current_user["_id"]),
         "created_at": datetime.utcnow(),
     }
-    users_collection.insert_one(new_admin)
+    insert_res = users_collection.insert_one(new_admin)
 
-    # Generate single-use invitation token
-    token = secrets.token_urlsafe(32)
-    expires_at = datetime.utcnow() + timedelta(hours=48)
-    tokens_collection.insert_one({
-        "token": token,
-        "email": email,
-        "type": "admin_invite",
-        "admin_role": admin_role,
-        "expires_at": expires_at,
-        "used": False,
-    })
+    # Issue single-use hashed invitation token in auth_tokens (no plaintext persisted)
+    active_db = getattr(users_collection, "database", None) or db_manager.get_database()
+    token_svc = AuthTokenService(MongoAuthTokenRepository(active_db), pepper=settings.OTP_PEPPER)
+    issued = token_svc.issue_secret_token(
+        purpose=AuthTokenPurpose.ADMIN_INVITE,
+        destination=email,
+        user_id=str(insert_res.inserted_id),
+        ttl_minutes=48 * 60,
+        metadata={"admin_role": admin_role},
+    )
+    token = issued.plaintext_value
 
     invite_link = f"{settings.FRONTEND_URL}/admin/accept-invite?token={token}"
 
