@@ -18,28 +18,9 @@ import {
   LayoutDashboard,
 } from "lucide-react";
 import { useLanguage } from "../context/useLanguage";
+import { useAuth } from "../context/useAuth";
+import { getDashboardPath } from "../context/authStateHelpers";
 import { getNotifications, markNotificationRead } from "../services/api";
-
-function getStoredUser() {
-  try {
-    return JSON.parse(localStorage.getItem("user") || "null");
-  } catch {
-    return null;
-  }
-}
-
-function getUserRole(user) {
-  if (!user || !user.role) return null;
-  return String(user.role).trim().toUpperCase();
-}
-
-function getDashboardPath(user) {
-  const role = getUserRole(user);
-  if (role === "ADMIN") return "/admin-dashboard";
-  if (role === "CLIENT") return "/client-dashboard";
-  if (role === "WORKER") return "/worker-dashboard";
-  return "/tasks";
-}
 
 function formatSentenceCase(str) {
   if (!str) return "";
@@ -56,22 +37,7 @@ export default function Navbar() {
   const navigate = useNavigate();
   const location = useLocation();
   const { t, language, setLanguage } = useLanguage();
-
-  const token = localStorage.getItem("token");
-  const [user, setUser] = useState(getStoredUser());
-  const role = getUserRole(user);
-
-  useEffect(() => {
-    const handleAuthChange = () => {
-      setUser(getStoredUser());
-    };
-    window.addEventListener("auth-changed", handleAuthChange);
-    window.addEventListener("storage", handleAuthChange);
-    return () => {
-      window.removeEventListener("auth-changed", handleAuthChange);
-      window.removeEventListener("storage", handleAuthChange);
-    };
-  }, []);
+  const { user, role, isAuthenticated, logout } = useAuth();
 
   // Dropdown States
   const [langMenuOpen, setLangMenuOpen] = useState(false);
@@ -89,7 +55,7 @@ export default function Navbar() {
 
   // Fetch Notifications
   const fetchNotifications = useCallback(async () => {
-    if (!token) return;
+    if (!isAuthenticated) return;
     try {
       const res = await getNotifications();
       const safeList = Array.isArray(res)
@@ -104,7 +70,7 @@ export default function Navbar() {
       console.error("Notifications fetch error:", err);
       setNotifications([]);
     }
-  }, [token]);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     const initialTimer = setTimeout(fetchNotifications, 0);
@@ -179,13 +145,12 @@ export default function Navbar() {
     }
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
+  const handleLogout = async () => {
     setLangMenuOpen(false);
     setNotifMenuOpen(false);
     setUserMenuOpen(false);
     setMobileMenuOpen(false);
+    await logout();
     navigate("/login", { replace: true });
   };
 
@@ -238,7 +203,7 @@ export default function Navbar() {
         {/* 1. BRAND AREA */}
         <div className="flex items-center gap-6">
           <Link
-            to={token && user ? getDashboardPath(user) : "/login"}
+            to={isAuthenticated && user ? getDashboardPath(user) : "/login"}
             className="flex items-center gap-2 group focus:outline-none focus-visible:ring-2 focus-visible:ring-white/50 rounded-xl"
             aria-label="IWS.LK Homepage"
           >
@@ -254,7 +219,7 @@ export default function Navbar() {
         </div>
 
         {/* 2. CENTERED ROLE NAVIGATION (DESKTOP) */}
-        {token && (
+        {isAuthenticated && (
           <nav className="hidden md:flex items-center gap-1.5 bg-black/10 p-1.5 rounded-2xl border border-white/10" aria-label="Main Navigation">
             {navLinks.map((link) => {
               const isActive = location.pathname === link.to;
@@ -320,7 +285,7 @@ export default function Navbar() {
           </div>
 
           {/* NOTIFICATION ICON BUTTON & PANEL */}
-          {token && (
+          {isAuthenticated && (
             <div className="relative" ref={notifRef}>
               <button
                 onClick={() => {
@@ -392,7 +357,7 @@ export default function Navbar() {
           )}
 
           {/* USER PROFILE MENU DROPDOWN */}
-          {token && user && (
+          {isAuthenticated && user && (
             <div className="relative" ref={userRef}>
               <button
                 onClick={() => {
@@ -569,7 +534,7 @@ export default function Navbar() {
             </div>
 
             {/* Drawer Footer / Sign Out */}
-            {token && (
+            {isAuthenticated && (
               <div className="pt-6 border-t border-white/10">
                 <button
                   onClick={handleLogout}

@@ -17,42 +17,29 @@ import VerifyOtp from "./pages/VerifyOtp";
 import EmergencyHelp from "./pages/EmergencyHelp";
 import AdminLogin from "./pages/AdminLogin";
 import AdminAcceptInvite from "./pages/AdminAcceptInvite";
+import { AUTH_STATES, getDashboardPath } from "./context/authStateHelpers";
+import { useAuth } from "./context/useAuth";
 
-function getStoredUser() {
-  try {
-    return JSON.parse(localStorage.getItem("user") || "null");
-  } catch {
-    return null;
-  }
-}
-
-function getUserRole(user) {
-  if (!user || !user.role) return null;
-  return String(user.role).trim().toUpperCase();
-}
-
-function getDashboardPath(user) {
-  const role = getUserRole(user);
-
-  if (role === "ADMIN") return "/admin-dashboard";
-  if (role === "CLIENT") return "/client-dashboard";
-  if (role === "WORKER") return "/worker-dashboard";
-
-  return "/tasks";
+function SessionLoadingGate() {
+  return (
+    <div
+      className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-600 text-sm font-semibold"
+      role="status"
+      aria-label="Restoring session"
+    >
+      Restoring secure session...
+    </div>
+  );
 }
 
 function ProtectedRoute({ children, allowedRoles = [] }) {
-  const token = localStorage.getItem("token");
-  const user = getStoredUser();
-  const role = getUserRole(user);
+  const { status, isAuthenticated, user, role } = useAuth();
 
-  if (!token) {
-    return <Navigate to="/login" replace />;
+  if (status === AUTH_STATES.UNKNOWN || status === AUTH_STATES.LOADING) {
+    return <SessionLoadingGate />;
   }
 
-  if (!user || !role) {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
+  if (!isAuthenticated || !user || !role) {
     return <Navigate to="/login" replace />;
   }
 
@@ -64,10 +51,9 @@ function ProtectedRoute({ children, allowedRoles = [] }) {
 }
 
 function PublicOnlyRoute({ children }) {
-  const token = localStorage.getItem("token");
-  const user = getStoredUser();
+  const { isAuthenticated, user } = useAuth();
 
-  if (token && user) {
+  if (isAuthenticated && user) {
     return <Navigate to={getDashboardPath(user)} replace />;
   }
 
@@ -76,8 +62,7 @@ function PublicOnlyRoute({ children }) {
 
 export default function App() {
   const location = useLocation();
-  const token = localStorage.getItem("token");
-  const user = getStoredUser();
+  const { isAuthenticated, user } = useAuth();
 
   const isAuthPage = [
     "/login",
@@ -98,7 +83,7 @@ export default function App() {
           path="/"
           element={
             <Navigate
-              to={token && user ? getDashboardPath(user) : "/login"}
+              to={isAuthenticated && user ? getDashboardPath(user) : "/login"}
               replace
             />
           }
@@ -253,14 +238,14 @@ export default function App() {
           path="*"
           element={
             <Navigate
-              to={token && user ? getDashboardPath(user) : "/login"}
+              to={isAuthenticated && user ? getDashboardPath(user) : "/login"}
               replace
             />
           }
         />
       </Routes>
 
-      {token && user && <ChatBot />}
+      {isAuthenticated && user && <ChatBot />}
     </div>
   );
 }

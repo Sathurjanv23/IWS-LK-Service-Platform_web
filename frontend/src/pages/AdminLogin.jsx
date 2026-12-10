@@ -54,6 +54,7 @@ export default function AdminLogin() {
 
       localStorage.setItem("token", token);
       localStorage.setItem("user", JSON.stringify(user));
+      window.dispatchEvent(new Event("auth-changed"));
 
       navigate("/admin-dashboard", { replace: true });
     } catch (err) {
