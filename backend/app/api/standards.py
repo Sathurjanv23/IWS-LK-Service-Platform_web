@@ -278,3 +278,11 @@ class PasskeyLoginVerifyResponse(BaseModel):
     expires_in: int
     session_id: str
     user: Dict[str, Any]
+
+
+class AuthMessageResponse(BaseModel):
+    """Generic message response preserving anti-enumeration recovery and action contracts."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    message: str
