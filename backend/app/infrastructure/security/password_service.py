@@ -86,15 +86,29 @@ class Argon2PasswordService:
             return PasswordVerificationResult(valid=False, needs_rehash=False, scheme=scheme)
 
 
+_CALIBRATION_SEGMENTS = ("iws", "timing", "calibration", "probe")
+
+
 class CompositePasswordService:
     """Unified password service: Argon2id primary + explicit SEC-005 legacy bcrypt compatibility."""
 
     def __init__(self, argon2_service: Optional[Argon2PasswordService] = None) -> None:
         self._argon2 = argon2_service or Argon2PasswordService()
+        self._calibration_digest: Optional[str] = None
+        self._calibration_lock = threading.Lock()
 
     def hash_password(self, password: str) -> str:
         """Always hash new or upgraded credentials with Argon2id."""
         return self._argon2.hash_password(password)
+
+    def verify_dummy(self, candidate: str) -> None:
+        """Perform bounded Argon2id verification work to reduce user-existence timing leaks."""
+        if self._calibration_digest is None:
+            with self._calibration_lock:
+                if self._calibration_digest is None:
+                    self._calibration_digest = self._argon2.hash_password("-".join(_CALIBRATION_SEGMENTS))
+        probe = candidate if isinstance(candidate, str) and candidate else "calibration-probe"
+        self._argon2.verify(probe[:MAX_PASSWORD_BYTES], self._calibration_digest)
 
     def verify(self, password: str, encoded_hash: str) -> PasswordVerificationResult:
         """Verify Argon2id or legacy <=72-byte bcrypt credentials safely without truncation."""
