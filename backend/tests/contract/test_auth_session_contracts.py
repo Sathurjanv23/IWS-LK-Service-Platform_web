@@ -19,6 +19,10 @@ def test_legacy_and_v1_auth_session_parity():
         "/mfa/disable": {"post"},
         "/mfa/recovery-codes/regenerate": {"post"},
         "/mfa/verify": {"post"},
+        "/passkeys": {"get"},
+        "/passkeys/register/options": {"post"},
+        "/passkeys/register/verify": {"post"},
+        "/passkeys/{credential_id}": {"delete"},
         "/login": {"post"},
         "/admin/login": {"post"},
         "/verify-magic-link": {"post"},
@@ -49,6 +53,10 @@ def test_session_endpoints_declare_explicit_typed_response_schemas():
         ("/api/v1/auth/mfa/disable", "post"): "MfaDisableResponse",
         ("/api/v1/auth/mfa/recovery-codes/regenerate", "post"): "MfaRecoveryCodesResponse",
         ("/api/v1/auth/mfa/verify", "post"): "MfaChallengeVerifyResponse",
+        ("/api/v1/auth/passkeys", "get"): "PasskeyListResponse",
+        ("/api/v1/auth/passkeys/register/options", "post"): "PasskeyRegisterOptionsResponse",
+        ("/api/v1/auth/passkeys/register/verify", "post"): "PasskeyRegisterVerifyResponse",
+        ("/api/v1/auth/passkeys/{credential_id}", "delete"): "PasskeyDeleteResponse",
     }
     for (path, method), schema_name in expected_refs.items():
         op = paths[path][method]

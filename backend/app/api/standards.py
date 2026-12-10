@@ -210,3 +210,45 @@ class MfaChallengeVerifyResponse(BaseModel):
     expires_in: int
     session_id: str
     user: Dict[str, Any]
+
+
+class PasskeyItemResponse(BaseModel):
+    """Safe passkey credential summary for user security settings."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    credential_id: str
+    device_name: str
+    transports: List[str] = Field(default_factory=list)
+    backup_eligible: bool = False
+    backup_state: bool = False
+    created_at: datetime
+    last_used_at: Optional[datetime] = None
+
+
+class PasskeyListResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    passkeys: List[PasskeyItemResponse]
+    total: int
+
+
+class PasskeyRegisterOptionsResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    challenge_token: str
+    options: Dict[str, Any]
+
+
+class PasskeyRegisterVerifyResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    message: str
+    passkey: PasskeyItemResponse
+
+
+class PasskeyDeleteResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    message: str
+    credential_id: str

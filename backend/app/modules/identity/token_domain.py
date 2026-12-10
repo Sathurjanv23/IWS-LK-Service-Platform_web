@@ -21,6 +21,8 @@ class AuthTokenPurpose(str, Enum):
     ADMIN_INVITE = "admin_invite"
     OAUTH_EXCHANGE = "oauth_exchange"
     OAUTH_TX = "oauth_tx"
+    WEBAUTHN_REGISTER = "webauthn_register"
+    WEBAUTHN_ASSERT = "webauthn_assert"
 
 
 def _utc(ts: datetime) -> datetime:

@@ -114,8 +114,9 @@ def ensure_unlink_keeps_auth_factor(
         for link in (user.get("external_identities") or ())
         if isinstance(link, Mapping) and str(link.get("provider") or "").lower() != provider.lower()
     ]
+    legacy_google = provider.lower() != "google" and bool(str(user.get("google_id") or "").strip())
     has_passkey = active_passkey_count > 0 or bool(user.get("passkeys"))
-    if not has_local_credential and not other_external and not has_passkey:
+    if not has_local_credential and not other_external and not legacy_google and not has_passkey:
         raise ValidationError(
-            "Cannot unlink your only sign-in method. Set a password or register a passkey first."
+            "Cannot remove your only sign-in method. Set a password or keep another login method first."
         )
