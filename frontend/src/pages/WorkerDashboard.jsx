@@ -14,6 +14,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { useLanguage } from "../context/useLanguage";
+import { useAuth } from "../context/useAuth";
 import {
   getWorkerDashboard,
   getAssignedJobs,
@@ -27,8 +28,7 @@ import {
 export default function WorkerDashboard() {
   const navigate = useNavigate();
   const { t } = useLanguage();
-
-  const user = JSON.parse(localStorage.getItem("user") || "null");
+  const { user } = useAuth();
   const userId = user?.id;
   const userDistrict = user?.district || "Colombo";
 

@@ -1,44 +1,66 @@
 import { API_BASE_URL } from "../config/env";
-export { ApiError, fetchWithTimeout, normalizeApiErrorPayload } from "./httpClient";
+import {
+  ApiError,
+  buildCredentialedHeaders,
+  clearInMemoryAccessToken,
+  executeCredentialedFetch,
+  notifySessionExpired,
+  normalizeApiErrorPayload,
+  refreshAccessSession,
+  shouldAttemptSessionRefresh,
+} from "./httpClient";
+export {
+  ApiError,
+  fetchWithTimeout,
+  normalizeApiErrorPayload,
+  registerSessionTransportHandlers,
+  setInMemoryAccessToken,
+  getInMemoryAccessToken,
+  clearInMemoryAccessToken,
+} from "./httpClient";
 
 const API_BASE = API_BASE_URL;
 
 // ---------------- LANGUAGE ----------------
 export function getStoredLanguage() {
-  return localStorage.getItem("lang") || "en";
-}
-
-// ---------------- TOKEN ----------------
-function getToken() {
-  return localStorage.getItem("token");
+  return typeof localStorage !== "undefined" ? localStorage.getItem("lang") || "en" : "en";
 }
 
 // ---------------- AUTH HELPERS ----------------
 export function clearAuth() {
-  localStorage.removeItem("token");
-  localStorage.removeItem("user");
+  clearInMemoryAccessToken();
+  if (typeof localStorage !== "undefined") {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+  }
 }
 
-export function logoutUser() {
+export async function logoutUser() {
+  try {
+    await executeCredentialedFetch({
+      url: `${API_BASE}/auth/logout`,
+      apiBaseUrl: API_BASE,
+      options: { method: "POST" },
+      language: getStoredLanguage(),
+    });
+  } catch {
+    // Clear client session state even if network request fails.
+  }
   clearAuth();
-  window.location.href = "/login";
+  notifySessionExpired();
+  if (typeof window !== "undefined") {
+    window.location.href = "/login";
+  }
 }
 
 // ---------------- HEADERS ----------------
-function getHeaders(extraHeaders = {}, isFormData = false) {
-  const token = getToken();
-
-  const headers = {
-    "Accept-Language": getStoredLanguage(),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...extraHeaders,
-  };
-
-  if (!isFormData && !headers["Content-Type"]) {
-    headers["Content-Type"] = "application/json";
-  }
-
-  return headers;
+function getHeaders(extraHeaders = {}, isFormData = false, method = "GET") {
+  return buildCredentialedHeaders({
+    extraHeaders,
+    method,
+    isFormData,
+    language: getStoredLanguage(),
+  });
 }
 
 // ---------------- RESPONSE PARSER ----------------
@@ -91,17 +113,25 @@ function getErrorMessage(data, fallbackMessage) {
 // ---------------- RESPONSE HANDLER ----------------
 async function handleResponse(response, fallbackMessage = "Request failed", isAuthEndpoint = false) {
   const data = await parseResponseBody(response);
+  const rawRetryAfter = response.headers?.get?.("retry-after");
+  const retryAfter = rawRetryAfter ? Number(rawRetryAfter) || null : null;
 
-  // For 401 on regular authenticated routes, session has expired
   if (response.status === 401 && !isAuthEndpoint) {
     clearAuth();
-    window.location.href = "/login";
-    throw new Error("Session expired. Please login again.");
+    notifySessionExpired(data);
+    throw new ApiError("Session expired. Please login again.", {
+      status: 401,
+      code: data?.code || "session_expired",
+      traceId: data?.trace_id || null,
+    });
   }
 
   if (!response.ok) {
     console.error("Backend error:", data);
-    throw new Error(getErrorMessage(data, fallbackMessage));
+    const formattedMessage = getErrorMessage(data, fallbackMessage);
+    const err = normalizeApiErrorPayload(response.status, data, formattedMessage, retryAfter);
+    err.message = formattedMessage;
+    throw err;
   }
 
   return data;
@@ -109,33 +139,16 @@ async function handleResponse(response, fallbackMessage = "Request failed", isAu
 
 // ---------------- GENERIC REQUEST ----------------
 async function request(url, options = {}, fallbackMessage = "Request failed") {
-  const token = getToken();
-
-  const isAuthRoute =
-    url.includes("/auth/login") ||
-    url.includes("/auth/register") ||
-    url.includes("/auth/send-magic-link") ||
-    url.includes("/auth/verify-magic-link") ||
-    url.includes("/auth/forgot-password") ||
-    url.includes("/auth/reset-password") ||
-    url.includes("/auth/verify-otp") ||
-    url.includes("/auth/resend-otp");
-
-  if (!token && !isAuthRoute) {
-    throw new Error("Not authenticated. Please login first.");
-  }
-
-  const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
-
-  const config = {
-    method: "GET",
-    ...options,
-    headers: getHeaders(options.headers || {}, isFormData),
-  };
+  const isAuthRoute = !shouldAttemptSessionRefresh(url);
 
   try {
-    const res = await fetch(url, config);
-    return handleResponse(res, fallbackMessage, isAuthRoute);
+    const res = await executeCredentialedFetch({
+      url,
+      apiBaseUrl: API_BASE,
+      options,
+      language: getStoredLanguage(),
+    });
+    return await handleResponse(res, fallbackMessage, isAuthRoute);
   } catch (error) {
     if (error instanceof TypeError) {
       throw new Error(
@@ -715,13 +728,153 @@ export const getTaskInvoice = (taskId) =>
     "Fetch invoice failed"
   );
 
+//////////////////////////// ENTERPRISE SESSION, MFA & PASSKEYS ////////////////
+
+export const refreshAuthSession = () =>
+  refreshAccessSession({
+    apiBaseUrl: API_BASE,
+    language: getStoredLanguage(),
+  });
+
+export const logoutSession = () =>
+  request(`${API_BASE}/auth/logout`, { method: "POST" }, "Logout failed");
+
+export const logoutAllSessions = (keepCurrent = false) =>
+  request(
+    `${API_BASE}/auth/logout-all?keep_current=${keepCurrent ? "true" : "false"}`,
+    { method: "POST" },
+    "Sign out all devices failed"
+  );
+
+export const exchangeOAuthCode = (code) =>
+  request(
+    `${API_BASE}/auth/oauth/exchange`,
+    { method: "POST", body: JSON.stringify({ code }) },
+    "Google sign-in exchange failed"
+  );
+
+export const verifyMfaChallenge = (data) =>
+  request(
+    `${API_BASE}/auth/mfa/verify`,
+    { method: "POST", body: JSON.stringify(data) },
+    "MFA verification failed"
+  );
+
+export const getMfaStatus = () =>
+  request(`${API_BASE}/auth/mfa/status`, {}, "Fetch MFA status failed");
+
+export const setupTotpMfa = () =>
+  request(`${API_BASE}/auth/mfa/totp/setup`, { method: "POST" }, "TOTP setup failed");
+
+export const enableTotpMfa = (code) =>
+  request(
+    `${API_BASE}/auth/mfa/totp/enable`,
+    { method: "POST", body: JSON.stringify({ code }) },
+    "Enable MFA failed"
+  );
+
+export const disableMfa = (data) =>
+  request(
+    `${API_BASE}/auth/mfa/disable`,
+    { method: "POST", body: JSON.stringify(data) },
+    "Disable MFA failed"
+  );
+
+export const regenerateRecoveryCodes = (data) =>
+  request(
+    `${API_BASE}/auth/mfa/recovery-codes/regenerate`,
+    { method: "POST", body: JSON.stringify(data) },
+    "Regenerate recovery codes failed"
+  );
+
+export const listPasskeys = () =>
+  request(`${API_BASE}/auth/passkeys`, {}, "Fetch passkeys failed");
+
+export const beginPasskeyRegistration = (deviceName = "Passkey") =>
+  request(
+    `${API_BASE}/auth/passkeys/register/options`,
+    { method: "POST", body: JSON.stringify({ device_name: deviceName }) },
+    "Start passkey registration failed"
+  );
+
+export const completePasskeyRegistration = (data) =>
+  request(
+    `${API_BASE}/auth/passkeys/register/verify`,
+    { method: "POST", body: JSON.stringify(data) },
+    "Verify passkey registration failed"
+  );
+
+export const renamePasskey = (credentialId, deviceName) =>
+  request(
+    `${API_BASE}/auth/passkeys/${encodeURIComponent(credentialId)}`,
+    { method: "PATCH", body: JSON.stringify({ device_name: deviceName }) },
+    "Rename passkey failed"
+  );
+
+export const deletePasskey = (credentialId) =>
+  request(
+    `${API_BASE}/auth/passkeys/${encodeURIComponent(credentialId)}`,
+    { method: "DELETE" },
+    "Remove passkey failed"
+  );
+
+export const beginPasskeyLogin = (data = {}) =>
+  request(
+    `${API_BASE}/auth/passkeys/login/options`,
+    { method: "POST", body: JSON.stringify(data) },
+    "Start passkey sign-in failed"
+  );
+
+export const completePasskeyLogin = (data) =>
+  request(
+    `${API_BASE}/auth/passkeys/login/verify`,
+    { method: "POST", body: JSON.stringify(data) },
+    "Verify passkey sign-in failed"
+  );
+
+export const listActiveSessions = () =>
+  request(`${API_BASE}/auth/sessions`, {}, "Fetch active sessions failed");
+
+export const revokeSession = (sessionId) =>
+  request(
+    `${API_BASE}/auth/sessions/${encodeURIComponent(sessionId)}`,
+    { method: "DELETE" },
+    "Revoke session failed"
+  );
+
+export const getSecurityActivity = (limit = 20) =>
+  request(`${API_BASE}/auth/security-activity?limit=${Number(limit) || 20}`, {}, "Fetch security activity failed");
+
+export const listOAuthLinks = () =>
+  request(`${API_BASE}/auth/oauth/links`, {}, "Fetch linked accounts failed");
+
+export const beginOAuthLink = () =>
+  request(`${API_BASE}/auth/oauth/links/google/start`, { method: "POST" }, "Start Google account link failed");
+
+export const unlinkOAuthProvider = (provider = "google") =>
+  request(
+    `${API_BASE}/auth/oauth/links/${encodeURIComponent(provider)}`,
+    { method: "DELETE" },
+    "Unlink Google account failed"
+  );
+
+export const updateAccountPassword = (data) =>
+  request(
+    `${API_BASE}/auth/change-password`,
+    { method: "POST", body: JSON.stringify(data) },
+    "Change password failed"
+  );
+
 export async function fetchAuthenticatedAssetUrl(assetUrl) {
   if (!assetUrl) return null;
   if (!assetUrl.includes("/uploads/profile-photos/") && !assetUrl.includes("/uploads/private/")) {
     return assetUrl;
   }
-  const response = await fetch(assetUrl, {
-    headers: getHeaders({}, true),
+  const response = await executeCredentialedFetch({
+    url: assetUrl,
+    apiBaseUrl: API_BASE,
+    options: { headers: getHeaders({}, true) },
+    language: getStoredLanguage(),
   });
   if (!response.ok) {
     throw new Error("Failed to load protected file");
