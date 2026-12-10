@@ -30,6 +30,7 @@ from app.database import tokens_collection, users_collection
 from app.infrastructure.database.repositories.rate_limit_repository import MongoAuthRateLimiter
 from app.infrastructure.database.repositories.token_repository import MongoAuthTokenRepository
 from app.infrastructure.database.repositories.user_repository import MongoUserRepository
+from app.infrastructure.security.audit_logger import record_auth_event
 from app.infrastructure.security.cookies import clear_session_cookies
 from app.infrastructure.security.google_oidc import (
     GOOGLE_EXCHANGE_ENDPOINT,
@@ -45,6 +46,7 @@ from app.infrastructure.security.session_issuer import (
     revoke_target_session,
     rotate_login_session,
 )
+from app.modules.identity.audit_domain import AuthAuditEventType, AuthAuditOutcome
 from app.modules.identity.domain import (
     EmailAddress,
     ExternalIdentity,
@@ -201,14 +203,40 @@ def register_user(data: RegisterSchema, request: Request):
 def verify_otp(data: VerifyOtpSchema, request: Request):
     cfg = _resolve_active_settings(request)
     rl = cfg.rate_limits
+    email = str(data.email).strip().lower()
     _enforce_rate_limits(
         request,
         [
-            (RateLimitPolicy("otp_target", rl.otp_per_target, rl.window_seconds), str(data.email).strip().lower()),
+            (RateLimitPolicy("otp_target", rl.otp_per_target, rl.window_seconds), email),
             (RateLimitPolicy("otp_ip", rl.login_per_ip, rl.window_seconds), _client_ip_for_limits(request)),
         ],
     )
-    return secure_verify(data)
+    try:
+        result = secure_verify(data)
+    except HTTPException as exc:
+        if exc.status_code == 423:
+            user_doc = _find_user_for_login(email)
+            record_auth_event(
+                db=_resolve_active_db(),
+                event_type=AuthAuditEventType.OTP_LOCKED,
+                outcome=AuthAuditOutcome.BLOCKED,
+                request=request,
+                user_id=str(user_doc["_id"]) if user_doc else None,
+                email=email,
+            )
+        raise
+
+    verified_user = result.get("user") or {}
+    record_auth_event(
+        db=_resolve_active_db(),
+        event_type=AuthAuditEventType.OTP_VERIFIED,
+        outcome=AuthAuditOutcome.SUCCESS,
+        request=request,
+        user_id=str(verified_user.get("id") or "") or None,
+        actor_role=str(verified_user.get("role") or ""),
+        email=email,
+    )
+    return result
 
 
 # ── RESEND OTP ────────────────────────────────────────────────────────────────
@@ -286,12 +314,29 @@ def _active_login_lock_expiry(user: Optional[dict], *, now: datetime) -> Optiona
     return max(candidates) if candidates else None
 
 
-def _raise_if_login_locked(user: Optional[dict], *, now: datetime) -> None:
+def _raise_if_login_locked(
+    user: Optional[dict],
+    *,
+    now: datetime,
+    request: Optional[Request] = None,
+    email: str = "",
+) -> None:
     lock_until = _active_login_lock_expiry(user, now=now)
     if lock_until is None:
         return
     retry_seconds = max(1, int((lock_until - now).total_seconds()))
     mins_left = max(1, (retry_seconds + 59) // 60)
+    record_auth_event(
+        db=_resolve_active_db(),
+        event_type=AuthAuditEventType.LOGIN_LOCKED,
+        outcome=AuthAuditOutcome.BLOCKED,
+        request=request,
+        user_id=str(user["_id"]) if user and user.get("_id") else None,
+        actor_role=str(user.get("role") or "") if user else "",
+        email=email or (str(user.get("email") or "") if user else None),
+        metadata={"retry_after_seconds": retry_seconds},
+        now=now,
+    )
     raise HTTPException(
         status_code=423,
         detail=(
@@ -340,7 +385,7 @@ def login_user(data: LoginSchema, request: Request, response: Response):
     )
     now = datetime.now(timezone.utc)
     user = _find_user_for_login(email)
-    _raise_if_login_locked(user, now=now)
+    _raise_if_login_locked(user, now=now, request=request, email=email)
 
     stored_hash = (user.get("password") or "") if user else ""
     if user and stored_hash:
@@ -352,11 +397,23 @@ def login_user(data: LoginSchema, request: Request, response: Response):
     # Use generic message to avoid user enumeration
     if not user or verification is None or not verification.valid:
         throttle_state = _record_login_failure(user, now=now, active_cfg=active_cfg)
-        if throttle_state and throttle_state.is_throttled(now):
+        just_locked = bool(throttle_state and throttle_state.is_throttled(now))
+        if just_locked:
             logger.warning(
                 "Account temporarily locked after %s failed login attempts.",
-                throttle_state.failed_attempts,
+                throttle_state.failed_attempts if throttle_state else 0,
             )
+        record_auth_event(
+            db=_resolve_active_db(),
+            event_type=AuthAuditEventType.LOGIN_FAILED,
+            outcome=AuthAuditOutcome.FAILURE,
+            request=request,
+            user_id=str(user["_id"]) if user and user.get("_id") else None,
+            actor_role=str(user.get("role") or "") if user else "",
+            email=email,
+            metadata={"locked": just_locked},
+            now=now,
+        )
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     if not user.get("email_verified"):
@@ -706,6 +763,16 @@ def reset_password(data: ResetPasswordSchema, request: Request):
             }
         },
     )
+    record_auth_event(
+        db=_resolve_active_db(),
+        event_type=AuthAuditEventType.CREDENTIAL_RESET,
+        outcome=AuthAuditOutcome.SUCCESS,
+        request=request,
+        user_id=str(user["_id"]),
+        actor_role=str(user.get("role") or ""),
+        email=str(user.get("email") or ""),
+        now=now,
+    )
     return {"message": "Password reset successfully. You can now log in with your new password."}
 
 
@@ -757,6 +824,15 @@ def request_email_change(
             status_code=503,
             detail="Unable to send verification email. Please try again later.",
         )
+    record_auth_event(
+        db=_resolve_active_db(),
+        event_type=AuthAuditEventType.EMAIL_CHANGE_REQUESTED,
+        outcome=AuthAuditOutcome.SUCCESS,
+        request=request,
+        user_id=str(current_user["_id"]),
+        actor_role=str(current_user.get("role") or ""),
+        email=new_email,
+    )
     return {
         "message": "Verification OTP sent to your new email address.",
         "new_email": new_email,
@@ -804,6 +880,16 @@ def confirm_email_change(
     except DuplicateKeyError as exc:
         raise HTTPException(status_code=409, detail="An account with this email already exists.") from exc
 
+    record_auth_event(
+        db=_resolve_active_db(),
+        event_type=AuthAuditEventType.EMAIL_CHANGED,
+        outcome=AuthAuditOutcome.SUCCESS,
+        request=request,
+        user_id=str(current_user["_id"]),
+        actor_role=str(current_user.get("role") or ""),
+        email=new_email,
+        now=now,
+    )
     return {
         "message": "Email address updated successfully.",
         "email": new_email,
@@ -833,7 +919,7 @@ def admin_login(data: AdminLoginSchema, request: Request, response: Response):
     ADMIN_ROLES = ("ADMIN", "SUPER_ADMIN", "SUPPORT_ADMIN", "VERIFICATION_ADMIN")
 
     # Enforce bounded temporary account lockout separately from permanent administrative suspension
-    _raise_if_login_locked(user, now=now)
+    _raise_if_login_locked(user, now=now, request=request, email=email)
 
     # Validate user exists and has an authorized admin role
     is_admin = bool(
@@ -854,10 +940,11 @@ def admin_login(data: AdminLoginSchema, request: Request, response: Response):
 
     if not user or not is_admin or not valid_password:
         throttle_state = _record_login_failure(user, now=now, active_cfg=active_cfg)
-        if throttle_state and throttle_state.is_throttled(now):
+        just_locked = bool(throttle_state and throttle_state.is_throttled(now))
+        if just_locked:
             logger.warning(
                 "Admin login temporarily locked after %s consecutive failed attempts.",
-                throttle_state.failed_attempts,
+                throttle_state.failed_attempts if throttle_state else 0,
             )
 
         # Record failed audit event without logging credentials
@@ -868,6 +955,17 @@ def admin_login(data: AdminLoginSchema, request: Request, response: Response):
             "ip": _client_ip_for_limits(request),
             "created_at": now,
         })
+        record_auth_event(
+            db=_resolve_active_db(),
+            event_type=AuthAuditEventType.ADMIN_LOGIN_FAILED,
+            outcome=AuthAuditOutcome.FAILURE,
+            request=request,
+            user_id=str(user["_id"]) if user and user.get("_id") else None,
+            actor_role=str(user.get("role") or "") if user else "",
+            email=email,
+            metadata={"locked": just_locked},
+            now=now,
+        )
 
         raise HTTPException(
             status_code=401,
@@ -1136,6 +1234,16 @@ def google_oauth_callback(
             resp = RedirectResponse(f"{active_cfg.FRONTEND_URL}/profile?oauth_link=conflict")
             _clear_oauth_tx_cookie(resp, active_cfg)
             return resp
+        record_auth_event(
+            db=_resolve_active_db(),
+            event_type=AuthAuditEventType.OAUTH_LINKED,
+            outcome=AuthAuditOutcome.SUCCESS,
+            request=request,
+            user_id=tx.owner_user_id,
+            actor_role=str(owner.get("role") or ""),
+            email=profile.email,
+            metadata={"provider": ExternalProvider.GOOGLE.value},
+        )
         link_resp = RedirectResponse(f"{active_cfg.FRONTEND_URL}/profile?oauth_link=success")
         _clear_oauth_tx_cookie(link_resp, active_cfg)
         return link_resp
@@ -1383,6 +1491,7 @@ def start_google_link_flow(
 
 @router.delete("/oauth/links/google")
 def unlink_google_account(
+    request: Request,
     current_user: dict = Depends(get_current_user),
 ):
     """Explicitly unlink Google provider while preventing removal of sole authentication factor."""
@@ -1411,6 +1520,16 @@ def unlink_google_account(
         user_id,
         ExternalProvider.GOOGLE,
         updated_at=datetime.now(timezone.utc),
+    )
+    record_auth_event(
+        db=active_db,
+        event_type=AuthAuditEventType.OAUTH_UNLINKED,
+        outcome=AuthAuditOutcome.SUCCESS,
+        request=request,
+        user_id=user_id,
+        actor_role=str(current_user.get("role") or ""),
+        email=str(current_user.get("email") or ""),
+        metadata={"provider": ExternalProvider.GOOGLE.value},
     )
     return {"message": "Google account unlinked successfully.", "provider": "google"}
 
