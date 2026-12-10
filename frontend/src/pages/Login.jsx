@@ -27,6 +27,8 @@ import { API_BASE_URL } from "../config/env";
 import { useLanguage } from "../context/useLanguage";
 import { useAuth } from "../context/useAuth";
 import { AUTH_STATES, getDashboardPath } from "../context/authStateHelpers";
+import MfaChallengePanel from "../components/auth/MfaChallengePanel";
+import PasskeyLoginButton from "../components/auth/PasskeyLoginButton";
 
 const LANGUAGE_LABELS = {
   en: "English",
@@ -37,7 +39,7 @@ const LANGUAGE_LABELS = {
 export default function Login() {
   const navigate = useNavigate();
   const { t, language, setLanguage } = useLanguage();
-  const { status, statusMessage, applyAuthPayload, clearSession } = useAuth();
+  const { status, statusMessage, mfaChallenge, applyAuthPayload, clearSession } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -441,6 +443,23 @@ export default function Login() {
               </div>
             )}
 
+            {status === AUTH_STATES.MFA_REQUIRED && mfaChallenge ? (
+              <MfaChallengePanel
+                mfaChallenge={mfaChallenge}
+                onAuthenticated={async (verifiedRes) => {
+                  applyAuthPayload(verifiedRes);
+                  if (verifiedRes?.user) {
+                    redirectByRole(verifiedRes.user);
+                  }
+                }}
+                onCancel={() => {
+                  clearSession(AUTH_STATES.EXPIRED, "", false);
+                  setErrorType(null);
+                  setCustomError("");
+                }}
+              />
+            ) : (
+              <>
             {/* LOGIN FORM */}
             <form onSubmit={handleLogin} className="space-y-4 text-xs">
 
@@ -558,6 +577,23 @@ export default function Login() {
                 <span>{t("continueWithGoogle")}</span>
               </button>
 
+              <PasskeyLoginButton
+                email={email}
+                label={t("signInWithPasskey")}
+                onSuccess={async (verifiedRes) => {
+                  setErrorType(null);
+                  setCustomError("");
+                  const nextState = applyAuthPayload(verifiedRes);
+                  if (nextState === AUTH_STATES.AUTHENTICATED && verifiedRes?.user) {
+                    redirectByRole(verifiedRes.user);
+                  }
+                }}
+                onError={(msg) => {
+                  setErrorType("GENERIC");
+                  setCustomError(msg);
+                }}
+              />
+
               <button
                 type="button"
                 onClick={handleMagicLink}
@@ -568,6 +604,8 @@ export default function Login() {
                 <span>{magicLoading ? "Sending..." : t("emailMagicLink")}</span>
               </button>
             </div>
+              </>
+            )}
 
             {/* REGISTRATION LINK */}
             <div className="pt-2 text-center text-xs text-slate-600">
