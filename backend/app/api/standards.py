@@ -286,3 +286,12 @@ class AuthMessageResponse(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     message: str
+
+
+class ChangePasswordResponse(BaseModel):
+    """Authenticated credential update confirmation with invalidated session count."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    message: str
+    revoked_sessions: int = 0

@@ -177,9 +177,11 @@ class UpdateProfileSchema(BaseModel):
 
 
 class ChangePasswordSchema(BaseModel):
-    current_password: str
+    current_password: str = ""
     new_password: str
     confirm_password: Optional[str] = None
+    keep_current_session: bool = True
+    code: Optional[str] = None
 
     @field_validator("new_password")
     @classmethod
