@@ -265,3 +265,9 @@ class TotpConfirmSchema(BaseModel):
 class MfaReauthActionSchema(BaseModel):
     current_password: Optional[str] = None
     code: Optional[str] = None
+
+
+class MfaChallengeVerifySchema(BaseModel):
+    mfa_token: str
+    code: str
+    method: Optional[str] = None
