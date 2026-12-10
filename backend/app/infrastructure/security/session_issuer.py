@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 from bson import ObjectId
 from bson.errors import InvalidId
@@ -24,6 +24,7 @@ from app.infrastructure.security.jwt_service import AccessTokenService, TokenUse
 from app.modules.identity.domain import AccountStatus
 from app.modules.identity.session_domain import DeviceMetadata, SessionRevocationReason
 from app.modules.identity.session_service import (
+    ActiveSessionView,
     SessionLifecycleService,
     SessionPolicyConfig,
     SessionRevocationService,
@@ -298,3 +299,38 @@ def revoke_all_user_sessions(
     )
     clear_session_cookies(response, cookie_settings=cfg.cookies)
     return count
+
+
+def list_user_sessions(
+    *,
+    user_id: str,
+    current_session_id: Optional[str],
+    db: Any,
+) -> List[ActiveSessionView]:
+    """List active non-expired sessions owned by ``user_id`` with privacy-safe device fields."""
+    revoker = SessionRevocationService(MongoSessionRepository(db), MongoUserRepository(db))
+    return revoker.list_active_sessions(
+        user_id=user_id,
+        current_session_id=current_session_id,
+    )
+
+
+def revoke_target_session(
+    response: Response,
+    *,
+    user_id: str,
+    target_session_id: str,
+    current_session_id: Optional[str],
+    cfg: EnterpriseSettings,
+    db: Any,
+) -> bool:
+    """Revoke one active session owned by ``user_id``; clears browser cookies if current."""
+    revoker = SessionRevocationService(MongoSessionRepository(db), MongoUserRepository(db))
+    revoked = revoker.revoke_single_session(
+        session_id=target_session_id,
+        user_id=user_id,
+        reason=SessionRevocationReason.REMOTE_REVOKE,
+    )
+    if revoked and current_session_id and target_session_id == current_session_id:
+        clear_session_cookies(response, cookie_settings=cfg.cookies)
+    return revoked

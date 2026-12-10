@@ -22,6 +22,7 @@ from fastapi.responses import JSONResponse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
+from app.api.standards import ActiveSessionResponse, ActiveSessionsResponse
 from app.config import settings as default_settings
 from app.core.settings import EnterpriseSettings
 from app.database import db_manager as default_db_manager
@@ -29,8 +30,10 @@ from app.database import tokens_collection, users_collection
 from app.infrastructure.security.cookies import clear_session_cookies
 from app.infrastructure.security.session_issuer import (
     issue_login_session,
+    list_user_sessions,
     revoke_all_user_sessions,
     revoke_current_session,
+    revoke_target_session,
     rotate_login_session,
 )
 from app.shared.errors import AuthenticationError, AuthorizationError
@@ -269,6 +272,21 @@ def logout_session(
     return {"message": "Logged out successfully", "revoked": revoked}
 
 
+def _extract_current_session_id(
+    request: Request,
+    active_cfg: EnterpriseSettings,
+) -> Optional[str]:
+    try:
+        raw_access = extract_access_token(
+            request,
+            request.headers.get("authorization"),
+            cfg=active_cfg,
+        )
+        return verify_access_token_string(raw_access, cfg=active_cfg).session_id
+    except HTTPException:
+        return None
+
+
 @router.post("/logout-all")
 def logout_all_sessions(
     request: Request,
@@ -278,17 +296,7 @@ def logout_all_sessions(
 ):
     """Revoke all device sessions (or all other sessions when ``keep_current=true``)."""
     active_cfg = _resolve_active_settings(request)
-    current_sid: Optional[str] = None
-    try:
-        raw_access = extract_access_token(
-            request,
-            request.headers.get("authorization"),
-            cfg=active_cfg,
-        )
-        decoded = verify_access_token_string(raw_access, cfg=active_cfg)
-        current_sid = decoded.session_id
-    except HTTPException:
-        current_sid = None
+    current_sid = _extract_current_session_id(request, active_cfg)
 
     revoked_count = revoke_all_user_sessions(
         response,
@@ -306,6 +314,62 @@ def logout_all_sessions(
         ),
         "revoked_count": revoked_count,
         "kept_current": bool(keep_current and current_sid),
+    }
+
+
+@router.get("/sessions", response_model=ActiveSessionsResponse)
+def list_active_device_sessions(
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+):
+    """Return all active authenticated device sessions belonging to the current user."""
+    active_cfg = _resolve_active_settings(request)
+    current_sid = _extract_current_session_id(request, active_cfg)
+    views = list_user_sessions(
+        user_id=str(current_user["_id"]),
+        current_session_id=current_sid,
+        db=_resolve_active_db(),
+    )
+    items = [
+        ActiveSessionResponse(
+            session_id=v.session_id,
+            device_label=v.device_label,
+            ip_prefix=v.ip_prefix,
+            amr=v.amr,
+            created_at=v.created_at,
+            last_seen_at=v.last_seen_at,
+            expires_at=v.expires_at,
+            is_current=v.is_current,
+        )
+        for v in views
+    ]
+    return ActiveSessionsResponse(sessions=items, total=len(items))
+
+
+@router.delete("/sessions/{session_id}")
+def revoke_device_session(
+    session_id: str,
+    request: Request,
+    response: Response,
+    current_user: dict = Depends(get_current_user),
+):
+    """Remotely revoke a specific active session owned by the current user."""
+    active_cfg = _resolve_active_settings(request)
+    current_sid = _extract_current_session_id(request, active_cfg)
+    revoked = revoke_target_session(
+        response,
+        user_id=str(current_user["_id"]),
+        target_session_id=session_id,
+        current_session_id=current_sid,
+        cfg=active_cfg,
+        db=_resolve_active_db(),
+    )
+    if not revoked:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {
+        "message": "Session revoked successfully",
+        "session_id": session_id,
+        "is_current": bool(current_sid and session_id == current_sid),
     }
 
 

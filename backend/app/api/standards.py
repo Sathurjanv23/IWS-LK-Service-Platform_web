@@ -73,3 +73,25 @@ class TaskSummaryResponse(BaseModel):
     status: str = "OPEN"
     client_id: str
     assigned_worker_id: Optional[str] = None
+
+
+class ActiveSessionResponse(BaseModel):
+    """Sanitized active session metadata never exposing digests or raw tokens."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    session_id: str
+    device_label: str
+    ip_prefix: str
+    amr: List[str] = Field(default_factory=list)
+    created_at: datetime
+    last_seen_at: datetime
+    expires_at: datetime
+    is_current: bool = False
+
+
+class ActiveSessionsResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    sessions: List[ActiveSessionResponse]
+    total: int
