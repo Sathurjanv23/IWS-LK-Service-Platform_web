@@ -1,7 +1,7 @@
 """Enterprise API contract standards: typed schemas, pagination bounds, UTC serialization."""
 
 from datetime import datetime, timezone
-from typing import Generic, List, Optional, TypeVar
+from typing import Any, Dict, Generic, List, Optional, TypeVar
 
 from fastapi import Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -196,3 +196,17 @@ class MfaDisableResponse(BaseModel):
 
     message: str
     enabled: bool
+
+
+class MfaChallengeVerifyResponse(BaseModel):
+    """Session issuance response returned after completing MFA verification."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    message: str
+    access_token: str
+    token: str
+    token_type: str
+    expires_in: int
+    session_id: str
+    user: Dict[str, Any]

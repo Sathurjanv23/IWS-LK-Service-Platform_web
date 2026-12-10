@@ -112,6 +112,7 @@ def issue_login_session(
         email=str(user["email"]),
         role=role,
         session_id=bundle.session.session_id,
+        amr=amr,
     )
     csrf_value = generate_csrf_value()
     set_session_cookies(
@@ -258,6 +259,7 @@ def rotate_login_session(
         email=str(user["email"]),
         role=effective_role,
         session_id=rotated.session.session_id,
+        amr=rotated.session.amr,
     )
 
     if rotated.new_refresh_value is not None:

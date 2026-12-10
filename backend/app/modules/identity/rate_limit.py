@@ -53,6 +53,10 @@ class AuthRateLimiterRepository(Protocol):
     def reset_scope(self, bucket_prefix: str) -> int: ...
 
 
+def _current_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 class AuthRateLimitService:
     """Coordinates multi-dimensional (IP + account/user) rate-limit checks."""
 
@@ -65,7 +69,7 @@ class AuthRateLimitService:
         *,
         now: Optional[datetime] = None,
     ) -> None:
-        ref = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        ref = (now or _current_utc()).astimezone(timezone.utc)
         for policy, identifier in checks:
             if not (identifier or "").strip():
                 continue

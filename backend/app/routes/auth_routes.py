@@ -70,6 +70,7 @@ from app.modules.identity.oauth_domain import (
 from app.modules.identity.rate_limit import AuthRateLimitService, RateLimitPolicy
 from app.modules.identity.token_domain import AuthTokenPurpose
 from app.modules.identity.token_service import AuthTokenService
+from app.routes.mfa_routes import issue_mfa_challenge_payload
 from app.routes.mfa_routes import router as mfa_router
 from app.schemas.user_schema import (
     AcceptAdminInviteSchema,
@@ -445,13 +446,23 @@ def login_user(data: LoginSchema, request: Request, response: Response):
     )
     _clear_login_throttle(user, now=now)
 
+    active_db = _resolve_active_db()
+    if user.get("mfa_enabled"):
+        return issue_mfa_challenge_payload(
+            user=user,
+            role=user["role"],
+            cfg=active_cfg,
+            db=active_db,
+            amr=("pwd",),
+        )
+
     issued = issue_login_session(
         request,
         response,
         user=user,
         role=user["role"],
         cfg=active_cfg,
-        db=_resolve_active_db(),
+        db=active_db,
         amr=("pwd",),
         prior_failed_attempts=prior_failed_attempts,
     )
@@ -709,13 +720,23 @@ def verify_magic_link(data: MagicLinkVerifySchema, request: Request, response: R
         raise HTTPException(status_code=403, detail="Your account has been disabled. Contact support.")
 
     active_cfg = _resolve_active_settings(request)
+    active_db = _resolve_active_db()
+    if user.get("mfa_enabled"):
+        return issue_mfa_challenge_payload(
+            user=user,
+            role=user["role"],
+            cfg=active_cfg,
+            db=active_db,
+            amr=("magic_link",),
+        )
+
     issued = issue_login_session(
         request,
         response,
         user=user,
         role=user["role"],
         cfg=active_cfg,
-        db=_resolve_active_db(),
+        db=active_db,
         amr=("magic_link",),
     )
     return {
@@ -1022,13 +1043,23 @@ def admin_login(data: AdminLoginSchema, request: Request, response: Response):
 
     admin_role = str(user.get("admin_role") or user.get("role") or "ADMIN").upper()
     active_cfg = _resolve_active_settings(request)
+    active_db = _resolve_active_db()
+    if user.get("mfa_enabled"):
+        return issue_mfa_challenge_payload(
+            user=user,
+            role="ADMIN",
+            cfg=active_cfg,
+            db=active_db,
+            amr=("pwd",),
+        )
+
     issued = issue_login_session(
         request,
         response,
         user=user,
         role=str("ADMIN"),
         cfg=active_cfg,
-        db=_resolve_active_db(),
+        db=active_db,
         amr=("pwd",),
         prior_failed_attempts=prior_failed_attempts,
     )
@@ -1440,13 +1471,23 @@ def exchange_oauth_login_code(
     if status_val == "Disabled":
         raise HTTPException(status_code=403, detail="Your account has been disabled. Contact support.")
 
+    active_db = _resolve_active_db()
+    if user.get("mfa_enabled"):
+        return issue_mfa_challenge_payload(
+            user=user,
+            role=str(user.get("role") or "CLIENT"),
+            cfg=active_cfg,
+            db=active_db,
+            amr=("federated", "google"),
+        )
+
     issued = issue_login_session(
         request,
         response,
         user=user,
         role=str(user.get("role") or "CLIENT"),
         cfg=active_cfg,
-        db=_resolve_active_db(),
+        db=active_db,
         amr=("federated", "google"),
     )
     return {

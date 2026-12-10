@@ -18,6 +18,7 @@ def test_legacy_and_v1_auth_session_parity():
         "/mfa/totp/enable": {"post"},
         "/mfa/disable": {"post"},
         "/mfa/recovery-codes/regenerate": {"post"},
+        "/mfa/verify": {"post"},
         "/login": {"post"},
         "/admin/login": {"post"},
         "/verify-magic-link": {"post"},
@@ -47,6 +48,7 @@ def test_session_endpoints_declare_explicit_typed_response_schemas():
         ("/api/v1/auth/mfa/totp/enable", "post"): "MfaEnableResponse",
         ("/api/v1/auth/mfa/disable", "post"): "MfaDisableResponse",
         ("/api/v1/auth/mfa/recovery-codes/regenerate", "post"): "MfaRecoveryCodesResponse",
+        ("/api/v1/auth/mfa/verify", "post"): "MfaChallengeVerifyResponse",
     }
     for (path, method), schema_name in expected_refs.items():
         op = paths[path][method]
