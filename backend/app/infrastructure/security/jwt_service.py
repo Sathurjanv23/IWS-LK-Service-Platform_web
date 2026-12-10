@@ -119,6 +119,33 @@ class AccessTokenService:
             now=now,
         )
 
+    def create_mfa_challenge_token(
+        self,
+        user_id: str,
+        email: str,
+        role: str,
+        *,
+        amr: Sequence[str] = ("pwd",),
+        expires_minutes: Optional[int] = None,
+        now: Optional[datetime] = None,
+    ) -> str:
+        """Issue a short-lived partial authentication token valid only for completing MFA."""
+        ttl = (
+            expires_minutes
+            if expires_minutes is not None
+            else self._auth.mfa_challenge_expire_minutes
+        )
+        return self.create_token(
+            user_id=user_id,
+            email=email,
+            role=role,
+            token_use=TokenUse.MFA_CHALLENGE,
+            session_id=None,
+            amr=amr,
+            expires_minutes=ttl,
+            now=now,
+        )
+
     def verify_token(
         self,
         token: str,

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Dict, List, Literal, Mapping, Optional, Tuple
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
@@ -79,6 +80,8 @@ class AuthSettings:
     refresh_token_expire_days: int = 14
     session_rotation_grace_seconds: int = 10
     session_hmac_key: str = ""
+    mfa_challenge_expire_minutes: int = 5
+    mfa_encryption_key: str = ""
 
     @property
     def allowed_algorithms(self) -> Tuple[str, ...]:
@@ -95,6 +98,13 @@ class AuthSettings:
 class CorsSettings:
     frontend_url: str
     allowed_origins: List[str]
+
+
+@dataclass(frozen=True)
+class WebAuthnSettings:
+    rp_id: str
+    rp_name: str
+    allowed_origins: Tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -200,6 +210,15 @@ class EnterpriseSettings:
             raise ValueError("[CONFIG ERROR] SESSION_ROTATION_GRACE_SECONDS must be between 0 and 60.")
 
         session_hmac_key = (env.get("SESSION_HMAC_KEY") or "").strip() or otp_pepper
+        mfa_challenge_ttl = max(1, min(30, int((env.get("MFA_CHALLENGE_EXPIRE_MINUTES") or "5").strip())))
+        raw_mfa_key = (env.get("MFA_ENCRYPTION_KEY") or "").strip()
+        if raw_mfa_key and self.APP_ENV == Environment.PRODUCTION:
+            _validate_signing_secret(
+                raw_mfa_key,
+                label="MFA_ENCRYPTION_KEY",
+                app_env=self.APP_ENV,
+            )
+        mfa_encryption_key = raw_mfa_key or secret_key
 
         self.auth = AuthSettings(
             secret_key=secret_key,
@@ -219,6 +238,8 @@ class EnterpriseSettings:
             refresh_token_expire_days=refresh_days,
             session_rotation_grace_seconds=grace_seconds,
             session_hmac_key=session_hmac_key,
+            mfa_challenge_expire_minutes=mfa_challenge_ttl,
+            mfa_encryption_key=mfa_encryption_key,
         )
         self.SECRET_KEY = self.auth.secret_key
         self.ALGORITHM = self.auth.algorithm
@@ -231,6 +252,8 @@ class EnterpriseSettings:
         self.REFRESH_TOKEN_EXPIRE_DAYS = self.auth.refresh_token_expire_days
         self.SESSION_ROTATION_GRACE_SECONDS = self.auth.session_rotation_grace_seconds
         self.SESSION_HMAC_KEY = self.auth.session_hmac_key
+        self.MFA_CHALLENGE_EXPIRE_MINUTES = self.auth.mfa_challenge_expire_minutes
+        self.MFA_ENCRYPTION_KEY = self.auth.mfa_encryption_key
         self.OTP_PEPPER = self.auth.otp_pepper
         self.OTP_EXPIRE_MINUTES = self.auth.otp_expire_minutes
         self.OTP_RESEND_COOLDOWN_SECONDS = self.auth.otp_resend_cooldown_seconds
@@ -251,6 +274,24 @@ class EnterpriseSettings:
         self.cors = CorsSettings(frontend_url=frontend_url, allowed_origins=origins)
         self.FRONTEND_URL = self.cors.frontend_url
         self.ALLOWED_ORIGINS = self.cors.allowed_origins
+
+        default_rp_id = urlparse(frontend_url).hostname or "localhost"
+        rp_id = (env.get("WEBAUTHN_RP_ID") or default_rp_id).strip() or "localhost"
+        rp_name = (env.get("WEBAUTHN_RP_NAME") or "IWS.LK").strip() or "IWS.LK"
+        raw_rp_origins = (env.get("WEBAUTHN_ORIGINS") or "").strip()
+        rp_origins = (
+            tuple(o.strip() for o in raw_rp_origins.split(",") if o.strip())
+            if raw_rp_origins
+            else tuple(origins)
+        )
+        self.webauthn = WebAuthnSettings(
+            rp_id=rp_id,
+            rp_name=rp_name,
+            allowed_origins=rp_origins,
+        )
+        self.WEBAUTHN_RP_ID = self.webauthn.rp_id
+        self.WEBAUTHN_RP_NAME = self.webauthn.rp_name
+        self.WEBAUTHN_ORIGINS = self.webauthn.allowed_origins
 
         # Cookies & CSRF
         raw_samesite = (env.get("COOKIE_SAMESITE") or "lax").strip().lower()
