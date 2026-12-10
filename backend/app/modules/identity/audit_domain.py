@@ -58,6 +58,7 @@ class AuthAuditEventType(str, Enum):
     MFA_DISABLED = "mfa_disabled"
     MFA_CHALLENGE_FAILED = "mfa_challenge_failed"
     PASSKEY_REGISTERED = "passkey_registered"
+    PASSKEY_RENAMED = "passkey_renamed"
     PASSKEY_REMOVED = "passkey_removed"
 
 

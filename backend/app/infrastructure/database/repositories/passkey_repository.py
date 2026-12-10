@@ -130,6 +130,28 @@ class MongoPasskeyRepository:
         except PyMongoError as exc:
             raise translate_mongo_error(exc) from exc
 
+    def rename_for_user(
+        self,
+        credential_id: str,
+        *,
+        user_id: str,
+        device_name: str,
+        now: datetime,
+    ) -> Optional[PasskeyCredentialEntity]:
+        cleaned_name = (device_name or "").strip()[:80]
+        if not cleaned_name:
+            return None
+        ref = _mongo_utc(now)
+        try:
+            updated = self._col.find_one_and_update(
+                {"credential_id": credential_id, "user_id": user_id, "revoked_at": None},
+                {"$set": {"device_name": cleaned_name, "updated_at": ref}},
+                return_document=ReturnDocument.AFTER,
+            )
+            return _from_doc(updated) if updated is not None else None
+        except PyMongoError as exc:
+            raise translate_mongo_error(exc) from exc
+
     def revoke_for_user(self, credential_id: str, *, user_id: str, now: datetime) -> bool:
         ref = _mongo_utc(now)
         try:

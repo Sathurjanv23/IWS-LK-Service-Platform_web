@@ -80,4 +80,13 @@ class PasskeyCredentialRepository(Protocol):
         now: datetime,
     ) -> bool: ...
 
+    def rename_for_user(
+        self,
+        credential_id: str,
+        *,
+        user_id: str,
+        device_name: str,
+        now: datetime,
+    ) -> Optional[PasskeyCredentialEntity]: ...
+
     def revoke_for_user(self, credential_id: str, *, user_id: str, now: datetime) -> bool: ...

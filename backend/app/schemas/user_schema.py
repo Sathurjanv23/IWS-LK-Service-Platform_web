@@ -9,7 +9,7 @@ from app.modules.identity.password_policy import (
     validate_password_policy,
 )
 from app.shared.errors import ValidationError as DomainValidationError
-from pydantic import BaseModel, EmailStr, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 
 def validate_password_strength(password: str, *, email: Optional[str] = None) -> str:
@@ -281,3 +281,26 @@ class PasskeyRegisterVerifySchema(BaseModel):
     challenge_token: str
     credential: Dict[str, Any]
     device_name: Optional[str] = None
+
+
+class PasskeyRenameSchema(BaseModel):
+    device_name: str = Field(..., min_length=1, max_length=80)
+
+    @field_validator("device_name")
+    @classmethod
+    def validate_device_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Device name cannot be empty.")
+        return cleaned[:80]
+
+
+class PasskeyLoginOptionsSchema(BaseModel):
+    email: Optional[EmailStr] = None
+    mfa_token: Optional[str] = None
+
+
+class PasskeyLoginVerifySchema(BaseModel):
+    challenge_token: str = Field(..., min_length=8)
+    credential: Dict[str, Any]
+    mfa_token: Optional[str] = None
