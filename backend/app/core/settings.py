@@ -119,6 +119,8 @@ class AuthRateLimitSettings:
     refresh_per_ip: int = 60
     mfa_per_user: int = 10
     passkey_per_ip: int = 30
+    login_max_attempts: int = 5
+    login_lock_minutes: int = 15
 
 
 @dataclass(frozen=True)
@@ -303,6 +305,8 @@ class EnterpriseSettings:
             refresh_per_ip=max(1, int((env.get("AUTH_RATE_LIMIT_REFRESH_IP") or "60").strip())),
             mfa_per_user=max(1, int((env.get("AUTH_RATE_LIMIT_MFA_USER") or "10").strip())),
             passkey_per_ip=max(1, int((env.get("AUTH_RATE_LIMIT_PASSKEY_IP") or "30").strip())),
+            login_max_attempts=max(3, min(20, int((env.get("AUTH_LOGIN_MAX_ATTEMPTS") or "5").strip()))),
+            login_lock_minutes=max(1, min(120, int((env.get("AUTH_LOGIN_LOCK_MINUTES") or "15").strip()))),
         )
 
         # Email / SMTP

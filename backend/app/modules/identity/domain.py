@@ -115,6 +115,20 @@ class LoginThrottleState:
 
     def record_failure(self, now: Optional[datetime] = None) -> "LoginThrottleState":
         current = self._utc(now or datetime.now(timezone.utc))
+        if self.locked_until is not None and not self.is_throttled(current):
+            attempts = 1
+            locked_until: Optional[datetime] = (
+                current + timedelta(minutes=self.lock_minutes)
+                if attempts >= self.max_attempts
+                else None
+            )
+            return LoginThrottleState(
+                failed_attempts=attempts,
+                locked_until=locked_until,
+                max_attempts=self.max_attempts,
+                lock_minutes=self.lock_minutes,
+            )
+
         attempts = max(0, self.failed_attempts) + 1
         locked_until = self.locked_until
         if attempts >= self.max_attempts:

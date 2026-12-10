@@ -12,17 +12,8 @@ Security decisions:
 """
 
 import logging
-import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Optional
-
-from bson import ObjectId
-from bson.errors import InvalidId
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
-from fastapi.responses import JSONResponse, RedirectResponse
-from pymongo.errors import DuplicateKeyError
-from slowapi import Limiter
-from slowapi.util import get_remote_address
 
 from app.api.standards import (
     ActiveSessionResponse,
@@ -59,6 +50,7 @@ from app.modules.identity.domain import (
     ExternalIdentity,
     ExternalProvider,
     HashScheme,
+    LoginThrottleState,
     is_privileged_role,
 )
 from app.modules.identity.oauth_domain import (
@@ -69,13 +61,6 @@ from app.modules.identity.oauth_domain import (
 from app.modules.identity.rate_limit import AuthRateLimitService, RateLimitPolicy
 from app.modules.identity.token_domain import AuthTokenPurpose
 from app.modules.identity.token_service import AuthTokenService
-from app.shared.errors import (
-    AuthenticationError,
-    AuthorizationError,
-    ConflictError,
-    RateLimitError,
-    ValidationError,
-)
 from app.schemas.user_schema import (
     AcceptAdminInviteSchema,
     AdminLoginSchema,
@@ -91,17 +76,32 @@ from app.schemas.user_schema import (
     ResetPasswordSchema,
     VerifyOtpSchema,
 )
+from app.services.otp_auth_service import register as secure_register
+from app.services.otp_auth_service import resend as secure_resend
+from app.services.otp_auth_service import verify as secure_verify
+from app.shared.errors import (
+    AuthenticationError,
+    AuthorizationError,
+    ConflictError,
+    RateLimitError,
+    ValidationError,
+)
 from app.utils.auth import (
     extract_access_token,
     get_current_user,
     hash_password,
     verify_access_token_string,
+    verify_dummy_password,
     verify_password_with_rehash,
 )
-from app.utils.helpers import serialize_user, send_email
-from app.services.otp_auth_service import register as secure_register
-from app.services.otp_auth_service import verify as secure_verify
-from app.services.otp_auth_service import resend as secure_resend
+from app.utils.helpers import send_email, serialize_user
+from bson import ObjectId
+from bson.errors import InvalidId
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi.responses import JSONResponse, RedirectResponse
+from pymongo.errors import DuplicateKeyError
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 
 logger = logging.getLogger(__name__)
 settings = default_settings
@@ -263,6 +263,68 @@ def _resolve_active_settings(request: Request) -> EnterpriseSettings:
     return settings
 
 
+def _find_user_for_login(email: str) -> Optional[dict]:
+    return users_collection.find_one({"$or": [{"normalized_email": email}, {"email": email}]})
+
+
+def _as_utc_dt(value: object) -> Optional[datetime]:
+    if not isinstance(value, datetime):
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _active_login_lock_expiry(user: Optional[dict], *, now: datetime) -> Optional[datetime]:
+    if not user:
+        return None
+    candidates = [
+        ts
+        for ts in (_as_utc_dt(user.get("login_locked_until")), _as_utc_dt(user.get("locked_until")))
+        if ts is not None and ts > now
+    ]
+    return max(candidates) if candidates else None
+
+
+def _raise_if_login_locked(user: Optional[dict], *, now: datetime) -> None:
+    lock_until = _active_login_lock_expiry(user, now=now)
+    if lock_until is None:
+        return
+    retry_seconds = max(1, int((lock_until - now).total_seconds()))
+    mins_left = max(1, (retry_seconds + 59) // 60)
+    raise HTTPException(
+        status_code=423,
+        detail=(
+            "Account is temporarily locked due to consecutive failed attempts. "
+            f"Please try again in {mins_left} minutes."
+        ),
+        headers={"Retry-After": str(retry_seconds)},
+    )
+
+
+def _record_login_failure(
+    user: Optional[dict],
+    *,
+    now: datetime,
+    active_cfg: EnterpriseSettings,
+) -> Optional[LoginThrottleState]:
+    if not user or not user.get("_id"):
+        return None
+    rl = active_cfg.rate_limits
+    return MongoUserRepository(_resolve_active_db()).record_failed_login(
+        str(user["_id"]),
+        now=now,
+        max_attempts=rl.login_max_attempts,
+        lock_minutes=rl.login_lock_minutes,
+    )
+
+
+def _clear_login_throttle(user: Optional[dict], *, now: datetime) -> None:
+    if not user or not user.get("_id"):
+        return
+    MongoUserRepository(_resolve_active_db()).reset_login_throttle(str(user["_id"]), now=now)
+
+
 # ── LOGIN ─────────────────────────────────────────────────────────────────────
 @router.post("/login")
 def login_user(data: LoginSchema, request: Request, response: Response):
@@ -276,12 +338,25 @@ def login_user(data: LoginSchema, request: Request, response: Response):
             (RateLimitPolicy("login_acct", rl.login_per_account, rl.window_seconds), email),
         ],
     )
-    user = users_collection.find_one({"email": email})
-    stored_hash = user.get("password", "") if user else ""
-    verification = verify_password_with_rehash(data.password, stored_hash) if user else None
+    now = datetime.now(timezone.utc)
+    user = _find_user_for_login(email)
+    _raise_if_login_locked(user, now=now)
+
+    stored_hash = (user.get("password") or "") if user else ""
+    if user and stored_hash:
+        verification = verify_password_with_rehash(data.password, stored_hash)
+    else:
+        verify_dummy_password(data.password)
+        verification = None
 
     # Use generic message to avoid user enumeration
     if not user or verification is None or not verification.valid:
+        throttle_state = _record_login_failure(user, now=now, active_cfg=active_cfg)
+        if throttle_state and throttle_state.is_throttled(now):
+            logger.warning(
+                "Account temporarily locked after %s failed login attempts.",
+                throttle_state.failed_attempts,
+            )
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     if not user.get("email_verified"):
@@ -302,8 +377,8 @@ def login_user(data: LoginSchema, request: Request, response: Response):
         stored_hash,
         verification.needs_rehash,
     )
+    _clear_login_throttle(user, now=now)
 
-    active_cfg = _resolve_active_settings(request)
     issued = issue_login_session(
         request,
         response,
@@ -750,18 +825,13 @@ def admin_login(data: AdminLoginSchema, request: Request, response: Response):
             (RateLimitPolicy("admin_login_acct", rl.login_per_account, rl.window_seconds), email),
         ],
     )
-    user = users_collection.find_one({"email": email})
+    now = datetime.now(timezone.utc)
+    user = _find_user_for_login(email)
 
     ADMIN_ROLES = ("ADMIN", "SUPER_ADMIN", "SUPPORT_ADMIN", "VERIFICATION_ADMIN")
 
-    # Check lockout
-    now = datetime.utcnow()
-    if user and user.get("locked_until") and user["locked_until"] > now:
-        mins_left = int((user["locked_until"] - now).total_seconds() / 60) + 1
-        raise HTTPException(
-            status_code=429,
-            detail=f"Account is temporarily locked due to consecutive failed attempts. Please try again in {mins_left} minutes.",
-        )
+    # Enforce bounded temporary account lockout separately from permanent administrative suspension
+    _raise_if_login_locked(user, now=now)
 
     # Validate user exists and has an authorized admin role
     is_admin = bool(
@@ -771,26 +841,29 @@ def admin_login(data: AdminLoginSchema, request: Request, response: Response):
         )
     )
 
-    # Constant time password check or dummy verify to prevent timing attacks
-    stored_hash = user.get("password", "") if user else ""
-    verification = verify_password_with_rehash(data.password, stored_hash) if user else None
+    # Constant-time password check or dummy Argon2id verify to mitigate timing enumeration
+    stored_hash = (user.get("password") or "") if user else ""
+    if user and stored_hash:
+        verification = verify_password_with_rehash(data.password, stored_hash)
+    else:
+        verify_dummy_password(data.password)
+        verification = None
     valid_password = bool(verification and verification.valid)
 
     if not user or not is_admin or not valid_password:
-        if user:
-            failed_attempts = user.get("failed_login_attempts", 0) + 1
-            update_fields = {"failed_login_attempts": failed_attempts}
-            if failed_attempts >= 5:
-                update_fields["locked_until"] = now + timedelta(minutes=15)
-                logger.warning("Admin account %s locked due to 5 consecutive failed login attempts.", email)
-            users_collection.update_one({"_id": user["_id"]}, {"$set": update_fields})
+        throttle_state = _record_login_failure(user, now=now, active_cfg=active_cfg)
+        if throttle_state and throttle_state.is_throttled(now):
+            logger.warning(
+                "Admin login temporarily locked after %s consecutive failed attempts.",
+                throttle_state.failed_attempts,
+            )
 
-        # Record failed audit event
+        # Record failed audit event without logging credentials
         from app.database import audit_collection
         audit_collection.insert_one({
             "action": "ADMIN_LOGIN_FAILED",
             "email": email,
-            "ip": "client",
+            "ip": _client_ip_for_limits(request),
             "created_at": now,
         })
 
@@ -812,18 +885,7 @@ def admin_login(data: AdminLoginSchema, request: Request, response: Response):
         stored_hash,
         bool(verification and verification.needs_rehash),
     )
-
-    # Reset failed attempts
-    users_collection.update_one(
-        {"_id": user["_id"]},
-        {
-            "$set": {
-                "failed_login_attempts": 0,
-                "locked_until": None,
-                "last_login_at": now,
-            }
-        },
-    )
+    _clear_login_throttle(user, now=now)
 
     admin_role = str(user.get("admin_role") or user.get("role") or "ADMIN").upper()
     active_cfg = _resolve_active_settings(request)

@@ -49,6 +49,11 @@ def verify_password_with_rehash(plain: str, hashed: str) -> PasswordVerification
     return _password_service.verify(plain, hashed)
 
 
+def verify_dummy_password(plain: str) -> None:
+    """Run constant-cost dummy Argon2id check when account lookup yields no hash."""
+    _password_service.verify_dummy(plain)
+
+
 # ── Token creation & hardened verification ───────────────────────────────────
 
 def create_access_token(

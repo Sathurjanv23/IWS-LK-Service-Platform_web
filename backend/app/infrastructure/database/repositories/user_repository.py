@@ -371,7 +371,7 @@ class MongoUserRepository:
         if not oid:
             return None
         try:
-            for _ in range(3):
+            for _ in range(8):
                 doc = self._col.find_one({"_id": oid})
                 if doc is None:
                     return None
@@ -436,6 +436,7 @@ class MongoUserRepository:
                     "$set": {
                         "failed_login_attempts": 0,
                         "login_locked_until": None,
+                        "locked_until": None,
                         "last_login_at": now,
                         "updated_at": now,
                     }
