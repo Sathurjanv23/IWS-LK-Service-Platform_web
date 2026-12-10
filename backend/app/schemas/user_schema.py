@@ -1,7 +1,7 @@
 """Pydantic schemas for User-related requests and responses."""
 
 import re
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from app.modules.identity.password_policy import (
     PASSWORD_REGEX_RULES,
@@ -271,3 +271,13 @@ class MfaChallengeVerifySchema(BaseModel):
     mfa_token: str
     code: str
     method: Optional[str] = None
+
+
+class PasskeyRegisterOptionsSchema(BaseModel):
+    device_name: Optional[str] = "Passkey"
+
+
+class PasskeyRegisterVerifySchema(BaseModel):
+    challenge_token: str
+    credential: Dict[str, Any]
+    device_name: Optional[str] = None
