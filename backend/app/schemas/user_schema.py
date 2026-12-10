@@ -35,6 +35,8 @@ __all__ = [
     "AdminLoginSchema",
     "AdminInviteSchema",
     "AcceptAdminInviteSchema",
+    "EmailChangeRequestSchema",
+    "EmailChangeConfirmSchema",
 ]
 
 
@@ -231,3 +233,21 @@ class AcceptAdminInviteSchema(BaseModel):
         except DomainValidationError as exc:
             raise ValueError(exc.message) from exc
         return self
+
+
+class EmailChangeRequestSchema(BaseModel):
+    new_email: EmailStr
+    current_password: Optional[str] = None
+
+
+class EmailChangeConfirmSchema(BaseModel):
+    new_email: EmailStr
+    otp: str
+
+    @field_validator("otp")
+    @classmethod
+    def otp_digits(cls, v: str) -> str:
+        v = v.strip()
+        if not v.isdigit() or len(v) != 6:
+            raise ValueError("OTP must be a 6-digit number")
+        return v
