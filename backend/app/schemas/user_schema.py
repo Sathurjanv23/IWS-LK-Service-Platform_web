@@ -37,6 +37,7 @@ __all__ = [
     "AcceptAdminInviteSchema",
     "EmailChangeRequestSchema",
     "EmailChangeConfirmSchema",
+    "OAuthExchangeSchema",
 ]
 
 
@@ -251,3 +252,7 @@ class EmailChangeConfirmSchema(BaseModel):
         if not v.isdigit() or len(v) != 6:
             raise ValueError("OTP must be a 6-digit number")
         return v
+
+
+class OAuthExchangeSchema(BaseModel):
+    code: str

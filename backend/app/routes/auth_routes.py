@@ -13,12 +13,13 @@ Security decisions:
 
 import logging
 import re
-import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from bson import ObjectId
+from bson.errors import InvalidId
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pymongo.errors import DuplicateKeyError
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -37,6 +38,12 @@ from app.database import db_manager as default_db_manager
 from app.database import tokens_collection, users_collection
 from app.infrastructure.database.repositories.token_repository import MongoAuthTokenRepository
 from app.infrastructure.security.cookies import clear_session_cookies
+from app.infrastructure.security.google_oidc import (
+    GOOGLE_EXCHANGE_ENDPOINT,
+    OAUTH_TX_COOKIE_NAME,
+    GoogleOidcService,
+    OAuthTransactionStart,
+)
 from app.infrastructure.security.session_issuer import (
     issue_login_session,
     list_user_sessions,
@@ -45,9 +52,11 @@ from app.infrastructure.security.session_issuer import (
     revoke_target_session,
     rotate_login_session,
 )
+from app.modules.identity.domain import HashScheme, is_privileged_role
+from app.modules.identity.oauth_domain import OAuthActionKind, evaluate_oauth_login_policy
 from app.modules.identity.token_domain import AuthTokenPurpose
 from app.modules.identity.token_service import AuthTokenService
-from app.shared.errors import AuthenticationError, AuthorizationError, ValidationError
+from app.shared.errors import AuthenticationError, AuthorizationError, ConflictError, ValidationError
 from app.schemas.user_schema import (
     AcceptAdminInviteSchema,
     AdminLoginSchema,
@@ -57,21 +66,20 @@ from app.schemas.user_schema import (
     LoginSchema,
     MagicLinkRequestSchema,
     MagicLinkVerifySchema,
+    OAuthExchangeSchema,
     RegisterSchema,
     ResendOtpSchema,
     ResetPasswordSchema,
     VerifyOtpSchema,
 )
 from app.utils.auth import (
-    hash_password,
-    verify_password_with_rehash,
-    create_access_token,
     extract_access_token,
     get_current_user,
+    hash_password,
     verify_access_token_string,
+    verify_password_with_rehash,
 )
 from app.utils.helpers import serialize_user, send_email
-from app.modules.identity.domain import HashScheme
 from app.services.otp_auth_service import register as secure_register
 from app.services.otp_auth_service import verify as secure_verify
 from app.services.otp_auth_service import resend as secure_resend
@@ -806,155 +814,318 @@ def accept_admin_invite(data: AcceptAdminInviteSchema, request: Request):
     return {"message": "Admin account activated successfully! You can now log in at /admin/login"}
 
 
-# ── GOOGLE OAUTH ──────────────────────────────────────────────────────────────
-@router.get("/google/url")
-def get_google_auth_url():
-    """
-    Returns the Google OAuth consent URL for frontend redirection.
-    """
-    if not settings.GOOGLE_CLIENT_ID:
-        raise HTTPException(status_code=503, detail="Google OAuth is not configured on the server")
+# ── GOOGLE OAUTH (OIDC + PKCE + Single-Use Exchange) ───────────────────────────
+_google_jwk_resolver = None
 
-    from urllib.parse import urlencode
-    params = {
-        "client_id": settings.GOOGLE_CLIENT_ID,
-        "redirect_uri": settings.GOOGLE_REDIRECT_URI,
-        "response_type": "code",
-        "scope": "openid email profile",
-        "access_type": "offline",
-        "prompt": "select_account",
-    }
-    url = f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}"
-    return {"url": url}
+
+def _google_oidc_service(cfg: EnterpriseSettings) -> GoogleOidcService:
+    return GoogleOidcService(
+        cfg=cfg,
+        token_repo=MongoAuthTokenRepository(_resolve_active_db()),
+        jwk_resolver=_google_jwk_resolver,
+    )
+
+
+def _exchange_google_code(
+    cfg: EnterpriseSettings,
+    *,
+    code: str,
+    pkce_verifier: str,
+) -> dict:
+    import requests
+
+    res = requests.post(
+        GOOGLE_EXCHANGE_ENDPOINT,
+        data={
+            "client_id": cfg.GOOGLE_CLIENT_ID,
+            "client_secret": cfg.GOOGLE_CLIENT_SECRET,
+            "code": code,
+            "code_verifier": pkce_verifier,
+            "grant_type": "authorization_code",
+            "redirect_uri": cfg.GOOGLE_REDIRECT_URI,
+        },
+        timeout=10,
+    )
+    return res.json()
+
+
+def _set_oauth_tx_cookie(resp: Response, tx: OAuthTransactionStart, cfg: EnterpriseSettings) -> None:
+    resp.set_cookie(
+        key=OAUTH_TX_COOKIE_NAME,
+        value=tx.cookie_binding,
+        max_age=tx.max_age_seconds,
+        path="/",
+        domain=cfg.cookies.domain,
+        secure=cfg.cookies.secure,
+        httponly=True,
+        samesite="lax",
+    )
+
+
+def _clear_oauth_tx_cookie(resp: Response, cfg: EnterpriseSettings) -> None:
+    resp.delete_cookie(
+        key=OAUTH_TX_COOKIE_NAME,
+        path="/",
+        domain=cfg.cookies.domain,
+        secure=cfg.cookies.secure,
+        httponly=True,
+        samesite="lax",
+    )
+
+
+def _oauth_error_redirect(frontend_url: str, err_code: str, cfg: EnterpriseSettings) -> RedirectResponse:
+    resp = RedirectResponse(f"{frontend_url}/login?error={err_code}")
+    _clear_oauth_tx_cookie(resp, cfg)
+    return resp
+
+
+@router.get("/google/url")
+def get_google_auth_url(request: Request, response: Response):
+    """Initialize a CSRF/PKCE/nonce OAuth transaction and return Google's authorize URL."""
+    active_cfg = _resolve_active_settings(request)
+    try:
+        tx = _google_oidc_service(active_cfg).start_transaction(flow_mode="login")
+    except AuthenticationError as exc:
+        raise HTTPException(status_code=503, detail=exc.message) from exc
+    _set_oauth_tx_cookie(response, tx, active_cfg)
+    return {"url": tx.authorize_url}
 
 
 @router.get("/google/login")
-def google_login_redirect():
-    """
-    Redirects browser directly to Google OAuth consent screen.
-    """
-    from fastapi.responses import RedirectResponse
-    from urllib.parse import urlencode
-
-    if not settings.GOOGLE_CLIENT_ID:
-        raise HTTPException(status_code=503, detail="Google OAuth is not configured")
-
-    params = {
-        "client_id": settings.GOOGLE_CLIENT_ID,
-        "redirect_uri": settings.GOOGLE_REDIRECT_URI,
-        "response_type": "code",
-        "scope": "openid email profile",
-        "access_type": "offline",
-        "prompt": "select_account",
-    }
-    url = f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}"
-    return RedirectResponse(url)
+def google_login_redirect(request: Request):
+    """Initialize OIDC PKCE/state/nonce transaction, bind cookie, and redirect to Google."""
+    active_cfg = _resolve_active_settings(request)
+    try:
+        tx = _google_oidc_service(active_cfg).start_transaction(flow_mode="login")
+    except AuthenticationError as exc:
+        raise HTTPException(status_code=503, detail=exc.message) from exc
+    redirect = RedirectResponse(tx.authorize_url)
+    _set_oauth_tx_cookie(redirect, tx, active_cfg)
+    return redirect
 
 
 @router.get("/google/callback")
 def google_oauth_callback(
-    code: str = None,
-    error: str = None,
+    request: Request,
+    code: Optional[str] = None,
+    state: Optional[str] = None,
+    error: Optional[str] = None,
 ):
-    """
-    Google redirects back to this endpoint with authorization code.
-    Exchanges code for tokens, retrieves profile, logs in/creates user, and redirects to frontend.
-    """
-    from fastapi.responses import RedirectResponse
-    import requests
-
+    """Verify OAuth state, exchange PKCE code, validate OIDC assertion, and redirect with one-time code."""
+    active_cfg = _resolve_active_settings(request)
     if error or not code:
         logger.warning("Google OAuth error or cancelled: %s", error)
-        return RedirectResponse(f"{settings.FRONTEND_URL}/login?error=google_oauth_cancelled")
+        return _oauth_error_redirect(active_cfg.FRONTEND_URL, "google_oauth_cancelled", active_cfg)
 
-    # Exchange code for Google access token (public OAuth endpoint URL)
-    token_url = "https://oauth2.googleapis.com/token"  # nosec B105
-    token_data = {
-        "client_id": settings.GOOGLE_CLIENT_ID,
-        "client_secret": settings.GOOGLE_CLIENT_SECRET,
-        "code": code,
-        "grant_type": "authorization_code",
-        "redirect_uri": settings.GOOGLE_REDIRECT_URI,
-    }
+    oidc_svc = _google_oidc_service(active_cfg)
+    try:
+        tx = oidc_svc.verify_and_consume_transaction(
+            state=state,
+            cookie_binding=request.cookies.get(OAUTH_TX_COOKIE_NAME),
+            require_cookie=True,
+        )
+    except AuthenticationError as exc:
+        logger.warning("Google OAuth state check failed: %s", exc.message)
+        return _oauth_error_redirect(active_cfg.FRONTEND_URL, "google_state_invalid", active_cfg)
 
     try:
-        token_res = requests.post(token_url, data=token_data, timeout=10)
-        token_json = token_res.json()
-        google_access_token = token_json.get("access_token")
-
-        if not google_access_token:
-            logger.error("Failed to obtain Google access token: %s", token_json)
-            return RedirectResponse(f"{settings.FRONTEND_URL}/login?error=google_token_failed")
-
-        # Fetch Google user info
-        userinfo_res = requests.get(
-            "https://www.googleapis.com/oauth2/v2/userinfo",
-            headers={"Authorization": f"Bearer {google_access_token}"},
-            timeout=10,
+        exchange_payload = _exchange_google_code(
+            active_cfg,
+            code=code,
+            pkce_verifier=tx.pkce_verifier,
         )
-        userinfo = userinfo_res.json()
-        email = str(userinfo.get("email", "")).strip().lower()
+        id_assertion = str(exchange_payload.get("id_token") or "")
+        if not id_assertion:
+            return _oauth_error_redirect(active_cfg.FRONTEND_URL, "google_token_failed", active_cfg)
 
-        if not email:
-            return RedirectResponse(f"{settings.FRONTEND_URL}/login?error=google_email_missing")
+        profile = oidc_svc.verify_id_assertion(
+            id_assertion=id_assertion,
+            expected_nonce=tx.expected_nonce,
+        )
+    except AuthenticationError as exc:
+        logger.warning("Google OIDC verification failed: %s", exc.message)
+        return _oauth_error_redirect(active_cfg.FRONTEND_URL, "google_auth_failed", active_cfg)
+    except Exception as exc:
+        logger.error("Google OAuth callback network/processing error: %s", exc)
+        return _oauth_error_redirect(active_cfg.FRONTEND_URL, "google_auth_failed", active_cfg)
 
-        # Find or create user in MongoDB
-        user = users_collection.find_one({"email": email})
-        now = datetime.utcnow()
-
-        if user:
-            if user.get("status") == "Suspended":
-                return RedirectResponse(f"{settings.FRONTEND_URL}/login?error=account_suspended")
-
-            # Update provider info & ensure email_verified
-            users_collection.update_one(
-                {"_id": user["_id"]},
+    user_by_subject = users_collection.find_one(
+        {
+            "$or": [
                 {
-                    "$set": {
-                        "auth_provider": "google",
-                        "google_id": userinfo.get("id"),
-                        "email_verified": True,
-                        "avatar_url": user.get("avatar_url") or userinfo.get("picture"),
-                        "last_login_at": now,
+                    "external_identities": {
+                        "$elemMatch": {
+                            "provider": "google",
+                            "provider_subject": profile.provider_subject,
+                        }
                     }
                 },
-            )
-            user_id = str(user["_id"])
-            role = user.get("role", "CLIENT")
-        else:
-            first_name = userinfo.get("given_name") or "Google"
-            last_name = userinfo.get("family_name") or "User"
-            new_user = {
-                "email": email,
-                "first_name": first_name,
-                "last_name": last_name,
-                "name": f"{first_name} {last_name}".strip(),
-                "role": "CLIENT",
-                "status": "Active",
-                "email_verified": True,
-                "auth_provider": "google",
-                "google_id": userinfo.get("id"),
-                "avatar_url": userinfo.get("picture"),
-                "district": "Colombo",
-                "town": "Colombo",
-                "created_at": now,
-                "last_login_at": now,
-            }
-            res = users_collection.insert_one(new_user)
-            user_id = str(res.inserted_id)
-            role = "CLIENT"
+                {"google_id": profile.provider_subject},
+            ]
+        }
+    )
+    user_by_email = users_collection.find_one(
+        {"$or": [{"normalized_email": profile.email}, {"email": profile.email}]}
+    )
 
-        # Generate IWS.LK JWT token
-        jwt_token = create_access_token(
-            user_id=user_id,
-            email=email,
-            role=role,
+    try:
+        action, target_user = evaluate_oauth_login_policy(
+            profile=profile,
+            user_by_subject=user_by_subject,
+            user_by_email=user_by_email,
+        )
+    except AuthorizationError as exc:
+        err_key = (
+            "oauth_admin_blocked"
+            if "administrative" in exc.message.lower()
+            else "account_suspended"
+        )
+        return _oauth_error_redirect(active_cfg.FRONTEND_URL, err_key, active_cfg)
+    except ConflictError:
+        return _oauth_error_redirect(active_cfg.FRONTEND_URL, "oauth_link_required", active_cfg)
+    except ValidationError:
+        return _oauth_error_redirect(active_cfg.FRONTEND_URL, "google_email_missing", active_cfg)
+
+    now = datetime.now(timezone.utc)
+    if action in (OAuthActionKind.LOGIN_EXISTING, OAuthActionKind.LINK_LEGACY_SOCIAL) and target_user is not None:
+        user_id = str(target_user["_id"])
+        existing_links = list(target_user.get("external_identities") or [])
+        already_has_link = any(
+            isinstance(link, dict)
+            and link.get("provider") == "google"
+            and link.get("provider_subject") == profile.provider_subject
+            for link in existing_links
+        )
+        if not already_has_link:
+            existing_links.append(
+                {
+                    "provider": "google",
+                    "provider_subject": profile.provider_subject,
+                    "email": profile.email,
+                    "linked_at": now,
+                }
+            )
+        users_collection.update_one(
+            {"_id": target_user["_id"]},
+            {
+                "$set": {
+                    "normalized_email": str(target_user.get("email") or profile.email).strip().lower(),
+                    "google_id": profile.provider_subject,
+                    "external_identities": existing_links,
+                    "email_verified": True,
+                    "avatar_url": target_user.get("avatar_url") or profile.picture_url,
+                    "last_login_at": now,
+                    "updated_at": now,
+                }
+            },
+        )
+    else:
+        first_name = profile.given_name or "Google"
+        last_name = profile.family_name or "User"
+        new_user = {
+            "email": profile.email,
+            "normalized_email": profile.email,
+            "first_name": first_name,
+            "last_name": last_name,
+            "name": f"{first_name} {last_name}".strip(),
+            "role": "CLIENT",
+            "status": "Active",
+            "email_verified": True,
+            "auth_provider": "google",
+            "google_id": profile.provider_subject,
+            "external_identities": [
+                {
+                    "provider": "google",
+                    "provider_subject": profile.provider_subject,
+                    "email": profile.email,
+                    "linked_at": now,
+                }
+            ],
+            "avatar_url": profile.picture_url,
+            "district": "Colombo",
+            "town": "Colombo",
+            "created_at": now,
+            "last_login_at": now,
+        }
+        try:
+            insert_res = users_collection.insert_one(new_user)
+            user_id = str(insert_res.inserted_id)
+        except DuplicateKeyError:
+            return _oauth_error_redirect(active_cfg.FRONTEND_URL, "oauth_link_required", active_cfg)
+
+    exchange = _auth_token_service(active_cfg).issue_secret_token(
+        purpose=AuthTokenPurpose.OAUTH_EXCHANGE,
+        destination=profile.email,
+        user_id=user_id,
+        ttl_minutes=2,
+        metadata={"amr": ["federated", "google"]},
+    )
+    redirect_resp = RedirectResponse(
+        f"{active_cfg.FRONTEND_URL}/login?oauth_code={exchange.plaintext_value}"
+    )
+    _clear_oauth_tx_cookie(redirect_resp, active_cfg)
+    return redirect_resp
+
+
+@router.post("/oauth/exchange")
+def exchange_oauth_login_code(
+    data: OAuthExchangeSchema,
+    request: Request,
+    response: Response,
+):
+    """Consume a short-lived single-use OAuth exchange code and establish HttpOnly session cookies."""
+    active_cfg = _resolve_active_settings(request)
+    try:
+        consumed = _auth_token_service(active_cfg).consume_secret_token(
+            purpose=AuthTokenPurpose.OAUTH_EXCHANGE,
+            raw_value=data.code,
+        )
+    except AuthenticationError as exc:
+        raise HTTPException(status_code=401, detail=exc.message) from exc
+
+    if not consumed.user_id:
+        raise HTTPException(status_code=401, detail="Invalid OAuth session exchange")
+
+    try:
+        user_oid = ObjectId(consumed.user_id)
+    except InvalidId as exc:
+        raise HTTPException(status_code=401, detail="Invalid OAuth account subject") from exc
+
+    user = users_collection.find_one({"_id": user_oid})
+    if not user:
+        raise HTTPException(status_code=401, detail="User not found")
+
+    if is_privileged_role(str(user.get("role") or "")) or is_privileged_role(
+        str(user.get("admin_role") or "")
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Privileged administrative accounts cannot sign in via OAuth.",
         )
 
-        return RedirectResponse(f"{settings.FRONTEND_URL}/login?token={jwt_token}")
+    status_val = str(user.get("status") or "")
+    if status_val == "Suspended":
+        raise HTTPException(status_code=403, detail="Your account has been suspended. Contact support.")
+    if status_val == "Disabled":
+        raise HTTPException(status_code=403, detail="Your account has been disabled. Contact support.")
 
-    except Exception as exc:
-        logger.error("Google OAuth callback processing error: %s", exc)
-        return RedirectResponse(f"{settings.FRONTEND_URL}/login?error=google_auth_failed")
+    issued = issue_login_session(
+        request,
+        response,
+        user=user,
+        role=str(user.get("role") or "CLIENT"),
+        cfg=active_cfg,
+        db=_resolve_active_db(),
+        amr=("federated", "google"),
+    )
+    return {
+        "message": "Google authentication successful",
+        "token": issued.access_token,
+        "access_token": issued.access_token,
+        "token_type": issued.scheme,
+        "expires_in": issued.expires_in,
+        "session_id": issued.session_id,
+        "user": serialize_user(user),
+    }
 
 
