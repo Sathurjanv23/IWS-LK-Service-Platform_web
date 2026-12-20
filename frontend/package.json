@@ -12,17 +12,17 @@
     "test:coverage": "node --test --experimental-test-coverage tests/*.test.mjs"
   },
   "dependencies": {
-    "lucide-react": "^1.88.0",
+    "lucide-react": "^1.94.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.14.2"
+    "react-router-dom": "^7.18.8"
   },
   "devDependencies": {
-    "@babel/core": "^7.29.0",
+    "@babel/core": "^7.29.20",
     "@eslint/js": "^10.0.1",
     "@rolldown/plugin-babel": "^0.3.2",
     "@tailwindcss/vite": "^4.3.5",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "babel-plugin-react-compiler": "^1.0.0",
@@ -31,6 +31,6 @@
     "eslint-plugin-react-refresh": "^0.5.8",
     "globals": "^17.15.0",
     "tailwindcss": "^4.2.4",
-    "vite": "^8.0.9"
+    "vite": "^8.4.4"
   }
 }
