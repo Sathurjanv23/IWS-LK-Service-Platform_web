@@ -9,8 +9,11 @@ import os
 import re
 import sys
 
-from fastapi import Depends, HTTPException
+from bson import ObjectId
+from bson.errors import InvalidId
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import FileResponse
+from pymongo.database import Database
 
 # ── Fail fast on bad configuration before importing anything else ─────────────
 try:
@@ -20,11 +23,40 @@ except ValueError as exc:
     sys.exit(1)
 
 from app.bootstrap.app_factory import create_app
-from app.database import db, tasks_collection
-from app.infrastructure.observability import configure_logging
+from app.bootstrap.authz_providers import (
+    authorize_with_facts,
+    get_authorization_engine,
+    get_authz_snapshot_cache,
+    resolve_authz_db,
+)
+from app.database import db as default_db
+from app.database import get_db
+from app.database import tasks_collection as default_tasks_collection
+from app.infrastructure.database.repositories import (
+    MongoAuthzAuditRepository,
+    MongoPolicyVersionRepository,
+    MongoRoleGrantRepository,
+    MongoUserRepository,
+)
+from app.infrastructure.observability import AuthzAuditLogger, configure_logging
+from app.modules.authorization import (
+    Permission,
+    PolicyContext,
+    PolicyPrincipal,
+    PrincipalAuthorizationResolver,
+    RelationshipPredicate,
+    ResourceFacts,
+    ResourceType,
+    RoleId,
+    effective_roles_for_principal,
+)
+from app.shared.errors import AuthorizationError
 from app.utils.auth import get_current_user
 
 configure_logging(settings.logging.level, json_format=settings.logging.json_format)
+
+db = default_db
+tasks_collection = default_tasks_collection
 
 app = create_app(settings)
 
@@ -56,9 +88,48 @@ def _resolve_confined_file(base_dir: str, filename: str) -> str:
     return file_path
 
 
+def _upload_authz_db(dep_db: Database = Depends(get_db)) -> Database:
+    if db is not default_db:
+        return db
+    return resolve_authz_db(dep_db)
+
+
+def _upload_policy_principal(
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+    auth_db: Database = Depends(_upload_authz_db),
+) -> PolicyPrincipal:
+    user_id = str(current_user.get("_id") or "").strip()
+    resolver = PrincipalAuthorizationResolver(
+        grant_repo=MongoRoleGrantRepository(auth_db),
+        version_repo=MongoPolicyVersionRepository(auth_db),
+        user_repo=MongoUserRepository(auth_db),
+        cache=get_authz_snapshot_cache(request),
+    )
+    return resolver.resolve_principal(
+        user_id,
+        user_doc=current_user,
+        recent_auth_verified=bool(current_user.get("_recent_auth_verified", False)),
+    )
+
+
 @app.get("/uploads/profile-photos/{filename}", tags=["Files"])
-def get_profile_photo(filename: str, current_user: dict = Depends(get_current_user)):
+def get_profile_photo(
+    filename: str,
+    request: Request,
+    principal: PolicyPrincipal = Depends(_upload_policy_principal),
+    auth_db: Database = Depends(_upload_authz_db),
+):
     """Serve profile photos only to authenticated users with strict path/symlink protection."""
+    authorize_with_facts(
+        engine=get_authorization_engine(),
+        audit_logger=AuthzAuditLogger(MongoAuthzAuditRepository(auth_db)),
+        principal=principal,
+        permission=Permission.FILE_READ,
+        relationship=RelationshipPredicate.ANY,
+        resource_type=ResourceType.FILE,
+        request=request,
+    )
     if not _SAFE_PHOTO_NAME_RE.match(filename):
         raise HTTPException(status_code=400, detail="Invalid file identifier")
     file_path = _resolve_confined_file(PROFILE_PHOTO_DIR, filename)
@@ -73,37 +144,82 @@ def get_profile_photo(filename: str, current_user: dict = Depends(get_current_us
 
 
 @app.get("/uploads/private/{file_id}", tags=["Files"])
-def get_private_file(file_id: str, current_user: dict = Depends(get_current_user)):
+def get_private_file(
+    file_id: str,
+    request: Request,
+    principal: PolicyPrincipal = Depends(_upload_policy_principal),
+    auth_db: Database = Depends(_upload_authz_db),
+):
     """Serve private files with resource-level authorization (owner, admin, or task participant)."""
+    engine = get_authorization_engine()
+    audit_logger = AuthzAuditLogger(MongoAuthzAuditRepository(auth_db))
+    cap_decision = engine.evaluate(principal, PolicyContext(permission=Permission.FILE_READ))
+    if not cap_decision.allowed:
+        audit_logger.log_decision(
+            cap_decision,
+            resource_type=ResourceType.FILE,
+            resource_id=file_id,
+            metadata={"method": request.method, "path": str(request.url.path)},
+        )
+        raise AuthorizationError(cap_decision.detail)
+
     if not _SAFE_FILE_ID_RE.match(file_id):
         raise HTTPException(status_code=400, detail="Invalid file identifier")
 
-    record = db["files"].find_one({"file_id": file_id})
+    record = auth_db["files"].find_one({"file_id": file_id})
     if not record:
         raise HTTPException(status_code=404, detail="File not found")
 
-    user_id = str(current_user.get("_id", ""))
-    user_role = str(current_user.get("role", "")).upper()
-    is_admin = user_role in ("ADMIN", "SUPER_ADMIN")
-    is_owner = record.get("owner_id") == user_id
-
-    is_task_participant = False
+    active_tasks = (
+        tasks_collection
+        if tasks_collection is not default_tasks_collection
+        else auth_db["tasks"]
+    )
+    task = None
     task_id = record.get("task_id")
-    if task_id and not (is_admin or is_owner):
-        from bson import ObjectId
-        from bson.errors import InvalidId
+    if task_id:
         try:
-            task = tasks_collection.find_one({"_id": ObjectId(task_id)})
+            task = active_tasks.find_one({"_id": ObjectId(task_id)})
         except InvalidId:
             task = None
-        if task:
-            is_task_participant = user_id in (
-                str(task.get("client_id", "")),
-                str(task.get("assigned_worker_id", "")),
-            )
 
-    if not (is_admin or is_owner or is_task_participant):
-        raise HTTPException(status_code=403, detail="Access denied")
+    participant_ids = {
+        str(uid)
+        for uid in (
+            record.get("owner_id"),
+            (task or {}).get("client_id"),
+            (task or {}).get("assigned_worker_id"),
+            *(record.get("participant_ids") or ()),
+        )
+        if uid
+    }
+    effective_roles = frozenset(effective_roles_for_principal(principal))
+    is_privileged_admin = bool(
+        effective_roles & {RoleId.ADMIN, RoleId.SUPER_ADMIN}
+    ) or (
+        record.get("file_category") == "verification"
+        and RoleId.VERIFICATION_ADMIN in effective_roles
+    )
+
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.FILE_READ,
+        relationship=(
+            RelationshipPredicate.ANY
+            if is_privileged_admin
+            else RelationshipPredicate.FILE_PARTICIPANT
+        ),
+        facts=ResourceFacts(
+            resource_type=ResourceType.FILE,
+            resource_id=file_id,
+            owner_id=record.get("owner_id"),
+            assigned_worker_id=(task or {}).get("assigned_worker_id"),
+            participant_ids=frozenset(participant_ids),
+        ),
+        request=request,
+    )
 
     storage_name = record.get("storage_name", "")
     file_path = _resolve_confined_file(PRIVATE_UPLOAD_DIR, storage_name)

@@ -5,23 +5,40 @@ Explainable Worker Matching, Trust Scoring, Demand Forecasting, and Career Growt
 """
 
 import logging
-from typing import Dict, List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from app.database import users_collection, tasks_collection, ai_predictions_collection
+from app.bootstrap.authz_providers import (
+    authorize_with_facts,
+    get_authz_audit_logger,
+    get_authorization_engine,
+    get_policy_principal,
+    require_permission,
+)
+from app.database import users_collection
+from app.infrastructure.observability.authz_audit_logger import AuthzAuditLogger
 from app.ml.inference import (
-    understand_task,
-    predict_fair_price,
-    rank_workers_for_task,
-    calculate_trust_score,
-    detect_fraud_and_anomaly,
     analyze_review_sentiment,
+    calculate_trust_score,
     get_demand_forecast,
     get_skill_recommendations,
+    predict_fair_price,
+    rank_workers_for_task,
+    understand_task,
 )
+from app.modules.authorization import (
+    Permission,
+    PolicyDecision,
+    PolicyPrincipal,
+    RelationshipPredicate,
+    ResourceFacts,
+    ResourceType,
+)
+from app.modules.authorization.engine import AuthorizationPolicyEngine
 from app.utils.auth import get_current_user
-from app.utils.helpers import serialize_user, parse_object_id
+from app.utils.helpers import parse_object_id, serialize_user
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ai", tags=["AI & Machine Learning"])
@@ -91,7 +108,12 @@ def ai_price_estimate(data: PriceEstimateRequest):
 @router.post("/worker-recommendations")
 def ai_worker_recommendations(
     data: WorkerRecommendationRequest,
-    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.RECOMMENDATION_READ,
+            resource_type=ResourceType.RECOMMENDATION,
+        )
+    ),
 ):
     """
     Ranks top workers for a task with match scores and natural language explanations.
@@ -113,13 +135,41 @@ def ai_worker_recommendations(
 
 # ── 4. AI Trust Score Breakdown ───────────────────────────────────────────────
 @router.get("/trust-score/{user_id}")
-def ai_trust_score(user_id: str, current_user: dict = Depends(get_current_user)):
+def ai_trust_score(
+    user_id: str,
+    request: Request,
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.AI_INSIGHT_READ,
+            resource_type=ResourceType.AI_INSIGHT,
+        )
+    ),
+):
     """
     Returns the explainable 0-100 Trust Score breakdown for a worker or client.
     """
     user = users_collection.find_one({"_id": parse_object_id(user_id)})
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+
+    target_uid = str(user["_id"])
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.AI_INSIGHT_READ,
+        relationship=RelationshipPredicate.ADMIN_OR_SELF,
+        facts=ResourceFacts(
+            resource_type=ResourceType.AI_INSIGHT,
+            resource_id=target_uid,
+            owner_id=target_uid,
+            target_user_id=target_uid,
+        ),
+        request=request,
+    )
 
     trust_info = calculate_trust_score(user)
     return trust_info
@@ -148,7 +198,15 @@ def ai_demand_forecast(
 
 # ── 7. Worker Career & Skill Growth Recommendations ──────────────────────────
 @router.get("/skill-recommendations")
-def ai_skill_recommendations(current_user: dict = Depends(get_current_user)):
+def ai_skill_recommendations(
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.AI_INSIGHT_READ,
+            resource_type=ResourceType.AI_INSIGHT,
+        )
+    ),
+):
     """
     Personalized career development, high-demand skill gaps, and income growth insights.
     """
@@ -157,7 +215,16 @@ def ai_skill_recommendations(current_user: dict = Depends(get_current_user)):
 
 # ── 8. Emergency SOS Rapid Match ──────────────────────────────────────────────
 @router.post("/emergency-match")
-def ai_emergency_match(data: EmergencyMatchRequest, current_user: dict = Depends(get_current_user)):
+def ai_emergency_match(
+    data: EmergencyMatchRequest,
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.RECOMMENDATION_READ,
+            resource_type=ResourceType.RECOMMENDATION,
+        )
+    ),
+):
     """
     Instant priority matching for emergency service dispatch (short circuit, burst pipe, lockout).
     """

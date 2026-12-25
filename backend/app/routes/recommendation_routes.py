@@ -6,10 +6,13 @@ Returns personalised job recommendations for authenticated workers.
 import logging
 from fastapi import APIRouter, Depends, Query
 
-from app.database import tasks_collection, tasks_collection as tc, applications_collection
-from app.utils.auth import require_roles
-from app.utils.helpers import serialize_task, TASK_STATUS
+from app.bootstrap.authz_providers import require_permission
+from app.database import applications_collection
+from app.database import tasks_collection as tc
+from app.modules.authorization import Permission, PolicyDecision, ResourceType
 from app.services.recommendation_service import get_recommendations
+from app.utils.auth import get_current_user
+from app.utils.helpers import TASK_STATUS, serialize_task
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/recommendations", tags=["Recommendations"])
@@ -17,7 +20,19 @@ router = APIRouter(prefix="/recommendations", tags=["Recommendations"])
 
 @router.get("/jobs")
 def get_job_recommendations(
-    current_user: dict = Depends(require_roles(["WORKER"])),
+    current_user: dict = Depends(get_current_user),
+    _worker_cap: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_DASHBOARD_READ,
+            resource_type=ResourceType.RECOMMENDATION,
+        )
+    ),
+    _rec_cap: PolicyDecision = Depends(
+        require_permission(
+            Permission.RECOMMENDATION_READ,
+            resource_type=ResourceType.RECOMMENDATION,
+        )
+    ),
     top_n: int = Query(20, ge=1, le=50),
 ):
     """
@@ -83,7 +98,18 @@ def get_job_recommendations(
 @router.get("/top-workers")
 def get_top_workers(
     limit: int = Query(10, ge=1, le=20),
-    current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"])),
+    _client_cap: PolicyDecision = Depends(
+        require_permission(
+            Permission.CLIENT_DASHBOARD_READ,
+            resource_type=ResourceType.RECOMMENDATION,
+        )
+    ),
+    _rec_cap: PolicyDecision = Depends(
+        require_permission(
+            Permission.RECOMMENDATION_READ,
+            resource_type=ResourceType.RECOMMENDATION,
+        )
+    ),
 ):
     """Return top-rated workers based on real reviews and completed jobs."""
     from app.database import users_collection
