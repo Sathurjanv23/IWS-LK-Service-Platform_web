@@ -78,6 +78,7 @@ from app.modules.identity.session_domain import DeviceMetadata, SessionRevocatio
 from app.modules.identity.token_domain import AuthTokenPurpose
 from app.modules.identity.token_service import AuthTokenService
 from app.routes.mfa_routes import issue_mfa_challenge_payload
+from app.routes.authz_routes import me_permissions_router
 from app.routes.mfa_routes import router as mfa_router
 from app.routes.passkey_routes import router as passkey_router
 from app.schemas.user_schema import (
@@ -1927,6 +1928,7 @@ def unlink_google_account(
     return {"message": "Google account unlinked successfully.", "provider": "google"}
 
 
+router.include_router(me_permissions_router)
 router.include_router(mfa_router)
 router.include_router(passkey_router)
 

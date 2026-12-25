@@ -25,7 +25,10 @@ from app.utils.helpers import parse_object_id, serialize_application, serialize_
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 logger = logging.getLogger(__name__)
+from app.routes.authz_routes import admin_authz_router
+
 router = APIRouter(prefix="/admin", tags=["Admin"])
+router.include_router(admin_authz_router)
 
 ADMIN_ONLY = require_roles(["ADMIN"])
 
