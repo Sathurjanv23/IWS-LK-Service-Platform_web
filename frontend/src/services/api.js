@@ -238,12 +238,16 @@ export const sendResetLink = (email) =>
     "Failed to send reset link"
   );
 
-export const resetPassword = (token, password) =>
+export const resetPassword = (token, password, confirmPassword) =>
   request(
     `${API_BASE}/auth/reset-password`,
     {
       method: "POST",
-      body: JSON.stringify({ token, password }),
+      body: JSON.stringify({
+        token,
+        password,
+        ...(confirmPassword !== undefined ? { confirm_password: confirmPassword } : {}),
+      }),
     },
     "Password reset failed"
   );
