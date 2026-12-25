@@ -40,6 +40,13 @@ from app.modules.authorization.ownership import (
     is_task_participant,
     satisfies_relationship,
 )
+from app.modules.authorization.repositories import (
+    AuthorizationAuditRepository,
+    AuthzAuditQuery,
+    PolicyVersionRepository,
+    RoleGrantEntity,
+    RoleGrantRepository,
+)
 from app.modules.authorization.scope import (
     GrantScope,
     ScopeType,
@@ -49,7 +56,9 @@ from app.modules.authorization.scope import (
 )
 
 __all__ = [
+    "AuthorizationAuditRepository",
     "AuthorizationPolicyEngine",
+    "AuthzAuditQuery",
     "CATALOG_VERSION",
     "DecisionReason",
     "ExplicitGrantRule",
@@ -62,11 +71,14 @@ __all__ = [
     "PolicyContext",
     "PolicyDecision",
     "PolicyPrincipal",
+    "PolicyVersionRepository",
     "ROLE_CATALOG",
     "RelationshipPredicate",
     "ResourceFacts",
     "ResourceType",
     "RoleDefinition",
+    "RoleGrantEntity",
+    "RoleGrantRepository",
     "RoleId",
     "ScopeType",
     "TenantContext",
