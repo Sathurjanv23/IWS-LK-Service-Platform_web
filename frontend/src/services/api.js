@@ -869,6 +869,9 @@ export const updateAccountPassword = (data) =>
     "Change password failed"
   );
 
+export const getMyPermissions = () =>
+  request(`${API_BASE}/auth/me/permissions`, {}, "Fetch permissions failed");
+
 export async function fetchAuthenticatedAssetUrl(assetUrl) {
   if (!assetUrl) return null;
   if (!assetUrl.includes("/uploads/profile-photos/") && !assetUrl.includes("/uploads/private/")) {

@@ -15,8 +15,15 @@ export function getUserRole(user) {
 
 export function getDashboardPath(user) {
   const role = getUserRole(user);
-  if (role === "ADMIN") return "/admin-dashboard";
-  if (role === "CLIENT") return "/client-dashboard";
+  if (
+    role === "ADMIN" ||
+    role === "SUPER_ADMIN" ||
+    role === "SUPPORT_ADMIN" ||
+    role === "VERIFICATION_ADMIN"
+  ) {
+    return "/admin-dashboard";
+  }
+  if (role === "CLIENT" || role === "BUSINESS") return "/client-dashboard";
   if (role === "WORKER") return "/worker-dashboard";
   return "/tasks";
 }
