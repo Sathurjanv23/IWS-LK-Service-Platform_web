@@ -56,6 +56,8 @@ def cmd_seed_user(args: argparse.Namespace) -> None:
             "created_at": now,
             "updated_at": now,
         }
+        if args.admin_role:
+            doc["admin_role"] = args.admin_role.strip().upper()
         db["users"].insert_one(doc)
 
         totp_secret = ""
@@ -140,6 +142,7 @@ def main() -> None:
     p_seed.add_argument("--email", required=True)
     p_seed.add_argument("--password", required=True)
     p_seed.add_argument("--role", default="CLIENT")
+    p_seed.add_argument("--admin-role", default=None)
     p_seed.add_argument("--mfa", action="store_true")
     p_seed.set_defaults(func=cmd_seed_user)
 
