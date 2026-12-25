@@ -1,6 +1,9 @@
 """MongoDB repository adapter implementations."""
 
 from app.infrastructure.database.repositories.audit_repository import MongoAuthAuditRepository
+from app.infrastructure.database.repositories.authz_audit_repository import (
+    MongoAuthzAuditRepository,
+)
 from app.infrastructure.database.repositories.authz_grant_repository import (
     MongoPolicyVersionRepository,
     MongoRoleGrantRepository,
@@ -19,6 +22,7 @@ from app.infrastructure.database.repositories.user_repository import MongoUserRe
 
 __all__ = [
     "MongoAuthAuditRepository",
+    "MongoAuthzAuditRepository",
     "MongoPolicyVersionRepository",
     "MongoRoleGrantRepository",
     "MongoMfaRepository",
