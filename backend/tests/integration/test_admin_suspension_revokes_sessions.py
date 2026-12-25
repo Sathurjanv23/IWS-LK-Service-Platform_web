@@ -121,7 +121,7 @@ def test_update_admin_status_suspended_revokes_target_admin_sessions(monkeypatch
     db, cfg, app_instance = _setup_client(monkeypatch)
     target_http = TestClient(app_instance)
     super_http = TestClient(app_instance)
-    super_id, _ = _seed_user(db, email="root-admin@iws.lk", role="ADMIN", admin_role="ADMIN")
+    super_id, _ = _seed_user(db, email="root-admin@iws.lk", role="ADMIN", admin_role="SUPER_ADMIN")
     sub_admin_id, sub_pw = _seed_user(db, email="mod-admin@iws.lk", role="ADMIN", admin_role="MODERATOR")
 
     # Log sub-admin in via admin login portal to obtain active session + refresh cookie

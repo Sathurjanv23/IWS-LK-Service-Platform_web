@@ -6,6 +6,11 @@ All endpoints require ADMIN role.
 import logging
 from datetime import datetime, timezone
 
+from app.bootstrap.authz_providers import (
+    get_policy_principal,
+    require_any_permission,
+    require_permission,
+)
 from app.database import (
     applications_collection,
     audit_collection,
@@ -13,14 +18,27 @@ from app.database import (
     tasks_collection,
     users_collection,
 )
+from app.infrastructure.database.repositories.authz_grant_repository import (
+    MongoPolicyVersionRepository,
+    MongoRoleGrantRepository,
+)
 from app.infrastructure.database.repositories.session_repository import MongoSessionRepository
 from app.infrastructure.database.repositories.user_repository import MongoUserRepository
 from app.infrastructure.security.audit_logger import record_auth_event
+from app.modules.authorization import (
+    Permission,
+    PolicyDecision,
+    PolicyPrincipal,
+    ResourceType,
+    RoleId,
+    normalize_legacy_roles,
+    validate_admin_role_or_status_change,
+)
 from app.modules.identity.audit_domain import AuthAuditEventType, AuthAuditOutcome
 from app.modules.identity.domain import AccountStatus
 from app.modules.identity.session_domain import SessionRevocationReason
 from app.modules.identity.session_service import SessionRevocationService
-from app.utils.auth import require_roles
+from app.utils.auth import get_current_user
 from app.utils.helpers import parse_object_id, serialize_application, serialize_task, serialize_user
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
@@ -30,7 +48,50 @@ from app.routes.authz_routes import admin_authz_router
 router = APIRouter(prefix="/admin", tags=["Admin"])
 router.include_router(admin_authz_router)
 
-ADMIN_ONLY = require_roles(["ADMIN"])
+_VALID_ADMIN_SUBROLES = ("SUPER_ADMIN", "ADMIN", "SUPPORT_ADMIN", "VERIFICATION_ADMIN")
+
+
+def _active_admin_db():
+    from app.database import db_manager
+
+    return getattr(users_collection, "database", None) or db_manager.get_database()
+
+
+def _count_active_super_admins(active_db) -> int:
+    ids = {
+        str(doc["_id"])
+        for doc in users_collection.find(
+            {
+                "status": "Active",
+                "$or": [
+                    {"role": "SUPER_ADMIN"},
+                    {"role": "ADMIN", "admin_role": "SUPER_ADMIN"},
+                ],
+            },
+            {"_id": 1},
+        )
+    }
+    for grant in MongoRoleGrantRepository(active_db).list_grants(role_id=RoleId.SUPER_ADMIN):
+        row = users_collection.find_one({"_id": parse_object_id(grant.user_id)}, {"status": 1}) if len(grant.user_id) == 24 else None
+        if row and str(row.get("status") or "").strip().lower() == "active":
+            ids.add(str(grant.user_id))
+    return len(ids)
+
+
+def _target_admin_roles(active_db, user_doc: dict) -> tuple[RoleId, ...]:
+    roles = list(
+        normalize_legacy_roles(
+            role=user_doc.get("role"),
+            admin_role=user_doc.get("admin_role"),
+        )
+    )
+    grants = MongoRoleGrantRepository(active_db).list_grants_for_user(
+        str(user_doc.get("_id") or ""),
+    )
+    for g in grants:
+        if g.role_id is not None and g.role_id not in roles:
+            roles.append(g.role_id)
+    return tuple(roles)
 
 
 def _audit(admin_id: str, action: str, target: str, detail: str = ""):
@@ -80,7 +141,14 @@ def _revoke_suspended_account_sessions(
 
 # ── Dashboard ─────────────────────────────────────────────────────────────────
 @router.get("/dashboard")
-def admin_dashboard(current_user: dict = Depends(ADMIN_ONLY)):
+def admin_dashboard(
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.ADMIN_DASHBOARD_READ,
+            resource_type=ResourceType.ADMIN_DASHBOARD,
+        )
+    ),
+):
     return {
         "stats": {
             "totalUsers": users_collection.count_documents({}),
@@ -106,7 +174,18 @@ def admin_dashboard(current_user: dict = Depends(ADMIN_ONLY)):
 # ── Users ─────────────────────────────────────────────────────────────────────
 @router.get("/users")
 def get_all_users(
-    current_user: dict = Depends(ADMIN_ONLY),
+    _dash_perm: PolicyDecision = Depends(
+        require_permission(
+            Permission.ADMIN_DASHBOARD_READ,
+            resource_type=ResourceType.USER_ACCOUNT,
+        )
+    ),
+    _list_perm: PolicyDecision = Depends(
+        require_permission(
+            Permission.USER_ACCOUNT_LIST,
+            resource_type=ResourceType.USER_ACCOUNT,
+        )
+    ),
     search: str = Query(""),
     role: str = Query(""),
     status: str = Query(""),
@@ -135,17 +214,43 @@ def get_all_users(
 
 
 @router.put("/users/{user_id}/suspend")
-def suspend_user(user_id: str, request: Request, current_user: dict = Depends(ADMIN_ONLY)):
+def suspend_user(
+    user_id: str,
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    _perm: PolicyDecision = Depends(
+        require_permission(
+            Permission.USER_ACCOUNT_SUSPEND,
+            resource_type=ResourceType.USER_ACCOUNT,
+        )
+    ),
+):
     user = users_collection.find_one({"_id": parse_object_id(user_id)})
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     if str(user["_id"]) == str(current_user["_id"]):
         raise HTTPException(status_code=400, detail="Admins cannot suspend themselves")
 
+    active_db = _active_admin_db()
+    if str(user.get("role") or "").upper() in ("ADMIN", "SUPER_ADMIN"):
+        validate_admin_role_or_status_change(
+            actor=principal,
+            target_user_id=str(user["_id"]),
+            target_current_roles=_target_admin_roles(active_db, user),
+            required_permission=Permission.ADMIN_ACCOUNT_SUSPEND,
+            active_super_admin_count=_count_active_super_admins(active_db),
+            new_status="Suspended",
+        )
+
     now = datetime.now(timezone.utc)
     users_collection.update_one(
         {"_id": user["_id"]},
         {"$set": {"status": "Suspended", "updated_at": now}},
+    )
+    MongoPolicyVersionRepository(active_db).bump_policy_version(
+        updated_by=str(current_user["_id"]),
+        reason="user_suspended",
     )
     revoked_count = _revoke_suspended_account_sessions(
         request=request,
@@ -158,12 +263,37 @@ def suspend_user(user_id: str, request: Request, current_user: dict = Depends(AD
 
 
 @router.put("/users/{user_id}/activate")
-def activate_user(user_id: str, current_user: dict = Depends(ADMIN_ONLY)):
+def activate_user(
+    user_id: str,
+    current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    _perm: PolicyDecision = Depends(
+        require_permission(
+            Permission.USER_ACCOUNT_ACTIVATE,
+            resource_type=ResourceType.USER_ACCOUNT,
+        )
+    ),
+):
     user = users_collection.find_one({"_id": parse_object_id(user_id)})
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    active_db = _active_admin_db()
+    if str(user.get("role") or "").upper() in ("ADMIN", "SUPER_ADMIN"):
+        validate_admin_role_or_status_change(
+            actor=principal,
+            target_user_id=str(user["_id"]),
+            target_current_roles=_target_admin_roles(active_db, user),
+            required_permission=Permission.ADMIN_ACCOUNT_ACTIVATE,
+            active_super_admin_count=_count_active_super_admins(active_db),
+            new_status="Active",
+        )
+
     users_collection.update_one({"_id": user["_id"]}, {"$set": {"status": "Active"}})
+    MongoPolicyVersionRepository(active_db).bump_policy_version(
+        updated_by=str(current_user["_id"]),
+        reason="user_activated",
+    )
     _audit(str(current_user["_id"]), "ACTIVATE_USER", user_id, f"Activated {user.get('email')}")
     return {"message": "User activated"}
 
@@ -171,7 +301,15 @@ def activate_user(user_id: str, current_user: dict = Depends(ADMIN_ONLY)):
 # ── Tasks ─────────────────────────────────────────────────────────────────────
 @router.get("/tasks")
 def get_all_tasks(
-    current_user: dict = Depends(ADMIN_ONLY),
+    _dash_perm: PolicyDecision = Depends(
+        require_permission(
+            Permission.ADMIN_DASHBOARD_READ,
+            resource_type=ResourceType.TASK,
+        )
+    ),
+    _task_perm: PolicyDecision = Depends(
+        require_permission(Permission.TASK_LIST, resource_type=ResourceType.TASK)
+    ),
     status: str = Query(""),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
@@ -190,7 +328,19 @@ def get_all_tasks(
 
 
 @router.put("/tasks/{task_id}/cancel")
-def admin_cancel_task(task_id: str, current_user: dict = Depends(ADMIN_ONLY)):
+def admin_cancel_task(
+    task_id: str,
+    current_user: dict = Depends(get_current_user),
+    _dash_perm: PolicyDecision = Depends(
+        require_permission(
+            Permission.ADMIN_DASHBOARD_READ,
+            resource_type=ResourceType.TASK,
+        )
+    ),
+    _cancel_perm: PolicyDecision = Depends(
+        require_permission(Permission.TASK_CANCEL, resource_type=ResourceType.TASK)
+    ),
+):
     from app.utils.helpers import TASK_STATUS
     task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
     if not task:
@@ -207,7 +357,18 @@ def admin_cancel_task(task_id: str, current_user: dict = Depends(ADMIN_ONLY)):
 # ── Applications ──────────────────────────────────────────────────────────────
 @router.get("/applications")
 def get_all_applications(
-    current_user: dict = Depends(ADMIN_ONLY),
+    _dash_perm: PolicyDecision = Depends(
+        require_permission(
+            Permission.ADMIN_DASHBOARD_READ,
+            resource_type=ResourceType.APPLICATION,
+        )
+    ),
+    _app_perm: PolicyDecision = Depends(
+        require_permission(
+            Permission.APPLICATION_LIST,
+            resource_type=ResourceType.APPLICATION,
+        )
+    ),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
 ):
@@ -223,7 +384,18 @@ def get_all_applications(
 # ── Reviews ───────────────────────────────────────────────────────────────────
 @router.get("/reviews")
 def get_all_reviews(
-    current_user: dict = Depends(ADMIN_ONLY),
+    _dash_perm: PolicyDecision = Depends(
+        require_permission(
+            Permission.ADMIN_DASHBOARD_READ,
+            resource_type=ResourceType.REVIEW,
+        )
+    ),
+    _rev_perm: PolicyDecision = Depends(
+        require_permission(
+            Permission.REVIEW_READ,
+            resource_type=ResourceType.REVIEW,
+        )
+    ),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
 ):
@@ -240,7 +412,18 @@ def get_all_reviews(
 # ── Audit Log ─────────────────────────────────────────────────────────────────
 @router.get("/audit-log")
 def get_audit_log(
-    current_user: dict = Depends(ADMIN_ONLY),
+    _dash_perm: PolicyDecision = Depends(
+        require_permission(
+            Permission.ADMIN_DASHBOARD_READ,
+            resource_type=ResourceType.AUDIT_LOG,
+        )
+    ),
+    _audit_perm: PolicyDecision = Depends(
+        require_permission(
+            Permission.AUDIT_LOG_READ,
+            resource_type=ResourceType.AUDIT_LOG,
+        )
+    ),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
 ):
@@ -262,7 +445,12 @@ def get_audit_log(
 
 @router.get("/security-events")
 def get_security_events(
-    current_user: dict = Depends(ADMIN_ONLY),
+    _sec_perm: PolicyDecision = Depends(
+        require_permission(
+            Permission.SECURITY_AUDIT_READ,
+            resource_type=ResourceType.SECURITY_AUDIT,
+        )
+    ),
     event_type: str = Query(""),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
@@ -298,7 +486,18 @@ def get_security_events(
 # ── Top Workers ───────────────────────────────────────────────────────────────
 @router.get("/top-workers")
 def get_top_workers(
-    current_user: dict = Depends(ADMIN_ONLY),
+    _dash_perm: PolicyDecision = Depends(
+        require_permission(
+            Permission.ADMIN_DASHBOARD_READ,
+            resource_type=ResourceType.WORKER_PROFILE,
+        )
+    ),
+    _worker_perm: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_PROFILE_READ,
+            resource_type=ResourceType.WORKER_PROFILE,
+        )
+    ),
     limit: int = Query(10, ge=1, le=50),
 ):
     workers = [
@@ -312,7 +511,14 @@ def get_top_workers(
 
 # ── Admin Management (Super Admin only) ───────────────────────────────────────
 @router.get("/admins")
-def get_all_admins(current_user: dict = Depends(ADMIN_ONLY)):
+def get_all_admins(
+    _perm: PolicyDecision = Depends(
+        require_permission(
+            Permission.ADMIN_ACCOUNT_LIST,
+            resource_type=ResourceType.ADMIN_ACCOUNT,
+        )
+    ),
+):
     """
     Returns list of all administrators with roles and status.
     """
@@ -338,7 +544,13 @@ def get_all_admins(current_user: dict = Depends(ADMIN_ONLY)):
 @router.post("/invite")
 def invite_admin(
     payload: dict,
-    current_user: dict = Depends(ADMIN_ONLY),
+    current_user: dict = Depends(get_current_user),
+    _perm: PolicyDecision = Depends(
+        require_permission(
+            Permission.ADMIN_ACCOUNT_CREATE,
+            resource_type=ResourceType.ADMIN_ACCOUNT,
+        )
+    ),
 ):
     """
     Super Admin invites another administrator via single-use email invitation token.
@@ -354,6 +566,9 @@ def invite_admin(
     first_name = str(payload.get("first_name", "")).strip() or "Admin"
     last_name = str(payload.get("last_name", "")).strip()
     admin_role = str(payload.get("admin_role", "ADMIN")).strip().upper()
+
+    if admin_role not in _VALID_ADMIN_SUBROLES:
+        raise HTTPException(status_code=400, detail="Invalid admin role")
 
     if not email:
         raise HTTPException(status_code=400, detail="Email is required")
@@ -423,22 +638,43 @@ def invite_admin(
 def update_admin_role(
     admin_id: str,
     payload: dict,
-    current_user: dict = Depends(ADMIN_ONLY),
+    current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    _perm: PolicyDecision = Depends(
+        require_permission(
+            Permission.ADMIN_ACCOUNT_UPDATE,
+            resource_type=ResourceType.ADMIN_ACCOUNT,
+        )
+    ),
 ):
     """
     Super Admin updates another administrator's permission role.
     """
     new_role = str(payload.get("admin_role", "")).strip().upper()
-    if new_role not in ("SUPER_ADMIN", "ADMIN", "SUPPORT_ADMIN", "VERIFICATION_ADMIN"):
+    if new_role not in _VALID_ADMIN_SUBROLES:
         raise HTTPException(status_code=400, detail="Invalid admin role")
 
     admin = users_collection.find_one({"_id": parse_object_id(admin_id)})
-    if not admin or admin.get("role") != "ADMIN":
+    if not admin or admin.get("role") not in ("ADMIN", "SUPER_ADMIN"):
         raise HTTPException(status_code=404, detail="Admin account not found")
+
+    active_db = _active_admin_db()
+    validate_admin_role_or_status_change(
+        actor=principal,
+        target_user_id=str(admin["_id"]),
+        target_current_roles=_target_admin_roles(active_db, admin),
+        required_permission=Permission.ADMIN_ACCOUNT_UPDATE,
+        active_super_admin_count=_count_active_super_admins(active_db),
+        new_role=RoleId(new_role),
+    )
 
     users_collection.update_one(
         {"_id": admin["_id"]},
         {"$set": {"admin_role": new_role, "updated_at": datetime.utcnow()}},
+    )
+    MongoPolicyVersionRepository(active_db).bump_policy_version(
+        updated_by=str(current_user["_id"]),
+        reason="admin_role_updated",
     )
 
     _audit(
@@ -456,7 +692,14 @@ def update_admin_status(
     admin_id: str,
     payload: dict,
     request: Request,
-    current_user: dict = Depends(ADMIN_ONLY),
+    current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    _perm: PolicyDecision = Depends(
+        require_any_permission(
+            (Permission.ADMIN_ACCOUNT_SUSPEND, Permission.ADMIN_ACCOUNT_ACTIVATE),
+            resource_type=ResourceType.ADMIN_ACCOUNT,
+        )
+    ),
 ):
     """
     Super Admin activates or suspends an administrator.
@@ -469,13 +712,29 @@ def update_admin_status(
     if not admin:
         raise HTTPException(status_code=404, detail="Admin not found")
 
-    if str(admin["_id"]) == str(current_user["_id"]):
-        raise HTTPException(status_code=400, detail="Admins cannot change their own status")
+    active_db = _active_admin_db()
+    required_perm = (
+        Permission.ADMIN_ACCOUNT_SUSPEND
+        if new_status == "Suspended"
+        else Permission.ADMIN_ACCOUNT_ACTIVATE
+    )
+    validate_admin_role_or_status_change(
+        actor=principal,
+        target_user_id=str(admin["_id"]),
+        target_current_roles=_target_admin_roles(active_db, admin),
+        required_permission=required_perm,
+        active_super_admin_count=_count_active_super_admins(active_db),
+        new_status=new_status,
+    )
 
     now = datetime.now(timezone.utc)
     users_collection.update_one(
         {"_id": admin["_id"]},
         {"$set": {"status": new_status, "updated_at": now}},
+    )
+    MongoPolicyVersionRepository(active_db).bump_policy_version(
+        updated_by=str(current_user["_id"]),
+        reason="admin_status_updated",
     )
     revoked_count = 0
     if new_status == "Suspended":
