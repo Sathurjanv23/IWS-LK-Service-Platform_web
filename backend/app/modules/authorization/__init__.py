@@ -6,6 +6,14 @@ from app.modules.authorization.audit_domain import (
     DenyAuditSampler,
     redact_audit_metadata,
 )
+from app.modules.authorization.authz_resolver import (
+    AuthorizationUserLookup,
+    GrantSeedSummary,
+    PrincipalAuthorizationResolver,
+    effective_permissions_for_principal,
+    effective_roles_for_principal,
+    seed_initial_grants,
+)
 from app.modules.authorization.cache import PolicyVersionedCache
 from app.modules.authorization.catalog import (
     CATALOG_VERSION,
@@ -72,6 +80,7 @@ from app.modules.authorization.scope import (
 __all__ = [
     "AuthorizationAuditRepository",
     "AuthorizationPolicyEngine",
+    "AuthorizationUserLookup",
     "AuthzAuditEvent",
     "AuthzAuditEventType",
     "AuthzAuditQuery",
@@ -81,6 +90,7 @@ __all__ = [
     "ExplicitGrantRule",
     "GrantEffect",
     "GrantScope",
+    "GrantSeedSummary",
     "PERMISSION_CATALOG",
     "Permission",
     "PermissionAction",
@@ -90,6 +100,7 @@ __all__ = [
     "PolicyPrincipal",
     "PolicyVersionRepository",
     "PolicyVersionedCache",
+    "PrincipalAuthorizationResolver",
     "ROLE_CATALOG",
     "RelationshipPredicate",
     "ResourceFacts",
@@ -103,6 +114,8 @@ __all__ = [
     "TenantProofProvider",
     "assert_not_last_active_super_admin",
     "assert_tenant_access_ready",
+    "effective_permissions_for_principal",
+    "effective_roles_for_principal",
     "format_permission",
     "get_role_definition",
     "is_assigned_worker",
@@ -118,6 +131,7 @@ __all__ = [
     "permissions_for_roles",
     "redact_audit_metadata",
     "satisfies_relationship",
+    "seed_initial_grants",
     "validate_admin_role_or_status_change",
     "validate_bootstrap_super_admin_target",
     "validate_grant_revocation",
