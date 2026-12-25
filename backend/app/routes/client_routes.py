@@ -7,43 +7,75 @@ from datetime import datetime
 from typing import Optional, List
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pymongo import ReturnDocument
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from app.bootstrap.authz_providers import (
+    authorize_with_facts,
+    get_authz_audit_logger,
+    get_authorization_engine,
+    get_policy_principal,
+    require_permission,
+)
 from app.database import (
-    users_collection,
-    tasks_collection,
     applications_collection,
     reviews_collection,
+    tasks_collection,
+    users_collection,
 )
-from app.schemas.task_schema import TaskCreateSchema, TaskUpdateSchema
-from app.utils.auth import get_current_user, require_roles
+from app.infrastructure.observability.authz_audit_logger import AuthzAuditLogger
+from app.modules.authorization import (
+    Permission,
+    PolicyDecision,
+    PolicyPrincipal,
+    RelationshipPredicate,
+    ResourceFacts,
+    ResourceType,
+    effective_roles_for_principal,
+)
+from app.modules.authorization.catalog import ROLE_CATALOG
+from app.modules.authorization.engine import AuthorizationPolicyEngine
+from app.schemas.task_schema import TaskCreateSchema
+from app.utils.auth import get_current_user
 from app.utils.helpers import (
-    serialize_task,
-    serialize_application,
-    serialize_user,
-    parse_object_id,
+    TASK_STATUS,
     create_notification,
     notify_admins,
-    TASK_STATUS,
+    parse_object_id,
+    serialize_application,
+    serialize_task,
 )
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/client", tags=["Client"])
 
-CLIENT_OR_ADMIN = require_roles(["CLIENT", "ADMIN"])
+
+def _is_admin_principal(principal: PolicyPrincipal) -> bool:
+    return any(
+        ROLE_CATALOG[role].is_admin
+        for role in effective_roles_for_principal(principal)
+        if role in ROLE_CATALOG
+    )
 
 
 # ── Client Dashboard Stats ───────────────────────────────────────────────────
 @router.get("/dashboard")
-def get_client_dashboard(current_user: dict = Depends(CLIENT_OR_ADMIN)):
+def get_client_dashboard(
+    current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.CLIENT_DASHBOARD_READ,
+            resource_type=ResourceType.CLIENT_DASHBOARD,
+        )
+    ),
+):
     """
     Returns real dashboard statistics for the authenticated client.
     Admins see global stats when querying this endpoint.
     """
     client_id = str(current_user["_id"])
-    role = str(current_user.get("role", "")).upper()
-    query = {} if role == "ADMIN" else {"client_id": client_id}
+    is_admin = _is_admin_principal(principal)
+    query = {} if is_admin else {"client_id": client_id}
 
     tasks_posted = tasks_collection.count_documents(query)
     open_tasks = tasks_collection.count_documents({**query, "status": TASK_STATUS["OPEN"]})
@@ -52,7 +84,7 @@ def get_client_dashboard(current_user: dict = Depends(CLIENT_OR_ADMIN)):
     completed_tasks = tasks_collection.count_documents({**query, "status": TASK_STATUS["COMPLETED"]})
 
     app_query = {"status": "APPLIED"}
-    if role != "ADMIN":
+    if not is_admin:
         app_query["client_id"] = client_id
 
     pending_applications = applications_collection.count_documents(app_query)
@@ -72,15 +104,21 @@ def get_client_dashboard(current_user: dict = Depends(CLIENT_OR_ADMIN)):
 # ── Client Tasks List ────────────────────────────────────────────────────────
 @router.get("/tasks")
 def get_client_tasks(
-    current_user: dict = Depends(CLIENT_OR_ADMIN),
+    current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.CLIENT_DASHBOARD_READ,
+            resource_type=ResourceType.TASK,
+        )
+    ),
     status: Optional[str] = Query(None),
 ):
     """
     Returns the list of tasks posted by the authenticated client.
     """
     client_id = str(current_user["_id"])
-    role = str(current_user.get("role", "")).upper()
-    query = {} if role == "ADMIN" else {"client_id": client_id}
+    query = {} if _is_admin_principal(principal) else {"client_id": client_id}
 
     if status:
         query["status"] = status.upper()
@@ -96,7 +134,10 @@ def get_client_tasks(
 @router.post("/tasks")
 def create_client_task(
     data: TaskCreateSchema,
-    current_user: dict = Depends(CLIENT_OR_ADMIN),
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.TASK_CREATE, resource_type=ResourceType.TASK)
+    ),
 ):
     """
     Creates a new task posted by the client.
@@ -140,7 +181,16 @@ def create_client_task(
 @router.get("/tasks/{task_id}/applications")
 def get_task_applications(
     task_id: str,
-    current_user: dict = Depends(CLIENT_OR_ADMIN),
+    request: Request,
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.APPLICATION_LIST,
+            resource_type=ResourceType.APPLICATION,
+        )
+    ),
 ):
     """
     Returns all job applications submitted for a specific task.
@@ -149,9 +199,19 @@ def get_task_applications(
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    role = str(current_user.get("role", "")).upper()
-    if role != "ADMIN" and task.get("client_id") != str(current_user["_id"]):
-        raise HTTPException(status_code=403, detail="Access denied to this task's applications")
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.APPLICATION_LIST,
+        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        facts=ResourceFacts(
+            resource_type=ResourceType.APPLICATION,
+            resource_id=task_id,
+            owner_id=task.get("client_id"),
+        ),
+        request=request,
+    )
 
     apps = [
         serialize_application(a)
@@ -164,7 +224,16 @@ def get_task_applications(
 @router.put("/applications/{application_id}/accept")
 def accept_client_application(
     application_id: str,
-    current_user: dict = Depends(CLIENT_OR_ADMIN),
+    request: Request,
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.APPLICATION_ACCEPT,
+            resource_type=ResourceType.APPLICATION,
+        )
+    ),
 ):
     """
     Client accepts a worker application. Atomically updates task and application status.
@@ -174,9 +243,19 @@ def accept_client_application(
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
 
-    role = str(current_user.get("role", "")).upper()
-    if role != "ADMIN" and app.get("client_id") != str(current_user["_id"]):
-        raise HTTPException(status_code=403, detail="Access denied")
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.APPLICATION_ACCEPT,
+        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        facts=ResourceFacts(
+            resource_type=ResourceType.APPLICATION,
+            resource_id=application_id,
+            owner_id=app.get("client_id"),
+        ),
+        request=request,
+    )
 
     task = tasks_collection.find_one({"_id": parse_object_id(app["task_id"])})
     if not task:
@@ -220,7 +299,16 @@ def accept_client_application(
 @router.put("/applications/{application_id}/reject")
 def reject_client_application(
     application_id: str,
-    current_user: dict = Depends(CLIENT_OR_ADMIN),
+    request: Request,
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.APPLICATION_REJECT,
+            resource_type=ResourceType.APPLICATION,
+        )
+    ),
 ):
     """
     Client rejects a worker application.
@@ -230,9 +318,19 @@ def reject_client_application(
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
 
-    role = str(current_user.get("role", "")).upper()
-    if role != "ADMIN" and app.get("client_id") != str(current_user["_id"]):
-        raise HTTPException(status_code=403, detail="Access denied")
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.APPLICATION_REJECT,
+        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        facts=ResourceFacts(
+            resource_type=ResourceType.APPLICATION,
+            resource_id=application_id,
+            owner_id=app.get("client_id"),
+        ),
+        request=request,
+    )
 
     applications_collection.update_one({"_id": app_obj_id}, {"$set": {"status": "REJECTED"}})
 
@@ -249,6 +347,9 @@ def reject_client_application(
 @router.get("/top-workers")
 def get_top_workers(
     current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.PROFILE_READ, resource_type=ResourceType.WORKER_PROFILE)
+    ),
     limit: int = Query(10, ge=1, le=50),
 ):
     """

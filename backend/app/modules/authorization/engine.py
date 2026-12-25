@@ -233,7 +233,7 @@ class AuthorizationPolicyEngine:
                 principal=principal,
                 context=context,
                 reason=DecisionReason.DENIED_EXPLICIT_DENY,
-                detail=f"Explicit deny rule blocks '{context.permission.value}'",
+                detail=f"Access denied: explicit deny rule blocks '{context.permission.value}'",
                 actor_id=actor_id,
                 matched_grant_id=deny_rule.grant_id,
             )
@@ -250,7 +250,7 @@ class AuthorizationPolicyEngine:
                 principal=principal,
                 context=context,
                 reason=DecisionReason.DENIED_MISSING_PERMISSION,
-                detail=f"Insufficient permissions: requires '{context.permission.value}'",
+                detail=f"Access denied: insufficient permissions (requires '{context.permission.value}')",
                 actor_id=actor_id,
             )
 
@@ -265,7 +265,7 @@ class AuthorizationPolicyEngine:
                 principal=principal,
                 context=context,
                 reason=DecisionReason.DENIED_OWNERSHIP_REQUIRED,
-                detail="You do not own or participate in this resource",
+                detail="Access denied: you do not own or participate in this resource",
                 actor_id=actor_id,
             )
 
