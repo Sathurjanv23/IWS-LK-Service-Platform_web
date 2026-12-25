@@ -10,51 +10,102 @@ Authorization: Only the task's client and assigned worker (or applicant) may cha
 import logging
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from app.database import messages_collection, tasks_collection, applications_collection, users_collection
-from app.schemas.chat_schema import SendMessageSchema, ChatBotSchema
-from app.utils.auth import get_current_user
-from app.utils.helpers import serialize_message, parse_object_id, create_notification
+from app.bootstrap.authz_providers import (
+    authorize_with_facts,
+    get_authz_audit_logger,
+    get_authorization_engine,
+    get_policy_principal,
+    require_permission,
+)
 from app.config import settings
+from app.database import (
+    applications_collection,
+    messages_collection,
+    tasks_collection,
+    users_collection,
+)
+from app.infrastructure.observability.authz_audit_logger import AuthzAuditLogger
+from app.modules.authorization import (
+    Permission,
+    PolicyDecision,
+    PolicyPrincipal,
+    RelationshipPredicate,
+    ResourceFacts,
+    ResourceType,
+    effective_roles_for_principal,
+)
+from app.modules.authorization.catalog import ROLE_CATALOG
+from app.modules.authorization.engine import AuthorizationPolicyEngine
+from app.schemas.chat_schema import ChatBotSchema, SendMessageSchema
+from app.utils.auth import get_current_user
+from app.utils.helpers import create_notification, parse_object_id, serialize_message
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/chat", tags=["Chat"])
 
 
-def _check_chat_access(task: dict, current_user: dict) -> bool:
-    """
-    Returns True if the user is allowed to participate in this task's chat.
-    Allowed: admin, task client, assigned worker, or any applicant.
-    """
-    user_id = str(current_user["_id"])
-    role = str(current_user.get("role", "")).upper()
+def _is_admin_principal(principal: PolicyPrincipal) -> bool:
+    return any(
+        ROLE_CATALOG[role].is_admin
+        for role in effective_roles_for_principal(principal)
+        if role in ROLE_CATALOG
+    )
 
-    if role == "ADMIN":
-        return True
-    if task.get("client_id") == user_id:
-        return True
-    if task.get("assigned_worker_id") == user_id:
-        return True
 
-    # Any applicant
-    task_id = str(task["_id"])
-    app = applications_collection.find_one({"task_id": task_id, "worker_id": user_id})
-    return app is not None
+def _chat_participants(task: dict) -> frozenset[str]:
+    task_id_str = str(task["_id"])
+    participants = {
+        uid
+        for uid in (task.get("client_id"), task.get("assigned_worker_id"))
+        if uid
+    }
+    for app_doc in applications_collection.find({"task_id": task_id_str}, {"worker_id": 1}):
+        wid = app_doc.get("worker_id")
+        if wid:
+            participants.add(str(wid))
+    return frozenset(participants)
 
 
 # ── Send Message ──────────────────────────────────────────────────────────────
 @router.post("/send")
 def send_message(
     data: SendMessageSchema,
+    request: Request,
     current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.CHAT_CREATE, resource_type=ResourceType.CHAT)
+    ),
 ):
     task = tasks_collection.find_one({"_id": parse_object_id(data.task_id)})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    if not _check_chat_access(task, current_user):
-        raise HTTPException(status_code=403, detail="You are not authorized to chat on this task")
+    is_admin = _is_admin_principal(principal)
+    participant_ids = _chat_participants(task)
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.CHAT_CREATE,
+        relationship=(
+            RelationshipPredicate.ANY
+            if is_admin
+            else RelationshipPredicate.CHAT_PARTICIPANT
+        ),
+        facts=ResourceFacts(
+            resource_type=ResourceType.CHAT,
+            resource_id=str(task["_id"]),
+            owner_id=task.get("client_id"),
+            assigned_worker_id=task.get("assigned_worker_id"),
+            participant_ids=participant_ids,
+        ),
+        request=request,
+    )
 
     # Validate receiver exists and is a participant
     receiver = users_collection.find_one({"_id": parse_object_id(data.receiver_id)})
@@ -62,25 +113,11 @@ def send_message(
         raise HTTPException(status_code=404, detail="Receiver not found")
 
     receiver_id = str(receiver["_id"])
-    task_client_id = task.get("client_id", "")
-    task_worker_id = task.get("assigned_worker_id", "")
     sender_id = str(current_user["_id"])
 
-    # Prevent messaging an arbitrary user — receiver must be the other task participant
-    role = str(current_user.get("role", "")).upper()
-    if role != "ADMIN":
-        valid_receiver = receiver_id in (task_client_id, task_worker_id) or (
-            # Worker applicant chatting with client
-            receiver_id == task_client_id
-        )
-        if not valid_receiver:
-            # Check if receiver has an application on this task
-            task_id_str = str(task["_id"])
-            has_app = applications_collection.find_one(
-                {"task_id": task_id_str, "worker_id": receiver_id}
-            )
-            if not has_app and receiver_id not in (task_client_id, task_worker_id):
-                raise HTTPException(status_code=403, detail="Receiver is not a participant in this task")
+    # Prevent messaging an arbitrary user — receiver must be a task participant
+    if not is_admin and receiver_id not in participant_ids:
+        raise HTTPException(status_code=403, detail="Receiver is not a participant in this task")
 
     sender_name = f"{current_user.get('first_name', '')} {current_user.get('last_name', '')}".strip()
 
@@ -108,7 +145,14 @@ def send_message(
 @router.get("/{task_id}")
 def get_messages(
     task_id: str,
+    request: Request,
     current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.CHAT_READ, resource_type=ResourceType.CHAT)
+    ),
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=200),
 ):
@@ -116,14 +160,31 @@ def get_messages(
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    if not _check_chat_access(task, current_user):
-        raise HTTPException(status_code=403, detail="You are not authorized to view this conversation")
+    is_admin = _is_admin_principal(principal)
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.CHAT_READ,
+        relationship=(
+            RelationshipPredicate.ANY
+            if is_admin
+            else RelationshipPredicate.CHAT_PARTICIPANT
+        ),
+        facts=ResourceFacts(
+            resource_type=ResourceType.CHAT,
+            resource_id=str(task["_id"]),
+            owner_id=task.get("client_id"),
+            assigned_worker_id=task.get("assigned_worker_id"),
+            participant_ids=_chat_participants(task),
+        ),
+        request=request,
+    )
 
     user_id = str(current_user["_id"])
-    role = str(current_user.get("role", "")).upper()
 
     query: dict = {"task_id": task_id}
-    if role != "ADMIN":
+    if not is_admin:
         query["$or"] = [{"sender_id": user_id}, {"receiver_id": user_id}]
 
     skip = (page - 1) * limit
@@ -161,6 +222,9 @@ def _get_fallback_reply(message: str, role: str) -> str:
 def chat_with_bot(
     data: ChatBotSchema,
     current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.CHAT_CREATE, resource_type=ResourceType.CHAT)
+    ),
 ):
     user_name = f"{current_user.get('first_name', '')} {current_user.get('last_name', '')}".strip()
     user_role = current_user.get("role", "USER")

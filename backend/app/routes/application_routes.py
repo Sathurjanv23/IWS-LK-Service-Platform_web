@@ -6,16 +6,35 @@ Atomic accept prevents race conditions (only one worker accepted per task).
 import logging
 from datetime import datetime
 
-from bson.errors import InvalidId
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pymongo import ReturnDocument
 
-from app.database import tasks_collection, applications_collection
+from app.bootstrap.authz_providers import (
+    authorize_with_facts,
+    get_authz_audit_logger,
+    get_authorization_engine,
+    get_policy_principal,
+    require_permission,
+)
+from app.database import applications_collection, tasks_collection
+from app.infrastructure.observability.authz_audit_logger import AuthzAuditLogger
+from app.modules.authorization import (
+    Permission,
+    PolicyDecision,
+    PolicyPrincipal,
+    RelationshipPredicate,
+    ResourceFacts,
+    ResourceType,
+)
+from app.modules.authorization.engine import AuthorizationPolicyEngine
 from app.schemas.application_schema import ApplicationCreateSchema
-from app.utils.auth import get_current_user, require_roles
+from app.utils.auth import get_current_user
 from app.utils.helpers import (
-    serialize_application, parse_object_id,
-    create_notification, notify_admins, TASK_STATUS,
+    TASK_STATUS,
+    create_notification,
+    notify_admins,
+    parse_object_id,
+    serialize_application,
 )
 
 logger = logging.getLogger(__name__)
@@ -26,7 +45,13 @@ router = APIRouter(prefix="/applications", tags=["Applications"])
 @router.post("/")
 def apply_for_task(
     data: ApplicationCreateSchema,
-    current_user: dict = Depends(require_roles(["WORKER"])),
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.APPLICATION_APPLY,
+            resource_type=ResourceType.APPLICATION,
+        )
+    ),
 ):
     task = tasks_collection.find_one({"_id": parse_object_id(data.task_id)})
     if not task:
@@ -92,7 +117,13 @@ def apply_for_task(
 # ── My Applications (Worker) ──────────────────────────────────────────────────
 @router.get("/my-applications")
 def get_my_applications(
-    current_user: dict = Depends(require_roles(["WORKER"])),
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_DASHBOARD_READ,
+            resource_type=ResourceType.APPLICATION,
+        )
+    ),
     page: int = 1,
     limit: int = 20,
 ):
@@ -111,15 +142,35 @@ def get_my_applications(
 @router.put("/{application_id}/accept")
 def accept_application(
     application_id: str,
-    current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"])),
+    request: Request,
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.APPLICATION_ACCEPT,
+            resource_type=ResourceType.APPLICATION,
+        )
+    ),
 ):
     application = applications_collection.find_one({"_id": parse_object_id(application_id)})
     if not application:
         raise HTTPException(status_code=404, detail="Application not found")
 
-    role = str(current_user.get("role", "")).upper()
-    if role != "ADMIN" and application.get("client_id") != str(current_user["_id"]):
-        raise HTTPException(status_code=403, detail="Access denied")
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.APPLICATION_ACCEPT,
+        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        facts=ResourceFacts(
+            resource_type=ResourceType.APPLICATION,
+            resource_id=application_id,
+            owner_id=application.get("client_id"),
+            assigned_worker_id=application.get("worker_id"),
+        ),
+        request=request,
+    )
 
     if application.get("status") != "APPLIED":
         raise HTTPException(
@@ -177,15 +228,35 @@ def accept_application(
 @router.put("/{application_id}/reject")
 def reject_application(
     application_id: str,
-    current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"])),
+    request: Request,
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.APPLICATION_REJECT,
+            resource_type=ResourceType.APPLICATION,
+        )
+    ),
 ):
     application = applications_collection.find_one({"_id": parse_object_id(application_id)})
     if not application:
         raise HTTPException(status_code=404, detail="Application not found")
 
-    role = str(current_user.get("role", "")).upper()
-    if role != "ADMIN" and application.get("client_id") != str(current_user["_id"]):
-        raise HTTPException(status_code=403, detail="Access denied")
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.APPLICATION_REJECT,
+        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        facts=ResourceFacts(
+            resource_type=ResourceType.APPLICATION,
+            resource_id=application_id,
+            owner_id=application.get("client_id"),
+            assigned_worker_id=application.get("worker_id"),
+        ),
+        request=request,
+    )
 
     if application.get("status") not in ("APPLIED",):
         raise HTTPException(status_code=400, detail="Only APPLIED applications can be rejected")
