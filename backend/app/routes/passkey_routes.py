@@ -22,6 +22,7 @@ from app.infrastructure.database.repositories.rate_limit_repository import Mongo
 from app.infrastructure.database.repositories.token_repository import MongoAuthTokenRepository
 from app.infrastructure.security.audit_logger import record_auth_event
 from app.infrastructure.security.jwt_service import AccessTokenService, TokenUse
+from app.infrastructure.security.mfa_challenge_store import MfaChallengeStore
 from app.infrastructure.security.session_issuer import issue_login_session
 from app.infrastructure.security.webauthn_service import PasskeyCeremonyService
 from app.modules.identity.audit_domain import AuthAuditEventType, AuthAuditOutcome
@@ -310,6 +311,11 @@ def begin_passkey_login(
                 payload.mfa_token.strip(),
                 expected_use=TokenUse.MFA_CHALLENGE,
             )
+            MfaChallengeStore(db).assert_active(
+                jti=decoded.token_id,
+                user_id=decoded.subject,
+                expires_at=decoded.expires_at,
+            )
         except AuthenticationError as exc:
             raise HTTPException(status_code=401, detail=exc.message) from exc
 
@@ -366,6 +372,8 @@ def complete_passkey_login(
 
     mfa_subject = str(consumed.metadata.get("mfa_subject") or "").strip()
     decoded_mfa = None
+    now = datetime.now(timezone.utc)
+    challenge_store = MfaChallengeStore(db)
     if mfa_subject or data.mfa_token:
         if not (mfa_subject and data.mfa_token):
             raise HTTPException(status_code=401, detail="Passkey MFA challenge binding mismatch.")
@@ -374,15 +382,20 @@ def complete_passkey_login(
                 data.mfa_token.strip(),
                 expected_use=TokenUse.MFA_CHALLENGE,
             )
+            if decoded_mfa.subject != mfa_subject:
+                raise HTTPException(status_code=401, detail="Passkey MFA challenge subject mismatch.")
+            challenge_store.assert_active(
+                jti=decoded_mfa.token_id,
+                user_id=decoded_mfa.subject,
+                expires_at=decoded_mfa.expires_at,
+                now=now,
+            )
         except AuthenticationError as exc:
             raise HTTPException(status_code=401, detail=exc.message) from exc
-        if decoded_mfa.subject != mfa_subject:
-            raise HTTPException(status_code=401, detail="Passkey MFA challenge subject mismatch.")
 
     cred_id = str(data.credential.get("id") or data.credential.get("rawId") or "").strip()
     repo = MongoPasskeyRepository(db)
     stored = repo.get_active_by_credential_id(cred_id)
-    now = datetime.now(timezone.utc)
     fail_event = (
         AuthAuditEventType.MFA_CHALLENGE_FAILED
         if decoded_mfa is not None
@@ -390,6 +403,13 @@ def complete_passkey_login(
     )
 
     if stored is None:
+        if decoded_mfa is not None:
+            challenge_store.record_failed_attempt(
+                jti=decoded_mfa.token_id,
+                user_id=decoded_mfa.subject,
+                expires_at=decoded_mfa.expires_at,
+                now=now,
+            )
         record_auth_event(
             db=db,
             event_type=fail_event,
@@ -402,9 +422,15 @@ def complete_passkey_login(
         raise HTTPException(status_code=401, detail="Invalid or revoked passkey credential.")
 
     if decoded_mfa is not None and stored.user_id != decoded_mfa.subject:
+        challenge_store.record_failed_attempt(
+            jti=decoded_mfa.token_id,
+            user_id=decoded_mfa.subject,
+            expires_at=decoded_mfa.expires_at,
+            now=now,
+        )
         record_auth_event(
             db=db,
-            event_type=AuthAuditEventType.MFA_CHALLENGE_FAILED,
+            event_type=fail_event,
             outcome=AuthAuditOutcome.FAILURE,
             request=request,
             user_id=decoded_mfa.subject,
@@ -481,6 +507,13 @@ def complete_passkey_login(
             now=now,
         )
     except (AuthenticationError, ValidationError) as exc:
+        if decoded_mfa is not None:
+            challenge_store.record_failed_attempt(
+                jti=decoded_mfa.token_id,
+                user_id=decoded_mfa.subject,
+                expires_at=decoded_mfa.expires_at,
+                now=now,
+            )
         record_auth_event(
             db=db,
             event_type=fail_event,
@@ -495,6 +528,13 @@ def complete_passkey_login(
         raise HTTPException(status_code=401, detail=str(exc)) from exc
 
     if not updated:
+        if decoded_mfa is not None:
+            challenge_store.record_failed_attempt(
+                jti=decoded_mfa.token_id,
+                user_id=decoded_mfa.subject,
+                expires_at=decoded_mfa.expires_at,
+                now=now,
+            )
         record_auth_event(
             db=db,
             event_type=fail_event,
@@ -507,6 +547,27 @@ def complete_passkey_login(
             now=now,
         )
         raise HTTPException(status_code=401, detail="Passkey assertion rejected due to state change.")
+
+    if decoded_mfa is not None and not challenge_store.consume_single_use(
+        jti=decoded_mfa.token_id,
+        user_id=decoded_mfa.subject,
+        now=now,
+    ):
+        record_auth_event(
+            db=db,
+            event_type=AuthAuditEventType.MFA_CHALLENGE_FAILED,
+            outcome=AuthAuditOutcome.FAILURE,
+            request=request,
+            user_id=decoded_mfa.subject,
+            actor_role=raw_role,
+            email=str(user.get("email") or ""),
+            metadata={"method": "webauthn", "reason": "challenge_already_used"},
+            now=now,
+        )
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication challenge has expired or already been used.",
+        )
 
     is_admin = bool(
         decoded_mfa is not None and (decoded_mfa.role.upper() in _ADMIN_ROLE_SET or raw_role in _ADMIN_ROLE_SET)
