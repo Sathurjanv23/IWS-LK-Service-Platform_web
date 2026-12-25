@@ -19,6 +19,15 @@ from app.modules.authorization.domain import (
     format_permission,
     parse_permission,
 )
+from app.modules.authorization.engine import (
+    AuthorizationPolicyEngine,
+    DecisionReason,
+    ExplicitGrantRule,
+    GrantEffect,
+    PolicyContext,
+    PolicyDecision,
+    PolicyPrincipal,
+)
 from app.modules.authorization.ownership import (
     RelationshipPredicate,
     ResourceFacts,
@@ -40,12 +49,19 @@ from app.modules.authorization.scope import (
 )
 
 __all__ = [
+    "AuthorizationPolicyEngine",
     "CATALOG_VERSION",
+    "DecisionReason",
+    "ExplicitGrantRule",
+    "GrantEffect",
     "GrantScope",
     "PERMISSION_CATALOG",
     "Permission",
     "PermissionAction",
     "PermissionDescriptor",
+    "PolicyContext",
+    "PolicyDecision",
+    "PolicyPrincipal",
     "ROLE_CATALOG",
     "RelationshipPredicate",
     "ResourceFacts",
