@@ -8,25 +8,58 @@ import logging
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from app.database import tasks_collection, applications_collection
+from app.bootstrap.authz_providers import (
+    authorize_with_facts,
+    get_authz_audit_logger,
+    get_authorization_engine,
+    get_policy_principal,
+    require_permission,
+)
+from app.database import applications_collection, tasks_collection
+from app.infrastructure.observability.authz_audit_logger import AuthzAuditLogger
+from app.modules.authorization import (
+    Permission,
+    PolicyDecision,
+    PolicyPrincipal,
+    RelationshipPredicate,
+    ResourceFacts,
+    ResourceType,
+    effective_roles_for_principal,
+)
+from app.modules.authorization.catalog import ROLE_CATALOG
+from app.modules.authorization.engine import AuthorizationPolicyEngine
 from app.schemas.task_schema import TaskCreateSchema, TaskUpdateSchema
-from app.utils.auth import get_current_user, require_roles
+from app.utils.auth import get_current_user
 from app.utils.helpers import (
-    serialize_task, now_iso, parse_object_id,
-    create_notification, notify_admins, TASK_STATUS,
+    TASK_STATUS,
+    create_notification,
+    notify_admins,
+    parse_object_id,
+    serialize_task,
 )
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/tasks", tags=["Tasks"])
 
 
+def _is_admin_principal(principal: PolicyPrincipal) -> bool:
+    return any(
+        ROLE_CATALOG[role].is_admin
+        for role in effective_roles_for_principal(principal)
+        if role in ROLE_CATALOG
+    )
+
+
 # ── Create Task ───────────────────────────────────────────────────────────────
 @router.post("/")
 def create_task(
     data: TaskCreateSchema,
-    current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"])),
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.TASK_CREATE, resource_type=ResourceType.TASK)
+    ),
 ):
     owner_name = f"{current_user.get('first_name', '')} {current_user.get('last_name', '')}".strip()
 
@@ -68,6 +101,9 @@ def create_task(
 @router.get("/")
 def get_available_tasks(
     current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.TASK_LIST, resource_type=ResourceType.TASK)
+    ),
     search: Optional[str] = Query(None),
     category: Optional[str] = Query(None),
     subcategory: Optional[str] = Query(None),
@@ -232,7 +268,14 @@ def get_available_tasks(
 # ── My Tasks (client's own tasks) ─────────────────────────────────────────────
 @router.get("/my-tasks")
 def get_my_tasks(
-    current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"])),
+    current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.CLIENT_DASHBOARD_READ,
+            resource_type=ResourceType.TASK,
+        )
+    ),
     status: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
@@ -240,7 +283,7 @@ def get_my_tasks(
     client_id = str(current_user["_id"])
     query: dict = {}
 
-    if str(current_user.get("role", "")).upper() != "ADMIN":
+    if not _is_admin_principal(principal):
         query["client_id"] = client_id
 
     if status:
@@ -261,14 +304,17 @@ def get_my_tasks(
 def get_task(
     task_id: str,
     current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.TASK_READ, resource_type=ResourceType.TASK)
+    ),
 ):
     task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    role = str(current_user.get("role", "")).upper()
     include_private = (
-        role == "ADMIN"
+        _is_admin_principal(principal)
         or task.get("client_id") == str(current_user["_id"])
         or task.get("assigned_worker_id") == str(current_user["_id"])
     )
@@ -280,15 +326,32 @@ def get_task(
 def update_task(
     task_id: str,
     data: TaskUpdateSchema,
-    current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"])),
+    request: Request,
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.TASK_UPDATE, resource_type=ResourceType.TASK)
+    ),
 ):
     task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    role = str(current_user.get("role", "")).upper()
-    if role != "ADMIN" and task.get("client_id") != str(current_user["_id"]):
-        raise HTTPException(status_code=403, detail="You can only edit your own tasks")
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.TASK_UPDATE,
+        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        facts=ResourceFacts(
+            resource_type=ResourceType.TASK,
+            resource_id=task_id,
+            owner_id=task.get("client_id"),
+            assigned_worker_id=task.get("assigned_worker_id"),
+        ),
+        request=request,
+    )
 
     if task.get("status") not in (TASK_STATUS["OPEN"],):
         raise HTTPException(status_code=400, detail="Only OPEN tasks can be edited")
@@ -306,15 +369,32 @@ def update_task(
 @router.put("/{task_id}/cancel")
 def cancel_task(
     task_id: str,
-    current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"])),
+    request: Request,
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.TASK_CANCEL, resource_type=ResourceType.TASK)
+    ),
 ):
     task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    role = str(current_user.get("role", "")).upper()
-    if role != "ADMIN" and task.get("client_id") != str(current_user["_id"]):
-        raise HTTPException(status_code=403, detail="You can only cancel your own tasks")
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.TASK_CANCEL,
+        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        facts=ResourceFacts(
+            resource_type=ResourceType.TASK,
+            resource_id=task_id,
+            owner_id=task.get("client_id"),
+            assigned_worker_id=task.get("assigned_worker_id"),
+        ),
+        request=request,
+    )
 
     if task.get("status") in (TASK_STATUS["COMPLETED"], TASK_STATUS["CANCELLED"]):
         raise HTTPException(status_code=400, detail=f"Task is already {task.get('status')}")
@@ -339,15 +419,32 @@ def cancel_task(
 @router.put("/{task_id}/confirm-completion")
 def confirm_completion(
     task_id: str,
-    current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"])),
+    request: Request,
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.TASK_ACCEPT, resource_type=ResourceType.TASK)
+    ),
 ):
     task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    role = str(current_user.get("role", "")).upper()
-    if role != "ADMIN" and task.get("client_id") != str(current_user["_id"]):
-        raise HTTPException(status_code=403, detail="Access denied")
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.TASK_ACCEPT,
+        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        facts=ResourceFacts(
+            resource_type=ResourceType.TASK,
+            resource_id=task_id,
+            owner_id=task.get("client_id"),
+            assigned_worker_id=task.get("assigned_worker_id"),
+        ),
+        request=request,
+    )
 
     if task.get("status") != TASK_STATUS["WORKER_COMPLETED"]:
         raise HTTPException(
@@ -374,15 +471,37 @@ def confirm_completion(
 @router.put("/{task_id}/worker-complete")
 def worker_complete(
     task_id: str,
-    current_user: dict = Depends(require_roles(["WORKER", "ADMIN"])),
+    request: Request,
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.TASK_COMPLETE, resource_type=ResourceType.TASK)
+    ),
 ):
     task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    role = str(current_user.get("role", "")).upper()
-    if role != "ADMIN" and task.get("assigned_worker_id") != str(current_user["_id"]):
-        raise HTTPException(status_code=403, detail="You are not assigned to this task")
+    relationship = (
+        RelationshipPredicate.ADMIN_OR_TASK_PARTICIPANT
+        if _is_admin_principal(principal)
+        else RelationshipPredicate.ASSIGNED_WORKER
+    )
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.TASK_COMPLETE,
+        relationship=relationship,
+        facts=ResourceFacts(
+            resource_type=ResourceType.TASK,
+            resource_id=task_id,
+            owner_id=task.get("client_id"),
+            assigned_worker_id=task.get("assigned_worker_id"),
+        ),
+        request=request,
+    )
 
     if task.get("status") != TASK_STATUS["ASSIGNED"]:
         raise HTTPException(status_code=400, detail="Task must be ASSIGNED to mark as complete")
@@ -406,18 +525,34 @@ def worker_complete(
 @router.delete("/{task_id}")
 def delete_task(
     task_id: str,
-    current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"])),
+    request: Request,
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.TASK_DELETE, resource_type=ResourceType.TASK)
+    ),
 ):
     task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    role = str(current_user.get("role", "")).upper()
-    if role != "ADMIN":
-        if task.get("client_id") != str(current_user["_id"]):
-            raise HTTPException(status_code=403, detail="You can only delete your own tasks")
-        if task.get("status") != TASK_STATUS["OPEN"]:
-            raise HTTPException(status_code=400, detail="Only OPEN tasks can be deleted by clients")
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.TASK_DELETE,
+        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        facts=ResourceFacts(
+            resource_type=ResourceType.TASK,
+            resource_id=task_id,
+            owner_id=task.get("client_id"),
+            assigned_worker_id=task.get("assigned_worker_id"),
+        ),
+        request=request,
+    )
+    if not _is_admin_principal(principal) and task.get("status") != TASK_STATUS["OPEN"]:
+        raise HTTPException(status_code=400, detail="Only OPEN tasks can be deleted by clients")
 
     tasks_collection.delete_one({"_id": task["_id"]})
     applications_collection.delete_many({"task_id": task_id})
@@ -429,15 +564,35 @@ def delete_task(
 @router.get("/{task_id}/applications")
 def get_task_applications(
     task_id: str,
-    current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"])),
+    request: Request,
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.APPLICATION_LIST,
+            resource_type=ResourceType.APPLICATION,
+        )
+    ),
 ):
     task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    role = str(current_user.get("role", "")).upper()
-    if role != "ADMIN" and task.get("client_id") != str(current_user["_id"]):
-        raise HTTPException(status_code=403, detail="Access denied")
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.APPLICATION_LIST,
+        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        facts=ResourceFacts(
+            resource_type=ResourceType.APPLICATION,
+            resource_id=task_id,
+            owner_id=task.get("client_id"),
+            assigned_worker_id=task.get("assigned_worker_id"),
+        ),
+        request=request,
+    )
 
     from app.utils.helpers import serialize_application
     apps = [
@@ -451,8 +606,15 @@ def get_task_applications(
 @router.post("/{task_id}/otp/generate")
 def generate_task_otp(
     task_id: str,
+    request: Request,
     otp_type: str = Query("START", pattern="^(START|COMPLETE)$"),
-    current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"])),
+    current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.TASK_OTP_CREATE, resource_type=ResourceType.TASK_OTP)
+    ),
 ):
     """
     Client generates a secure 6-digit OTP to verify physical job start or completion.
@@ -463,9 +625,20 @@ def generate_task_otp(
         raise HTTPException(status_code=404, detail="Task not found")
 
     client_id = str(current_user["_id"])
-    role = str(current_user.get("role", "")).upper()
-    if role != "ADMIN" and task.get("client_id") != client_id:
-        raise HTTPException(status_code=403, detail="Only the task owner can generate the verification OTP")
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.TASK_OTP_CREATE,
+        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        facts=ResourceFacts(
+            resource_type=ResourceType.TASK_OTP,
+            resource_id=task_id,
+            owner_id=task.get("client_id"),
+            assigned_worker_id=task.get("assigned_worker_id"),
+        ),
+        request=request,
+    )
 
     otp = generate_job_otp(task_id, client_id, otp_type)
     return {
@@ -480,7 +653,14 @@ def generate_task_otp(
 def verify_task_otp(
     task_id: str,
     payload: dict,
-    current_user: dict = Depends(require_roles(["WORKER", "ADMIN"])),
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.TASK_OTP_VERIFY, resource_type=ResourceType.TASK_OTP)
+    ),
 ):
     """
     Worker enters the 6-digit OTP provided by the client to transition task state.
@@ -495,9 +675,25 @@ def verify_task_otp(
         raise HTTPException(status_code=404, detail="Task not found")
 
     worker_id = str(current_user["_id"])
-    role = str(current_user.get("role", "")).upper()
-    if role != "ADMIN" and task.get("assigned_worker_id") != worker_id:
-        raise HTTPException(status_code=403, detail="You are not assigned to this task")
+    relationship = (
+        RelationshipPredicate.ADMIN_OR_TASK_PARTICIPANT
+        if _is_admin_principal(principal)
+        else RelationshipPredicate.ASSIGNED_WORKER
+    )
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.TASK_OTP_VERIFY,
+        relationship=relationship,
+        facts=ResourceFacts(
+            resource_type=ResourceType.TASK_OTP,
+            resource_id=task_id,
+            owner_id=task.get("client_id"),
+            assigned_worker_id=task.get("assigned_worker_id"),
+        ),
+        request=request,
+    )
 
     entered_otp = str(payload.get("otp", "")).strip()
     otp_type = str(payload.get("otp_type", "START")).upper()
@@ -557,17 +753,47 @@ def verify_task_otp(
 
 # ── Digital Invoice Retrieval ────────────────────────────────────────────────
 @router.get("/{task_id}/invoice")
-def get_task_invoice(task_id: str, current_user: dict = Depends(get_current_user)):
+def get_task_invoice(
+    task_id: str,
+    request: Request,
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.INVOICE_READ, resource_type=ResourceType.INVOICE)
+    ),
+):
     """
     Returns the digital invoice and sandbox payment receipt for a completed task.
     """
     from app.database import invoices_collection
+
     inv = invoices_collection.find_one({"task_id": task_id})
+    task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
+    if not inv and not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.INVOICE_READ,
+        relationship=RelationshipPredicate.ADMIN_OR_TASK_PARTICIPANT,
+        facts=ResourceFacts(
+            resource_type=ResourceType.INVOICE,
+            resource_id=task_id,
+            owner_id=(inv or {}).get("client_id") or (task or {}).get("client_id"),
+            assigned_worker_id=(
+                (inv or {}).get("worker_id") or (task or {}).get("assigned_worker_id")
+            ),
+        ),
+        request=request,
+    )
+
     if not inv:
-        # Generate on-the-fly invoice if task completed
-        task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
-        if not task:
+        if task is None:
             raise HTTPException(status_code=404, detail="Task not found")
+        # Generate on-the-fly invoice if task completed
         inv = {
             "invoice_number": f"INV-{task_id[-6:].upper()}",
             "task_id": task_id,
