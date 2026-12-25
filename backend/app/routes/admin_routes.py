@@ -4,7 +4,7 @@ All endpoints require ADMIN role.
 """
 
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 
 from app.database import (
     applications_collection,
@@ -13,9 +13,16 @@ from app.database import (
     tasks_collection,
     users_collection,
 )
+from app.infrastructure.database.repositories.session_repository import MongoSessionRepository
+from app.infrastructure.database.repositories.user_repository import MongoUserRepository
+from app.infrastructure.security.audit_logger import record_auth_event
+from app.modules.identity.audit_domain import AuthAuditEventType, AuthAuditOutcome
+from app.modules.identity.domain import AccountStatus
+from app.modules.identity.session_domain import SessionRevocationReason
+from app.modules.identity.session_service import SessionRevocationService
 from app.utils.auth import require_roles
 from app.utils.helpers import parse_object_id, serialize_application, serialize_task, serialize_user
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin"])
@@ -29,8 +36,43 @@ def _audit(admin_id: str, action: str, target: str, detail: str = ""):
         "action": action,
         "target": target,
         "detail": detail,
-        "created_at": datetime.utcnow(),
+        "created_at": datetime.now(timezone.utc),
     })
+
+
+def _revoke_suspended_account_sessions(
+    *,
+    request: Request,
+    target_user: dict,
+    actor_user: dict,
+    now: datetime,
+) -> int:
+    """Revoke every active refresh session and advance tokens_valid_after when suspending."""
+    db = getattr(users_collection, "database", None)
+    if db is None:
+        return 0
+    revoker = SessionRevocationService(MongoSessionRepository(db), MongoUserRepository(db))
+    revoked_count = revoker.revoke_on_account_lock(
+        user_id=str(target_user["_id"]),
+        target_status=AccountStatus.SUSPENDED,
+        now=now,
+    )
+    record_auth_event(
+        db=db,
+        event_type=AuthAuditEventType.SESSION_REVOKED,
+        outcome=AuthAuditOutcome.SUCCESS,
+        request=request,
+        user_id=str(target_user["_id"]),
+        actor_role=str(actor_user.get("role") or "ADMIN"),
+        email=str(target_user.get("email") or ""),
+        metadata={
+            "reason": SessionRevocationReason.ACCOUNT_SUSPENDED.value,
+            "revoked_count": revoked_count,
+            "actor_id": str(actor_user["_id"]),
+        },
+        now=now,
+    )
+    return revoked_count
 
 
 # ── Dashboard ─────────────────────────────────────────────────────────────────
@@ -90,16 +132,26 @@ def get_all_users(
 
 
 @router.put("/users/{user_id}/suspend")
-def suspend_user(user_id: str, current_user: dict = Depends(ADMIN_ONLY)):
+def suspend_user(user_id: str, request: Request, current_user: dict = Depends(ADMIN_ONLY)):
     user = users_collection.find_one({"_id": parse_object_id(user_id)})
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     if str(user["_id"]) == str(current_user["_id"]):
         raise HTTPException(status_code=400, detail="Admins cannot suspend themselves")
 
-    users_collection.update_one({"_id": user["_id"]}, {"$set": {"status": "Suspended"}})
+    now = datetime.now(timezone.utc)
+    users_collection.update_one(
+        {"_id": user["_id"]},
+        {"$set": {"status": "Suspended", "updated_at": now}},
+    )
+    revoked_count = _revoke_suspended_account_sessions(
+        request=request,
+        target_user=user,
+        actor_user=current_user,
+        now=now,
+    )
     _audit(str(current_user["_id"]), "SUSPEND_USER", user_id, f"Suspended {user.get('email')}")
-    return {"message": "User suspended"}
+    return {"message": "User suspended", "revoked_sessions": revoked_count}
 
 
 @router.put("/users/{user_id}/activate")
@@ -400,6 +452,7 @@ def update_admin_role(
 def update_admin_status(
     admin_id: str,
     payload: dict,
+    request: Request,
     current_user: dict = Depends(ADMIN_ONLY),
 ):
     """
@@ -416,10 +469,19 @@ def update_admin_status(
     if str(admin["_id"]) == str(current_user["_id"]):
         raise HTTPException(status_code=400, detail="Admins cannot change their own status")
 
+    now = datetime.now(timezone.utc)
     users_collection.update_one(
         {"_id": admin["_id"]},
-        {"$set": {"status": new_status, "updated_at": datetime.utcnow()}},
+        {"$set": {"status": new_status, "updated_at": now}},
     )
+    revoked_count = 0
+    if new_status == "Suspended":
+        revoked_count = _revoke_suspended_account_sessions(
+            request=request,
+            target_user=admin,
+            actor_user=current_user,
+            now=now,
+        )
 
     _audit(
         str(current_user["_id"]),
@@ -428,5 +490,8 @@ def update_admin_status(
         f"Set status of {admin.get('email')} to {new_status}",
     )
 
-    return {"message": f"Admin status updated to {new_status}"}
+    return {
+        "message": f"Admin status updated to {new_status}",
+        "revoked_sessions": revoked_count,
+    }
 
