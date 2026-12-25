@@ -5,5 +5,22 @@
     "block_npm_severities": ["critical", "high"],
     "enforce_expiry_dates": true
   },
-  "exceptions": []
+  "exceptions": [
+    {
+      "id": "CVE-2026-137940",
+      "ecosystem": "pypi",
+      "package": "pillow",
+      "version": "13.0.0",
+      "scope": "runtime",
+      "severity": "medium",
+      "rationale": "Upstream pillow==13.0.0 (latest PyPI release) has no fixed release yet (fix_versions=[]); advisory affects PIL.ImageMath integer divide/modulo (INT32_MIN / -1) on mode-I images from crafted TIFF payloads.",
+      "compensating_controls": "PIL.ImageMath is never imported or invoked anywhere in backend; app/routes/user_routes.upload_profile_photo requires authentication, enforces 5 MB max size, restricts Content-Type and Pillow decoder formats strictly to JPEG/PNG/WEBP (blocking TIFF codec at Image.open), and re-encodes to WEBP.",
+      "owner": "Repository Owner / Security Lead",
+      "approval_status": "PENDING_OWNER_APPROVAL",
+      "approved_by": null,
+      "approved_on": null,
+      "expires_on": "2027-03-31",
+      "target_feature": "Upstream pillow > 13.0.0 release"
+    }
+  ]
 }

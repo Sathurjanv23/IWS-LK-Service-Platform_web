@@ -10,7 +10,9 @@ Machine-readable enforcement rules are stored in `docs/devsecops/security-except
 
 ## Active Time-Bound Dependency Exceptions
 
-No active Python or npm dependency security exceptions remain (`exceptions: []` in `docs/devsecops/security-exceptions.json`).
+| Exception ID | Ecosystem | Package | Scope | Status | Expires On | Compensating Controls | Owner |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `CVE-2026-137940` (`GHSA-rr9w-vmjp-9cg9`) | PyPI | `pillow==13.0.0` | Runtime (`user_routes.upload_profile_photo`) | `PENDING_OWNER_APPROVAL` (upstream `fix_versions=[]`) | `2027-03-31` | `PIL.ImageMath` is never imported or invoked in `backend/`; `upload_profile_photo` restricts Pillow decoders strictly to `formats=("JPEG", "PNG", "WEBP")`, blocking TIFF decoding even with spoofed `Content-Type`. Upgrade once upstream `pillow` releases a fixed version. | Repository Owner / Security Lead |
 
 ## Resolved Dependency Exceptions (FEAT-004 Task 009)
 

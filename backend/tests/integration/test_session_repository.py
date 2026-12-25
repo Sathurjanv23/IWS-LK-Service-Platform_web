@@ -27,7 +27,7 @@ def test_mongo_session_repository_protocol_rotation_grace_and_reuse_cascade():
     repo = _make_repo()
     assert isinstance(repo, SessionRepository)
 
-    t0 = datetime(2026, 12, 9, 16, 30, tzinfo=timezone.utc)
+    t0 = datetime.now(timezone.utc).replace(microsecond=0)
     sess = SessionEntity(
         session_id="sess-a",
         user_id="user-1",
@@ -81,7 +81,7 @@ def test_mongo_session_repository_protocol_rotation_grace_and_reuse_cascade():
 
 def test_mongo_session_repository_listing_touch_and_selective_revocation():
     repo = _make_repo()
-    t0 = datetime(2026, 12, 9, 17, 0, tzinfo=timezone.utc)
+    t0 = datetime.now(timezone.utc).replace(microsecond=0)
     for idx in (1, 2, 3):
         repo.create_session(
             SessionEntity(

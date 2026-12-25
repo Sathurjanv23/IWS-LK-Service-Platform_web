@@ -53,6 +53,7 @@ from PIL import Image
 UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "uploads", "profile-photos")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 ALLOWED_PHOTO_TYPES = ("image/jpeg", "image/png", "image/webp")
+ALLOWED_PHOTO_FORMATS = ("JPEG", "PNG", "WEBP")
 MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
 
 
@@ -96,10 +97,16 @@ async def upload_profile_photo(
         )
 
     try:
-        image = Image.open(io.BytesIO(contents))
+        image = Image.open(io.BytesIO(contents), formats=ALLOWED_PHOTO_FORMATS)
+        detected_format = image.format
         image.verify()  # verify integrity
+        if detected_format not in ALLOWED_PHOTO_FORMATS:
+            raise HTTPException(
+                status_code=400,
+                detail="Corrupted or invalid image file.",
+            )
         # Reopen for transformation
-        image = Image.open(io.BytesIO(contents))
+        image = Image.open(io.BytesIO(contents), formats=ALLOWED_PHOTO_FORMATS)
     except Exception:
         raise HTTPException(
             status_code=400,
