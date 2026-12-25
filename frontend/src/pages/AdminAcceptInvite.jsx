@@ -1,12 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams, useNavigate, Link } from "react-router-dom";
 import { ShieldCheck, Lock, Eye, EyeOff, AlertCircle, CheckCircle2 } from "lucide-react";
 import { acceptAdminInvite } from "../services/api";
+import { useLanguage } from "../context/useLanguage";
+import { evaluatePasswordPolicy } from "../utils/passwordPolicy";
 
 export default function AdminAcceptInvite() {
+  const { t } = useLanguage();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const token = searchParams.get("token") || "";
+  const [token] = useState(() => (searchParams.get("token") || "").trim());
 
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -15,24 +18,40 @@ export default function AdminAcceptInvite() {
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
 
+  useEffect(() => {
+    if (window.location.search.includes("token=")) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+  }, []);
+
+  const policy = evaluatePasswordPolicy(password);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMessage("");
 
     if (!token) {
-      setErrorMessage("Missing or invalid invitation token.");
+      setErrorMessage(t("invalidInviteToken") || "Missing or invalid invitation token.");
+      return;
+    }
+
+    if (!policy.valid) {
+      setErrorMessage(
+        t("passwordStrengthRequirements") ||
+          "Password must include at least 8 characters with uppercase, lowercase, number, and symbol."
+      );
       return;
     }
 
     if (password !== confirmPassword) {
-      setErrorMessage("Passwords do not match.");
+      setErrorMessage(t("passwordMismatchError") || "Passwords do not match.");
       return;
     }
 
     try {
       setLoading(true);
       const res = await acceptAdminInvite({ token, password });
-      setSuccessMessage(res?.message || "Account activated! Redirecting to login...");
+      setSuccessMessage(res?.message || t("adminInviteActivated") || "Account activated! Redirecting to login...");
       setTimeout(() => {
         navigate("/admin/login", { replace: true });
       }, 2500);
@@ -94,6 +113,15 @@ export default function AdminAcceptInvite() {
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
+              {password && (
+                <ul className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1 text-[10px] font-semibold">
+                  {policy.rules.map((r) => (
+                    <li key={r.key} className={r.passed ? "text-emerald-700" : "text-slate-400"}>
+                      {r.passed ? "✓" : "•"} {r.label}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
             <div>
