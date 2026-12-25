@@ -1,0 +1,13 @@
+# ADR-012: Centralized Deny-by-Default Authorization Policy Engine inside Modular Monolith
+
+- **Status:** Proposed (FEAT-005 Tasks `004`–`024`)
+- **Context:** Route modules currently combine inline `require_roles(...)` factories with ad-hoc `role != "ADMIN"` checks directly in FastAPI handlers. There is no unified permission identifier catalog, explicit deny precedence, persistent role-grant store, or structured authorization audit log, and several endpoints (`GET /tasks/{task_id}/invoice`, `POST /worker/jobs/{task_id}/dispute`) omit ownership/participant checks entirely.
+- **Decision:**
+  1. **Add Pure Bounded Context `backend/app/modules/authorization/`:** Define `PermissionAction`, `ResourceType`, `Permission`, versioned `RoleCatalog`, `ScopeType`, `ResourceFacts`, `AuthorizationPolicyEngine`, grant safety invariants, and repository `Protocol` contracts inside `app/modules/authorization/` with zero imports from `fastapi`, `starlette`, `pymongo`, `bson`, `app.routes`, or `app.infrastructure`. Keep `app/shared/context.py` minimal and free of domain entities.
+  2. **Deny-by-Default + Explicit Deny Precedence:** `AuthorizationPolicyEngine.evaluate(principal, permission, context, resource_facts)` denies by default, always blocks `Suspended`/`Disabled` principals, evaluates explicit `DENY` grants before any `ALLOW` grant, and checks relationship predicates (`is_owner`, `is_assigned_worker`, `is_task_participant`, `is_eligible_reviewer`) for resource-scoped actions.
+  3. **Authoritative Server Resolution & Versioned Cache Invalidation:** `PrincipalAuthorizationResolver` reads base roles/sub-roles from `users`, active time-bound grants/denies from `authz_role_grants`, and invalidates cached principal snapshots whenever `authz_policy_meta.version` changes (grants, revocations, role updates, or account suspension).
+- **Alternatives Considered:**
+  - Scattering ad-hoc `if` guards inside route files: rejected because permission drift and IDOR gaps already recurred across 12 route modules.
+  - Deploying an external policy daemon (OPA / SpiceDB) in FEAT-005: rejected as premature distributed complexity while IWS.LK remains a modular monolith prior to FEAT-024.
+- **Consequences & Limitations:** MongoDB must remain reachable during authorization grant writes and policy-version checks; static catalog definitions still deploy with backend code releases while dynamic user role grants/overrides persist cleanly in `authz_role_grants`.
+- **Reversal Conditions:** Pure protocol contracts (`RoleGrantRepository`, `AuthorizationAuditRepository`, `PolicyVersionRepository`) allow swapping MongoDB or extracting an authorization service cleanly in `FEAT-024`.
