@@ -4,6 +4,7 @@ import {
   ApiError,
   buildCredentialedHeaders,
   clearInMemoryAccessToken,
+  CSRF_COOKIE_NAME,
   executeCredentialedFetch,
   fetchWithTimeout,
   getInMemoryAccessToken,
@@ -71,20 +72,21 @@ test("fetchWithTimeout respects already-aborted and deferred external AbortSigna
 });
 
 test("buildCredentialedHeaders attaches X-CSRF-Token on mutating requests and holds tokens in memory only", () => {
+  assert.equal(CSRF_COOKIE_NAME, "iws_csrf");
   clearInMemoryAccessToken();
   setInMemoryAccessToken("mem-token-abc");
   assert.equal(getInMemoryAccessToken(), "mem-token-abc");
 
   const getHeaders = buildCredentialedHeaders({
     method: "GET",
-    cookieSource: "iws_csrf_token=csrf-xyz",
+    cookieSource: "iws_csrf=csrf-xyz",
   });
   assert.equal(getHeaders.Authorization, "Bearer mem-token-abc");
   assert.equal(getHeaders["X-CSRF-Token"], undefined);
 
   const postHeaders = buildCredentialedHeaders({
     method: "POST",
-    cookieSource: "iws_csrf_token=csrf-xyz",
+    cookieSource: "iws_csrf=csrf-xyz",
   });
   assert.equal(postHeaders["X-CSRF-Token"], "csrf-xyz");
   clearInMemoryAccessToken();
@@ -146,19 +148,19 @@ test("executeCredentialedFetch deduplicates concurrent 401 refreshes into a sing
         url: "http://api.test/client/dashboard",
         apiBaseUrl: "http://api.test",
         fetchImpl: mockFetch,
-        cookieSource: "iws_csrf_token=csrf-cookie-1",
+        cookieSource: "iws_csrf=csrf-cookie-1",
       }),
       executeCredentialedFetch({
         url: "http://api.test/client/tasks",
         apiBaseUrl: "http://api.test",
         fetchImpl: mockFetch,
-        cookieSource: "iws_csrf_token=csrf-cookie-1",
+        cookieSource: "iws_csrf=csrf-cookie-1",
       }),
       executeCredentialedFetch({
         url: "http://api.test/notifications",
         apiBaseUrl: "http://api.test",
         fetchImpl: mockFetch,
-        cookieSource: "iws_csrf_token=csrf-cookie-1",
+        cookieSource: "iws_csrf=csrf-cookie-1",
       }),
     ]);
 

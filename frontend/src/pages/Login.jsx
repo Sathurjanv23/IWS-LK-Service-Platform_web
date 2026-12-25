@@ -69,9 +69,7 @@ export default function Login() {
     clearSession(AUTH_STATES.EXPIRED, "", false);
   };
 
-  const saveAuth = (payload) => {
-    applyAuthPayload(payload);
-  };
+  const saveAuth = (payload) => applyAuthPayload(payload);
 
   const redirectByRole = (user) => {
     navigate(getDashboardPath(user), { replace: true });

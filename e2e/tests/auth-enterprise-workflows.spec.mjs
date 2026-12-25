@@ -44,7 +44,7 @@ test.describe("IWS.LK Enterprise Authentication E2E Suite (Real Backend & MongoD
     await page.fill("#reg-last-name", "Perera");
     await page.fill("#reg-email", email);
     await page.fill("#reg-phone", "0771234567");
-    await page.getByRole("button", { name: /Continue/i }).click();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
 
     await page.fill("#reg-password", password);
     await page.fill("#reg-confirm-password", password);
