@@ -40,7 +40,7 @@ from app.schemas.user_schema import (
 )
 from app.shared.errors import AuthenticationError, DuplicateResourceError, RateLimitError, ValidationError
 from app.utils import auth as auth_utils
-from app.utils.auth import get_current_user
+from app.utils.auth import get_current_user, require_recent_auth
 from app.utils.helpers import serialize_user
 from bson import ObjectId
 from bson.errors import InvalidId
@@ -212,7 +212,7 @@ def complete_passkey_registration(
 def remove_my_passkey(
     credential_id: str,
     request: Request,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_recent_auth()),
 ):
     """Revoke a caller-owned passkey while preventing removal of sole authentication factor."""
     db = _resolve_active_db()
