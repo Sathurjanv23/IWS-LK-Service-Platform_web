@@ -77,7 +77,7 @@ test.describe("IWS.LK Enterprise Authentication E2E Suite (Real Backend & MongoD
 
     // Sign out revokes backend session cleanly
     await page.getByRole("button", { name: "User profile menu" }).click();
-    await page.getByRole("button", { name: /Sign Out/i }).click();
+    await page.getByRole("button", { name: "Sign Out", exact: true }).click();
     await expect(page).toHaveURL(/\/login$/);
 
     await page.goto("/client-dashboard");
@@ -176,7 +176,7 @@ test.describe("IWS.LK Enterprise Authentication E2E Suite (Real Backend & MongoD
 
     // Sign out and sign back in solely via passkey hardware assertion
     await page.getByRole("button", { name: "User profile menu" }).click();
-    await page.getByRole("button", { name: /Sign Out/i }).click();
+    await page.getByRole("button", { name: "Sign Out", exact: true }).click();
     await expect(page).toHaveURL(/\/login$/);
 
     await page.getByRole("button", { name: /Sign in with Passkey/i }).click();

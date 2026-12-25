@@ -183,16 +183,25 @@ jobs:
           WEBAUTHN_RP_ID: localhost
           ALLOWED_ORIGINS: http://localhost:4173,http://127.0.0.1:4173,http://localhost:5173,http://127.0.0.1:5173
           WEBAUTHN_ORIGINS: http://localhost:4173,http://127.0.0.1:4173,http://localhost:5173,http://127.0.0.1:5173
+          SMTP_HOST: 127.0.0.1
+          SMTP_PORT: "1025"
+          SMTP_USE_TLS: "false"
+          SMTP_USE_SSL: "false"
+          SMTP_USERNAME: ci-e2e@iws.lk
+          SMTP_PASSWORD: dev-only-e2e-smtp-placeholder
+          SMTP_FROM_EMAIL: ci-e2e@iws.lk
           AUTH_RATE_LIMIT_LOGIN_IP: "100"
           AUTH_RATE_LIMIT_PASSKEY_IP: "100"
         run: |
           set -euo pipefail
           pip install -r backend/requirements.txt
+          python e2e/helpers/smtpSink.py --host 127.0.0.1 --port 1025 </dev/null >/tmp/smtp-e2e.log 2>&1 &
+          SPID=$!
           (cd backend && python -m uvicorn main:app --host 0.0.0.0 --port 8000) </dev/null >/tmp/backend-e2e.log 2>&1 &
           BPID=$!
           (cd frontend && npm run preview -- --host 0.0.0.0 --port 4173) </dev/null >/tmp/frontend-e2e.log 2>&1 &
           FPID=$!
-          trap 'RC=$?; if [ $RC -ne 0 ]; then echo "=== BACKEND E2E LOG ==="; cat /tmp/backend-e2e.log || true; echo "=== FRONTEND E2E LOG ==="; cat /tmp/frontend-e2e.log || true; fi; kill $BPID $FPID 2>/dev/null || true' EXIT
+          trap 'RC=$?; if [ $RC -ne 0 ]; then echo "=== BACKEND E2E LOG ==="; cat /tmp/backend-e2e.log || true; echo "=== FRONTEND E2E LOG ==="; cat /tmp/frontend-e2e.log || true; echo "=== SMTP SINK LOG ==="; cat /tmp/smtp-e2e.log || true; fi; kill $SPID $BPID $FPID 2>/dev/null || true' EXIT
           for i in $(seq 1 45); do
             if curl -fsS http://localhost:8000/health/live >/dev/null && curl -fsS http://localhost:4173 >/dev/null; then
               echo "Backend and frontend E2E servers ready."
