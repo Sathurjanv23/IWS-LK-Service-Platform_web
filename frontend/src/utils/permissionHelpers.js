@@ -210,6 +210,15 @@ export function resolveDashboardPathFromAuth({ user = null, permissionSnapshot =
   return "/tasks";
 }
 
+export function isValidPermissionSnapshotPayload(payload) {
+  return Boolean(
+    payload &&
+      typeof payload === "object" &&
+      Array.isArray(payload.permissions) &&
+      Array.isArray(payload.roles)
+  );
+}
+
 export function isStepUpReauthError(error) {
   const status = Number(error?.status || 0);
   const message = String(error?.message || error?.detail || "").toLowerCase();
@@ -221,4 +230,176 @@ export function isStepUpReauthError(error) {
       message.includes("reauthenticate") ||
       message.includes("fresh mfa"))
   );
+}
+
+export function evaluatePermissionGate({
+  permissionSnapshot = EMPTY_PERMISSION_SNAPSHOT,
+  permissionsLoaded = false,
+  user = null,
+  permission = null,
+  anyPermissions = null,
+  allPermissions = null,
+  allowedRoles = null,
+} = {}) {
+  const requiredLabel =
+    permission ||
+    (Array.isArray(anyPermissions) && anyPermissions.length > 0
+      ? anyPermissions.join(" | ")
+      : Array.isArray(allPermissions) && allPermissions.length > 0
+      ? allPermissions.join(" + ")
+      : null);
+
+  if (Array.isArray(allowedRoles) && allowedRoles.length > 0) {
+    if (!hasAllowedRole(permissionSnapshot, allowedRoles, user)) {
+      return {
+        allowed: false,
+        reason: "role_mismatch",
+        requiredPermission: requiredLabel,
+      };
+    }
+  }
+
+  if (permissionsLoaded) {
+    if (permission && !hasPermission(permissionSnapshot, permission)) {
+      return {
+        allowed: false,
+        reason: "missing_permission",
+        requiredPermission: permission,
+      };
+    }
+    if (
+      Array.isArray(anyPermissions) &&
+      anyPermissions.length > 0 &&
+      !hasAnyPermission(permissionSnapshot, anyPermissions)
+    ) {
+      return {
+        allowed: false,
+        reason: "missing_permission",
+        requiredPermission: anyPermissions.join(" | "),
+      };
+    }
+    if (
+      Array.isArray(allPermissions) &&
+      allPermissions.length > 0 &&
+      !hasAllPermissions(permissionSnapshot, allPermissions)
+    ) {
+      return {
+        allowed: false,
+        reason: "missing_permission",
+        requiredPermission: allPermissions.join(" + "),
+      };
+    }
+  }
+
+  return { allowed: true, reason: null, requiredPermission: requiredLabel };
+}
+
+export function getAuthorizedNavItems({
+  permissionSnapshot = EMPTY_PERMISSION_SNAPSHOT,
+  permissionsLoaded = false,
+  user = null,
+} = {}) {
+  const effectiveRoles = resolveEffectiveRoles(permissionSnapshot, user);
+  const isAdmin =
+    Boolean(permissionSnapshot?.isAdmin) || effectiveRoles.some(isAdminRole);
+  const isClient =
+    effectiveRoles.some(isClientEquivalentRole) ||
+    (!isAdmin &&
+      hasPermission(permissionSnapshot, PERMISSIONS.CLIENT_DASHBOARD_READ));
+  const isWorker =
+    effectiveRoles.includes("WORKER") ||
+    (!isAdmin &&
+      hasPermission(permissionSnapshot, PERMISSIONS.WORKER_DASHBOARD_READ));
+
+  let candidates;
+  if (isAdmin) {
+    candidates = [
+      {
+        to: "/admin-dashboard",
+        labelKey: "adminDashboard",
+        icon: "dashboard",
+        permission: PERMISSIONS.ADMIN_DASHBOARD_READ,
+      },
+      {
+        to: "/tasks",
+        labelKey: "tasks",
+        icon: "briefcase",
+        permission: PERMISSIONS.TASK_LIST,
+      },
+      {
+        to: "/profile",
+        labelKey: "profile",
+        icon: "user",
+        permission: PERMISSIONS.PROFILE_READ,
+      },
+    ];
+  } else if (isClient) {
+    candidates = [
+      {
+        to: "/client-dashboard",
+        labelKey: "dashboard",
+        icon: "dashboard",
+        permission: PERMISSIONS.CLIENT_DASHBOARD_READ,
+      },
+      {
+        to: "/post-task",
+        labelKey: "postTask",
+        icon: "plus",
+        permission: PERMISSIONS.TASK_CREATE,
+      },
+      {
+        to: "/my-jobs",
+        labelKey: "myJobs",
+        icon: "briefcase",
+        permission: PERMISSIONS.CLIENT_DASHBOARD_READ,
+      },
+      {
+        to: "/profile",
+        labelKey: "profile",
+        icon: "user",
+        permission: PERMISSIONS.PROFILE_READ,
+      },
+    ];
+  } else if (isWorker) {
+    candidates = [
+      {
+        to: "/worker-dashboard",
+        labelKey: "dashboard",
+        icon: "dashboard",
+        permission: PERMISSIONS.WORKER_DASHBOARD_READ,
+      },
+      {
+        to: "/tasks",
+        labelKey: "tasks",
+        icon: "briefcase",
+        permission: PERMISSIONS.TASK_LIST,
+      },
+      {
+        to: "/my-jobs",
+        labelKey: "myJobs",
+        icon: "briefcase",
+        permission: PERMISSIONS.WORKER_DASHBOARD_READ,
+      },
+      {
+        to: "/profile",
+        labelKey: "profile",
+        icon: "user",
+        permission: PERMISSIONS.PROFILE_READ,
+      },
+    ];
+  } else {
+    candidates = [
+      {
+        to: "/tasks",
+        labelKey: "tasks",
+        icon: "briefcase",
+        permission: PERMISSIONS.TASK_LIST,
+      },
+    ];
+  }
+
+  return candidates.filter((item) => {
+    if (!permissionsLoaded) return true;
+    return hasPermission(permissionSnapshot, item.permission);
+  });
 }

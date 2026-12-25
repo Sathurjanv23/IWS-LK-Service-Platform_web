@@ -19,8 +19,13 @@ import {
 } from "lucide-react";
 import { useLanguage } from "../context/useLanguage";
 import { useAuth } from "../context/useAuth";
-import { getDashboardPath } from "../context/authStateHelpers";
 import { getNotifications, markNotificationRead } from "../services/api";
+import {
+  PERMISSIONS,
+  getAuthorizedNavItems,
+  resolveDashboardPathFromAuth,
+} from "../utils/permissionHelpers";
+import PermissionGate from "./auth/PermissionGate";
 
 function formatSentenceCase(str) {
   if (!str) return "";
@@ -37,7 +42,7 @@ export default function Navbar() {
   const navigate = useNavigate();
   const location = useLocation();
   const { t, language, setLanguage } = useLanguage();
-  const { user, role, isAuthenticated, logout } = useAuth();
+  const { user, role, isAuthenticated, logout, permissionSnapshot, permissionsLoaded } = useAuth();
 
   // Dropdown States
   const [langMenuOpen, setLangMenuOpen] = useState(false);
@@ -164,37 +169,23 @@ export default function Navbar() {
   const displayRole = formatSentenceCase(role || "Member");
   const avatarInitial = userFirstName.charAt(0).toUpperCase() || "U";
 
-  // Role-Aware Desktop Navigation Items
-  const getNavLinks = () => {
-    if (role === "CLIENT") {
-      return [
-        { to: "/client-dashboard", label: t("dashboard"), icon: <LayoutDashboard className="w-4 h-4" /> },
-        { to: "/post-task", label: t("postTask"), icon: <PlusCircle className="w-4 h-4" /> },
-        { to: "/my-jobs", label: t("myJobs"), icon: <Briefcase className="w-4 h-4" /> },
-        { to: "/profile", label: t("profile"), icon: <User className="w-4 h-4" /> },
-      ];
-    }
-    if (role === "WORKER") {
-      return [
-        { to: "/worker-dashboard", label: t("dashboard"), icon: <LayoutDashboard className="w-4 h-4" /> },
-        { to: "/tasks", label: t("tasks"), icon: <Briefcase className="w-4 h-4" /> },
-        { to: "/my-jobs", label: t("myJobs"), icon: <Briefcase className="w-4 h-4" /> },
-        { to: "/profile", label: t("profile"), icon: <User className="w-4 h-4" /> },
-      ];
-    }
-    if (role === "ADMIN") {
-      return [
-        { to: "/admin-dashboard", label: t("adminDashboard"), icon: <LayoutDashboard className="w-4 h-4" /> },
-        { to: "/tasks", label: t("tasks"), icon: <Briefcase className="w-4 h-4" /> },
-        { to: "/profile", label: t("profile"), icon: <User className="w-4 h-4" /> },
-      ];
-    }
-    return [
-      { to: "/tasks", label: t("tasks"), icon: <Briefcase className="w-4 h-4" /> },
-    ];
+  // Role & Permission-Aware Desktop Navigation Items
+  const navIconMap = {
+    dashboard: <LayoutDashboard className="w-4 h-4" />,
+    plus: <PlusCircle className="w-4 h-4" />,
+    briefcase: <Briefcase className="w-4 h-4" />,
+    user: <User className="w-4 h-4" />,
   };
 
-  const navLinks = getNavLinks();
+  const navLinks = getAuthorizedNavItems({
+    permissionSnapshot,
+    permissionsLoaded,
+    user,
+  }).map((item) => ({
+    to: item.to,
+    label: t(item.labelKey),
+    icon: navIconMap[item.icon] || <Briefcase className="w-4 h-4" />,
+  }));
 
   return (
     <header className="sticky top-0 z-40 h-[70px] bg-[#0F566B] text-white border-b border-white/10 shadow-sm transition-all duration-200">
@@ -203,7 +194,11 @@ export default function Navbar() {
         {/* 1. BRAND AREA */}
         <div className="flex items-center gap-6">
           <Link
-            to={isAuthenticated && user ? getDashboardPath(user) : "/login"}
+            to={
+              isAuthenticated && user
+                ? resolveDashboardPathFromAuth({ user, permissionSnapshot })
+                : "/login"
+            }
             className="flex items-center gap-2 group focus:outline-none focus-visible:ring-2 focus-visible:ring-white/50 rounded-xl"
             aria-label="IWS.LK Homepage"
           >
@@ -417,14 +412,19 @@ export default function Navbar() {
                     <span>{t("accountSecurityTab") || "Account Settings"}</span>
                   </Link>
 
-                  <Link
-                    to="/emergency-help"
-                    onClick={() => setUserMenuOpen(false)}
-                    className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition"
+                  <PermissionGate
+                    allowedRoles={["CLIENT", "ADMIN"]}
+                    permission={PERMISSIONS.RECOMMENDATION_READ}
                   >
-                    <HelpCircle className="w-4 h-4 text-slate-400" />
-                    <span>Help &amp; Emergency SOS</span>
-                  </Link>
+                    <Link
+                      to="/emergency-help"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition"
+                    >
+                      <HelpCircle className="w-4 h-4 text-slate-400" />
+                      <span>Help &amp; Emergency SOS</span>
+                    </Link>
+                  </PermissionGate>
 
                   <div className="pt-1 border-t border-slate-100">
                     <button
