@@ -28,7 +28,7 @@ from app.modules.authorization.scope import (
 from app.shared.errors import AuthorizationError, ValidationError
 
 
-def _as_utc(value: datetime) -> datetime:
+def normalize_utc_timestamp(value: datetime) -> datetime:
     """Normalize naive datetimes to UTC so time comparisons never raise TypeError."""
     if value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc)
@@ -83,10 +83,10 @@ class ExplicitGrantRule:
         """Return ``True`` only when the grant has not been revoked and covers ``now``."""
         if self.revoked_at is not None:
             return False
-        current = _as_utc(now)
-        if self.effective_from is not None and current < _as_utc(self.effective_from):
+        current = normalize_utc_timestamp(now)
+        if self.effective_from is not None and current < normalize_utc_timestamp(self.effective_from):
             return False
-        if self.expires_at is not None and current >= _as_utc(self.expires_at):
+        if self.expires_at is not None and current >= normalize_utc_timestamp(self.expires_at):
             return False
         return True
 
