@@ -16,7 +16,21 @@ class ActorContext:
     role: str
     email: Optional[str] = None
     status: str = "Active"
+    admin_role: Optional[str] = None
+    roles: tuple[str, ...] = ()
+    permissions: tuple[str, ...] = ()
+    policy_version: int = 1
+    recent_auth_verified: bool = False
 
     @property
     def is_admin(self) -> bool:
-        return self.role.upper() in ("ADMIN", "SUPER_ADMIN")
+        admin_roles = {"ADMIN", "SUPER_ADMIN", "SUPPORT_ADMIN", "VERIFICATION_ADMIN"}
+        if any(r.upper() in admin_roles for r in self.roles):
+            return True
+        if self.admin_role and self.admin_role.upper() in admin_roles:
+            return True
+        return self.role.upper() in admin_roles
+
+    def has_permission(self, permission: str) -> bool:
+        """Return ``True`` when the actor holds the resolved canonical permission."""
+        return permission in self.permissions
