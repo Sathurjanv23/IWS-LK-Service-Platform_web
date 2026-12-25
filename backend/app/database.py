@@ -30,8 +30,11 @@ tokens_collection         = db["tokens"]
 invoices_collection       = db["invoices"]
 job_otp_collection        = db["job_otps"]
 ai_predictions_collection = db["ai_predictions"]
-emergency_collection      = db["emergency_requests"]
-audit_collection          = db["audit_log"]
+emergency_collection         = db["emergency_requests"]
+audit_collection             = db["audit_log"]
+authz_role_grants_collection = db["authz_role_grants"]
+authz_audit_logs_collection  = db["authz_audit_logs"]
+authz_policy_meta_collection = db["authz_policy_meta"]
 
 
 def create_indexes():

@@ -159,9 +159,42 @@ def ensure_indexes(db: Database) -> None:
         db["files"].create_index([("owner_id", ASCENDING)])
         db["files"].create_index([("task_id", ASCENDING)])
 
+        _ensure_authorization_indexes(db)
+
         logger.info("MongoDB indexes created/verified successfully.")
     except OperationFailure as exc:
         logger.warning("Index creation warning (may already exist): %s", exc)
     except Exception as exc:
         logger.error("Failed to create indexes: %s", exc)
         raise
+
+
+def _ensure_authorization_indexes(db: Database) -> None:
+    """Register additive indexes for authorization grants, audit events, and policy meta."""
+    db["authz_role_grants"].create_index([("grant_id", ASCENDING)], unique=True)
+    db["authz_role_grants"].create_index(
+        [("active_grant_key", ASCENDING)],
+        unique=True,
+        sparse=True,
+    )
+    db["authz_role_grants"].create_index(
+        [("user_id", ASCENDING), ("revoked_at", ASCENDING), ("expires_at", ASCENDING)]
+    )
+    db["authz_role_grants"].create_index([("role_id", ASCENDING), ("revoked_at", ASCENDING)])
+
+    db["authz_audit_logs"].create_index([("event_id", ASCENDING)], unique=True)
+    db["authz_audit_logs"].create_index(
+        [("actor_user_id", ASCENDING), ("occurred_at", DESCENDING)]
+    )
+    db["authz_audit_logs"].create_index(
+        [("target_user_id", ASCENDING), ("occurred_at", DESCENDING)]
+    )
+    db["authz_audit_logs"].create_index(
+        [("decision_outcome", ASCENDING), ("occurred_at", DESCENDING)]
+    )
+    db["authz_audit_logs"].create_index(
+        [("correlation_id", ASCENDING), ("occurred_at", DESCENDING)]
+    )
+    db["authz_audit_logs"].create_index([("expires_at", ASCENDING)], expireAfterSeconds=0)
+
+    db["authz_policy_meta"].create_index([("meta_key", ASCENDING)], unique=True)
