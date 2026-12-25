@@ -1,0 +1,224 @@
+/**
+ * Pure frontend permission helpers synchronized with backend /auth/me/permissions.
+ */
+
+export const PERMISSIONS = Object.freeze({
+  PROFILE_READ: "profile:read",
+  PROFILE_UPDATE: "profile:update",
+  PROFILE_MANAGE: "profile:manage",
+  WORKER_PROFILE_READ: "worker_profile:read",
+  WORKER_PROFILE_UPDATE: "worker_profile:update",
+  WORKER_PROFILE_VERIFY: "worker_profile:verify",
+  WORKER_DASHBOARD_READ: "worker_dashboard:read",
+  CLIENT_DASHBOARD_READ: "client_dashboard:read",
+  TASK_LIST: "task:list",
+  TASK_READ: "task:read",
+  TASK_CREATE: "task:create",
+  TASK_UPDATE: "task:update",
+  TASK_DELETE: "task:delete",
+  TASK_CANCEL: "task:cancel",
+  TASK_MANAGE: "task:manage",
+  TASK_COMPLETE: "task:complete",
+  TASK_ACCEPT: "task:accept",
+  TASK_OTP_CREATE: "task_otp:create",
+  TASK_OTP_VERIFY: "task_otp:verify",
+  DISPUTE_CREATE: "dispute:create",
+  DISPUTE_READ: "dispute:read",
+  DISPUTE_MANAGE: "dispute:manage",
+  APPLICATION_LIST: "application:list",
+  APPLICATION_APPLY: "application:apply",
+  APPLICATION_ACCEPT: "application:accept",
+  APPLICATION_REJECT: "application:reject",
+  REVIEW_CREATE: "review:create",
+  REVIEW_READ: "review:read",
+  REVIEW_LIST: "review:list",
+  INVOICE_READ: "invoice:read",
+  CHAT_READ: "chat:read",
+  CHAT_CREATE: "chat:create",
+  CHAT_MANAGE: "chat:manage",
+  NOTIFICATION_READ: "notification:read",
+  NOTIFICATION_UPDATE: "notification:update",
+  FILE_READ: "file:read",
+  FILE_UPLOAD: "file:upload",
+  FILE_DELETE: "file:delete",
+  AI_INSIGHT_READ: "ai_insight:read",
+  AI_INSIGHT_CREATE: "ai_insight:create",
+  RECOMMENDATION_READ: "recommendation:read",
+  USER_ACCOUNT_LIST: "user_account:list",
+  USER_ACCOUNT_READ: "user_account:read",
+  USER_ACCOUNT_SUSPEND: "user_account:suspend",
+  USER_ACCOUNT_ACTIVATE: "user_account:activate",
+  ADMIN_DASHBOARD_READ: "admin_dashboard:read",
+  ADMIN_ACCOUNT_LIST: "admin_account:list",
+  ADMIN_ACCOUNT_CREATE: "admin_account:create",
+  ADMIN_ACCOUNT_UPDATE: "admin_account:update",
+  ADMIN_ACCOUNT_SUSPEND: "admin_account:suspend",
+  ADMIN_ACCOUNT_ACTIVATE: "admin_account:activate",
+  AUTHZ_POLICY_READ: "authz_policy:read",
+  AUTHZ_POLICY_GRANT: "authz_policy:grant",
+  AUTHZ_POLICY_REVOKE: "authz_policy:revoke",
+  AUTHZ_POLICY_MANAGE: "authz_policy:manage",
+  AUDIT_LOG_READ: "audit_log:read",
+  SECURITY_AUDIT_READ: "security_audit:read",
+  SYSTEM_DIAGNOSTIC_READ: "system_diagnostic:read",
+});
+
+export const ADMIN_ROLE_IDS = Object.freeze([
+  "VERIFICATION_ADMIN",
+  "SUPPORT_ADMIN",
+  "ADMIN",
+  "SUPER_ADMIN",
+]);
+
+export const CLIENT_EQUIVALENT_ROLES = Object.freeze(["CLIENT", "BUSINESS"]);
+
+export const EMPTY_PERMISSION_SNAPSHOT = Object.freeze({
+  userId: null,
+  roles: Object.freeze([]),
+  permissions: Object.freeze([]),
+  isAdmin: false,
+  catalogVersion: null,
+  policyVersion: 0,
+  scopedGrants: Object.freeze([]),
+});
+
+function normalizeUniqueStrings(values, transform = (v) => v) {
+  if (!Array.isArray(values)) return Object.freeze([]);
+  const seen = new Set();
+  const out = [];
+  for (const item of values) {
+    const normalized = transform(String(item || "").trim());
+    if (normalized && !seen.has(normalized)) {
+      seen.add(normalized);
+      out.push(normalized);
+    }
+  }
+  return Object.freeze(out);
+}
+
+export function normalizePermissionSnapshot(payload) {
+  if (!payload || typeof payload !== "object") {
+    return EMPTY_PERMISSION_SNAPSHOT;
+  }
+  const userId = payload.user_id ?? payload.userId ?? null;
+  const roles = normalizeUniqueStrings(payload.roles, (v) => v.toUpperCase());
+  const permissions = normalizeUniqueStrings(payload.permissions, (v) => v.toLowerCase());
+  const isAdmin = Boolean(payload.is_admin ?? payload.isAdmin ?? roles.some(isAdminRole));
+  const catalogVersion = payload.catalog_version ?? payload.catalogVersion ?? null;
+  const rawVersion = Number(payload.policy_version ?? payload.policyVersion ?? 0);
+  const policyVersion = Number.isFinite(rawVersion) && rawVersion >= 0 ? rawVersion : 0;
+  const rawGrants = payload.scoped_grants ?? payload.scopedGrants;
+  const scopedGrants = Array.isArray(rawGrants) ? Object.freeze([...rawGrants]) : Object.freeze([]);
+
+  return Object.freeze({
+    userId: userId ? String(userId) : null,
+    roles,
+    permissions,
+    isAdmin,
+    catalogVersion: catalogVersion ? String(catalogVersion) : null,
+    policyVersion,
+    scopedGrants,
+  });
+}
+
+export function isAdminRole(role) {
+  if (!role) return false;
+  return ADMIN_ROLE_IDS.includes(String(role).trim().toUpperCase());
+}
+
+export function isClientEquivalentRole(role) {
+  if (!role) return false;
+  return CLIENT_EQUIVALENT_ROLES.includes(String(role).trim().toUpperCase());
+}
+
+export function resolveEffectiveRoles(snapshot, user) {
+  if (snapshot?.roles?.length > 0) {
+    return snapshot.roles;
+  }
+  const roles = [];
+  if (user?.role) {
+    roles.push(String(user.role).trim().toUpperCase());
+  }
+  if (user?.admin_role) {
+    const adminSubrole = String(user.admin_role).trim().toUpperCase();
+    if (adminSubrole && !roles.includes(adminSubrole)) {
+      roles.push(adminSubrole);
+    }
+  }
+  return Object.freeze(roles);
+}
+
+export function hasPermission(snapshot, permission) {
+  if (!permission) return true;
+  const normalized = String(permission).trim().toLowerCase();
+  if (!normalized || !Array.isArray(snapshot?.permissions)) return false;
+  return snapshot.permissions.includes(normalized);
+}
+
+export function hasAnyPermission(snapshot, requiredPermissions) {
+  if (!Array.isArray(requiredPermissions) || requiredPermissions.length === 0) {
+    return true;
+  }
+  return requiredPermissions.some((perm) => hasPermission(snapshot, perm));
+}
+
+export function hasAllPermissions(snapshot, requiredPermissions) {
+  if (!Array.isArray(requiredPermissions) || requiredPermissions.length === 0) {
+    return true;
+  }
+  return requiredPermissions.every((perm) => hasPermission(snapshot, perm));
+}
+
+export function hasAllowedRole(snapshot, allowedRoles, user) {
+  if (!Array.isArray(allowedRoles) || allowedRoles.length === 0) {
+    return true;
+  }
+  const normalizedAllowed = new Set(allowedRoles.map((r) => String(r).trim().toUpperCase()));
+  if (normalizedAllowed.has("CLIENT")) {
+    normalizedAllowed.add("BUSINESS");
+  }
+  if (normalizedAllowed.has("ADMIN")) {
+    for (const adm of ADMIN_ROLE_IDS) {
+      normalizedAllowed.add(adm);
+    }
+  }
+  const effectiveRoles = resolveEffectiveRoles(snapshot, user);
+  return effectiveRoles.some((r) => normalizedAllowed.has(r));
+}
+
+export function resolveDashboardPathFromAuth({ user = null, permissionSnapshot = null } = {}) {
+  const effectiveRoles = resolveEffectiveRoles(permissionSnapshot, user);
+  if (
+    permissionSnapshot?.isAdmin ||
+    hasPermission(permissionSnapshot, PERMISSIONS.ADMIN_DASHBOARD_READ) ||
+    effectiveRoles.some(isAdminRole)
+  ) {
+    return "/admin-dashboard";
+  }
+  if (
+    hasPermission(permissionSnapshot, PERMISSIONS.CLIENT_DASHBOARD_READ) ||
+    effectiveRoles.some(isClientEquivalentRole)
+  ) {
+    return "/client-dashboard";
+  }
+  if (
+    hasPermission(permissionSnapshot, PERMISSIONS.WORKER_DASHBOARD_READ) ||
+    effectiveRoles.includes("WORKER")
+  ) {
+    return "/worker-dashboard";
+  }
+  return "/tasks";
+}
+
+export function isStepUpReauthError(error) {
+  const status = Number(error?.status || 0);
+  const message = String(error?.message || error?.detail || "").toLowerCase();
+  return (
+    status === 403 &&
+    (message.includes("recent authentication") ||
+      message.includes("step-up") ||
+      message.includes("re-authenticate") ||
+      message.includes("reauthenticate") ||
+      message.includes("fresh mfa"))
+  );
+}

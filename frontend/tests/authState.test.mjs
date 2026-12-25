@@ -50,7 +50,10 @@ test("deriveAuthOutcomeFromError distinguishes unverified, suspended, and expire
 test("role normalization, dashboard routing, and CSRF cookie extraction stay deterministic", () => {
   assert.equal(getUserRole({ role: " worker " }), "WORKER");
   assert.equal(getDashboardPath({ role: "ADMIN" }), "/admin-dashboard");
+  assert.equal(getDashboardPath({ role: "SUPER_ADMIN" }), "/admin-dashboard");
+  assert.equal(getDashboardPath({ role: "SUPPORT_ADMIN" }), "/admin-dashboard");
   assert.equal(getDashboardPath({ role: "CLIENT" }), "/client-dashboard");
+  assert.equal(getDashboardPath({ role: "BUSINESS" }), "/client-dashboard");
   assert.equal(getDashboardPath({ role: "WORKER" }), "/worker-dashboard");
   assert.equal(
     readCookieValue("iws_csrf_token", "foo=bar; iws_csrf_token=csrf%2Dabc%2D123; baz=1"),

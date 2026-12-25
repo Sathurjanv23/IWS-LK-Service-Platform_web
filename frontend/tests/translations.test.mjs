@@ -17,6 +17,12 @@ const REQUIRED_KEYS = [
   "mfaStepRequiredNotice",
   "signInWithPasskey",
   "securitySettingsTitle",
+  "accessDeniedTitle",
+  "accessDeniedReturnDashboard",
+  "authzTabTitle",
+  "authzGrantAction",
+  "authzRevokeAction",
+  "authzStepUpRequired",
 ];
 
 test("trilingual dictionary defines English, Tamil, and Sinhala languages", () => {

@@ -2,10 +2,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   clearAuth,
   getCurrentUser,
+  getMyPermissions,
   logoutSession,
   registerSessionTransportHandlers,
   setInMemoryAccessToken,
 } from "../services/api";
+import {
+  EMPTY_PERMISSION_SNAPSHOT,
+  hasAllPermissions,
+  hasAnyPermission,
+  hasPermission,
+  isAdminRole,
+  normalizePermissionSnapshot,
+  resolveEffectiveRoles,
+} from "../utils/permissionHelpers";
 import {
   AUTH_STATES,
   deriveAuthOutcomeFromError,
@@ -22,6 +32,8 @@ export function AuthProvider({ children }) {
   const [mfaChallenge, setMfaChallenge] = useState(null);
   const [pendingEmail, setPendingEmail] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
+  const [permissionSnapshot, setPermissionSnapshot] = useState(EMPTY_PERMISSION_SNAPSHOT);
+  const [permissionsLoaded, setPermissionsLoaded] = useState(false);
 
   const channelRef = useRef(null);
 
@@ -40,6 +52,8 @@ export function AuthProvider({ children }) {
       clearAuth();
       setUser(null);
       setMfaChallenge(null);
+      setPermissionSnapshot(EMPTY_PERMISSION_SNAPSHOT);
+      setPermissionsLoaded(false);
       setStatusMessage(reason);
       setStatus(nextStatus);
 
@@ -50,11 +64,44 @@ export function AuthProvider({ children }) {
     [postCrossTab]
   );
 
+  const refreshPermissions = useCallback(
+    async ({ broadcast = false } = {}) => {
+      try {
+        const payload = await getMyPermissions();
+        const normalized = normalizePermissionSnapshot(payload);
+        setPermissionSnapshot(normalized);
+        setPermissionsLoaded(true);
+        if (broadcast) {
+          postCrossTab({
+            type: "permissions-updated",
+            policyVersion: normalized.policyVersion,
+          });
+        }
+        return normalized;
+      } catch (error) {
+        const statusCode = Number(error?.status || 0);
+        if (statusCode === 401 || statusCode === 403) {
+          const outcome = deriveAuthOutcomeFromError(error);
+          if (outcome.status === AUTH_STATES.SUSPENDED) {
+            clearSession(AUTH_STATES.SUSPENDED, outcome.detail, false);
+          } else {
+            setPermissionSnapshot(EMPTY_PERMISSION_SNAPSHOT);
+            setPermissionsLoaded(false);
+          }
+        }
+        return null;
+      }
+    },
+    [clearSession, postCrossTab]
+  );
+
   const applyAuthPayload = useCallback(
     (payload, { broadcast = true } = {}) => {
       if (payload?.mfa_required) {
         setInMemoryAccessToken(null);
         setUser(null);
+        setPermissionSnapshot(EMPTY_PERMISSION_SNAPSHOT);
+        setPermissionsLoaded(false);
         setMfaChallenge({
           mfaToken: payload.mfa_token,
           methods: Array.isArray(payload.methods) ? payload.methods : [],
@@ -87,6 +134,14 @@ export function AuthProvider({ children }) {
         setPendingEmail("");
         setStatusMessage("");
         setStatus(AUTH_STATES.AUTHENTICATED);
+        if (payload?.permissions_snapshot || payload?.permissions) {
+          setPermissionSnapshot(
+            normalizePermissionSnapshot(payload.permissions_snapshot || payload)
+          );
+          setPermissionsLoaded(true);
+        } else {
+          void refreshPermissions({ broadcast: false });
+        }
         if (broadcast) {
           postCrossTab({ type: "session-updated" });
         }
@@ -96,7 +151,7 @@ export function AuthProvider({ children }) {
       clearSession(AUTH_STATES.EXPIRED, "", false);
       return AUTH_STATES.EXPIRED;
     },
-    [clearSession, postCrossTab]
+    [clearSession, postCrossTab, refreshPermissions]
   );
 
   const updateUser = useCallback((partialOrUpdater) => {
@@ -129,7 +184,11 @@ export function AuthProvider({ children }) {
     try {
       const mePayload = await getCurrentUser();
       if (mePayload && getUserRole(mePayload)) {
-        return applyAuthPayload({ user: mePayload }, { broadcast: false });
+        const nextState = applyAuthPayload({ user: mePayload }, { broadcast: false });
+        if (nextState === AUTH_STATES.AUTHENTICATED) {
+          await refreshPermissions({ broadcast: false });
+        }
+        return nextState;
       }
       clearSession(AUTH_STATES.EXPIRED, "", false);
       return AUTH_STATES.EXPIRED;
@@ -138,7 +197,7 @@ export function AuthProvider({ children }) {
       clearSession(outcome.status, outcome.detail, false);
       return outcome.status;
     }
-  }, [applyAuthPayload, clearSession]);
+  }, [applyAuthPayload, clearSession, refreshPermissions]);
 
   const logout = useCallback(async () => {
     try {
@@ -160,6 +219,8 @@ export function AuthProvider({ children }) {
         clearAuth();
         setUser(null);
         setMfaChallenge(null);
+        setPermissionSnapshot(EMPTY_PERMISSION_SNAPSHOT);
+        setPermissionsLoaded(false);
         setStatus(AUTH_STATES.EXPIRED);
       },
     });
@@ -179,6 +240,8 @@ export function AuthProvider({ children }) {
           clearSession(msg.nextStatus || AUTH_STATES.EXPIRED, msg.reason || "", false);
         } else if (msg.type === "session-updated") {
           void bootstrapSession();
+        } else if (msg.type === "permissions-updated") {
+          void refreshPermissions({ broadcast: false });
         }
       };
     }
@@ -191,9 +254,29 @@ export function AuthProvider({ children }) {
         channelRef.current = null;
       }
     };
-  }, [applyAuthPayload, bootstrapSession, clearSession]);
+  }, [applyAuthPayload, bootstrapSession, clearSession, refreshPermissions]);
 
   const role = useMemo(() => getUserRole(user), [user]);
+  const roles = useMemo(
+    () => resolveEffectiveRoles(permissionSnapshot, user),
+    [permissionSnapshot, user]
+  );
+  const isAdmin = useMemo(
+    () => Boolean(permissionSnapshot.isAdmin || isAdminRole(role)),
+    [permissionSnapshot.isAdmin, role]
+  );
+  const can = useCallback(
+    (permission) => hasPermission(permissionSnapshot, permission),
+    [permissionSnapshot]
+  );
+  const canAny = useCallback(
+    (requiredPermissions) => hasAnyPermission(permissionSnapshot, requiredPermissions),
+    [permissionSnapshot]
+  );
+  const canAll = useCallback(
+    (requiredPermissions) => hasAllPermissions(permissionSnapshot, requiredPermissions),
+    [permissionSnapshot]
+  );
   const isAuthenticated = status === AUTH_STATES.AUTHENTICATED && Boolean(user && role);
 
   const value = useMemo(
@@ -201,34 +284,53 @@ export function AuthProvider({ children }) {
       status,
       user,
       role,
+      roles,
+      isAdmin,
+      permissions: permissionSnapshot.permissions,
+      policyVersion: permissionSnapshot.policyVersion,
+      scopedGrants: permissionSnapshot.scopedGrants,
+      permissionSnapshot,
+      permissionsLoaded,
       isAuthenticated,
       isLoading: status === AUTH_STATES.UNKNOWN || status === AUTH_STATES.LOADING,
       mfaChallenge,
       pendingEmail,
       statusMessage,
       bootstrapSession,
+      refreshPermissions,
       applyAuthPayload,
       updateUser,
       clearSession,
       markUnverified,
       markSuspended,
       logout,
+      can,
+      canAny,
+      canAll,
     }),
     [
       status,
       user,
       role,
+      roles,
+      isAdmin,
+      permissionSnapshot,
+      permissionsLoaded,
       isAuthenticated,
       mfaChallenge,
       pendingEmail,
       statusMessage,
       bootstrapSession,
+      refreshPermissions,
       applyAuthPayload,
       updateUser,
       clearSession,
       markUnverified,
       markSuspended,
       logout,
+      can,
+      canAny,
+      canAll,
     ]
   );
 
