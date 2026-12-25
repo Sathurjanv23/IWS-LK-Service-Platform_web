@@ -102,6 +102,7 @@ def test_aes_gcm_cipher_binds_user_aad_and_detects_tampering():
         cipher.decrypt_text(env_a, associated_data="user-2")
 
     parts = env_a.split(".")
-    tampered = f"{parts[0]}.{parts[1]}.A{parts[2][1:]}"
+    flipped_head = "B" if parts[2][0] == "A" else "A"
+    tampered = f"{parts[0]}.{parts[1]}.{flipped_head}{parts[2][1:]}"
     with pytest.raises(AuthenticationError):
         cipher.decrypt_text(tampered, associated_data="user-1")
