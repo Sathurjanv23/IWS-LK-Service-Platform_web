@@ -8,7 +8,9 @@ from typing import Callable, Optional, Sequence
 from fastapi import Depends, Request
 from pymongo.database import Database
 
+from app.database import db as default_db
 from app.database import get_db
+from app.database import users_collection as default_users_collection
 from app.infrastructure.database.repositories import (
     MongoAuthzAuditRepository,
     MongoPolicyVersionRepository,
@@ -32,6 +34,7 @@ from app.modules.authorization import (
 )
 from app.shared.context import ActorContext
 from app.shared.errors import AuthorizationError
+from app.utils import auth as auth_utils
 from app.utils.auth import get_current_user
 
 
@@ -58,9 +61,21 @@ def get_authz_snapshot_cache(request: Optional[Request] = None) -> PolicyVersion
     return PolicyVersionedCache(ttl_seconds=30.0, max_entries=256)
 
 
+def resolve_authz_db(db: Database = Depends(get_db)) -> Database:
+    """
+    Resolve active MongoDB database honoring FastAPI overrides first and falling
+    back cleanly if test fixtures monkeypatched ``auth_utils.users_collection``.
+    """
+    if db is default_db and auth_utils.users_collection is not default_users_collection:
+        monkeypatched_db = getattr(auth_utils.users_collection, "database", None)
+        if monkeypatched_db is not None:
+            return monkeypatched_db
+    return db
+
+
 def get_authorization_resolver(
     request: Request,
-    db: Database = Depends(get_db),
+    db: Database = Depends(resolve_authz_db),
 ) -> PrincipalAuthorizationResolver:
     """Build the request-scoped authorization resolver backed by Mongo repositories."""
     return PrincipalAuthorizationResolver(
@@ -72,7 +87,7 @@ def get_authorization_resolver(
 
 
 def get_authz_audit_logger(
-    db: Database = Depends(get_db),
+    db: Database = Depends(resolve_authz_db),
 ) -> AuthzAuditLogger:
     """Build the fail-safe, secret-redacting authorization audit logger."""
     return AuthzAuditLogger(MongoAuthzAuditRepository(db))
