@@ -208,7 +208,7 @@ test.describe("IWS.LK Enterprise Authorization & RBAC Workflows (Real Backend & 
     await inspectSelect.selectOption(supportSeed.user_id);
     await panel.getByRole("button", { name: /Inspect Access/i }).click();
     await expect(panel.getByText(supportEmail)).toBeVisible();
-    await expect(panel.getByText("SUPPORT_ADMIN").first()).toBeVisible();
+    await expect(panel.locator("span").filter({ hasText: /^SUPPORT_ADMIN$/ }).first()).toBeVisible();
 
     // Open grant modal & verify self-modification protection blocks Submit
     await page.getByTestId("open-grant-modal-btn").click();
