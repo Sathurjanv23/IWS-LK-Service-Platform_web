@@ -1,5 +1,12 @@
 """Pure Enterprise Authorization & Permission Management domain module."""
 
+from app.modules.authorization.audit_domain import (
+    AuthzAuditEvent,
+    AuthzAuditEventType,
+    DenyAuditSampler,
+    redact_audit_metadata,
+)
+from app.modules.authorization.cache import PolicyVersionedCache
 from app.modules.authorization.catalog import (
     CATALOG_VERSION,
     ROLE_CATALOG,
@@ -58,9 +65,12 @@ from app.modules.authorization.scope import (
 __all__ = [
     "AuthorizationAuditRepository",
     "AuthorizationPolicyEngine",
+    "AuthzAuditEvent",
+    "AuthzAuditEventType",
     "AuthzAuditQuery",
     "CATALOG_VERSION",
     "DecisionReason",
+    "DenyAuditSampler",
     "ExplicitGrantRule",
     "GrantEffect",
     "GrantScope",
@@ -72,6 +82,7 @@ __all__ = [
     "PolicyDecision",
     "PolicyPrincipal",
     "PolicyVersionRepository",
+    "PolicyVersionedCache",
     "ROLE_CATALOG",
     "RelationshipPredicate",
     "ResourceFacts",
@@ -97,5 +108,6 @@ __all__ = [
     "parse_permission",
     "parse_role_id",
     "permissions_for_roles",
+    "redact_audit_metadata",
     "satisfies_relationship",
 ]
