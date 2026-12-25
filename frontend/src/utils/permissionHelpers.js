@@ -403,3 +403,111 @@ export function getAuthorizedNavItems({
     return hasPermission(permissionSnapshot, item.permission);
   });
 }
+
+export function canMutateTargetAccount({
+  actorUserId = null,
+  targetUserId = null,
+  allowedByPermission = true,
+} = {}) {
+  if (!allowedByPermission) {
+    return { allowed: false, disabledReason: "permission_denied" };
+  }
+  const actor = String(actorUserId || "").trim();
+  const target = String(targetUserId || "").trim();
+  if (actor && target && actor === target) {
+    return { allowed: false, disabledReason: "self_modification_blocked" };
+  }
+  return { allowed: true, disabledReason: null };
+}
+
+const _SENSITIVE_METADATA_KEY_RE =
+  /(token|secret|password|authorization|cookie|credential|pepper|private_key)/i;
+
+export function sanitizeAuthzAuditRow(entry) {
+  if (!entry || typeof entry !== "object") {
+    return {
+      eventId: "",
+      eventType: "unknown",
+      outcome: "unknown",
+      permission: "-",
+      actorUserId: "-",
+      targetUserId: "-",
+      scope: "PLATFORM:*",
+      reason: "-",
+      occurredAt: "",
+      redactedMetadata: {},
+    };
+  }
+  const rawMeta =
+    entry.metadata && typeof entry.metadata === "object" ? entry.metadata : {};
+  const redactedMetadata = {};
+  for (const [k, v] of Object.entries(rawMeta)) {
+    if (_SENSITIVE_METADATA_KEY_RE.test(k)) {
+      redactedMetadata[k] = "[REDACTED]";
+    } else if (typeof v === "string" && /^eyJ[A-Za-z0-9_-]+\./.test(v)) {
+      redactedMetadata[k] = "[REDACTED]";
+    } else {
+      redactedMetadata[k] = v;
+    }
+  }
+  const scopeType = entry.scope_type || "PLATFORM";
+  const scopeId = entry.scope_id || "*";
+  return {
+    eventId: String(entry.event_id || entry.id || ""),
+    eventType: String(entry.event_type || "unknown"),
+    outcome: String(entry.decision_outcome || entry.outcome || "unknown"),
+    permission: String(entry.permission || entry.matched_role || "-"),
+    actorUserId: String(entry.actor_user_id || "-"),
+    targetUserId: String(entry.target_user_id || "-"),
+    scope: `${scopeType}:${scopeId}`,
+    reason: String(
+      redactedMetadata.reason || entry.decision_reason || entry.matched_grant_id || "-"
+    ),
+    occurredAt: String(entry.occurred_at || entry.created_at || ""),
+    redactedMetadata,
+  };
+}
+
+export function buildGrantCreatePayload({
+  userId,
+  effect = "ALLOW",
+  roleId = "",
+  permissions = [],
+  reason = "",
+  scopeType = "PLATFORM",
+  scopeId = "*",
+  expiresAt = "",
+} = {}) {
+  const cleanedUserId = String(userId || "").trim();
+  if (!cleanedUserId) {
+    throw new Error("Target user ID is required");
+  }
+  const cleanedReason = String(reason || "").trim();
+  if (cleanedReason.length < 3) {
+    throw new Error("Audit reason must be at least 3 characters");
+  }
+  const cleanedRole = String(roleId || "").trim().toUpperCase() || null;
+  const cleanedPermissions = Array.isArray(permissions)
+    ? Array.from(
+        new Set(
+          permissions.map((p) => String(p || "").trim().toLowerCase()).filter(Boolean)
+        )
+      )
+    : [];
+  if (!cleanedRole && cleanedPermissions.length === 0) {
+    throw new Error("Select a role or at least one permission");
+  }
+  const payload = {
+    user_id: cleanedUserId,
+    effect: String(effect || "ALLOW").trim().toUpperCase(),
+    role_id: cleanedRole,
+    permissions: cleanedPermissions,
+    scope_type: String(scopeType || "PLATFORM").trim().toUpperCase(),
+    scope_id: String(scopeId || "*").trim() || "*",
+    reason: cleanedReason,
+  };
+  if (String(expiresAt || "").trim()) {
+    payload.expires_at = new Date(String(expiresAt).trim()).toISOString();
+  }
+  return payload;
+}

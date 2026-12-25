@@ -872,6 +872,55 @@ export const updateAccountPassword = (data) =>
 export const getMyPermissions = () =>
   request(`${API_BASE}/auth/me/permissions`, {}, "Fetch permissions failed");
 
+function buildAuthzQueryString(params = {}) {
+  const search = new URLSearchParams();
+  for (const [key, val] of Object.entries(params)) {
+    if (val !== undefined && val !== null && String(val).trim() !== "") {
+      search.set(key, String(val));
+    }
+  }
+  const encoded = search.toString();
+  return encoded ? `?${encoded}` : "";
+}
+
+export const getAuthzCatalog = () =>
+  request(`${API_BASE}/admin/authz/catalog`, {}, "Fetch authorization catalog failed");
+
+export const listAuthzGrants = (params = {}) =>
+  request(
+    `${API_BASE}/admin/authz/grants${buildAuthzQueryString(params)}`,
+    {},
+    "Fetch authorization grants failed"
+  );
+
+export const getUserAuthzSummary = (targetUserId) =>
+  request(
+    `${API_BASE}/admin/authz/users/${encodeURIComponent(targetUserId)}`,
+    {},
+    "Fetch user authorization summary failed"
+  );
+
+export const createAuthzGrant = (payload) =>
+  request(
+    `${API_BASE}/admin/authz/grants`,
+    { method: "POST", body: JSON.stringify(payload) },
+    "Create authorization grant failed"
+  );
+
+export const revokeAuthzGrant = (grantId, reason = "Administrative revocation") =>
+  request(
+    `${API_BASE}/admin/authz/grants/${encodeURIComponent(grantId)}${buildAuthzQueryString({ reason })}`,
+    { method: "DELETE" },
+    "Revoke authorization grant failed"
+  );
+
+export const listAuthzAuditEvents = (params = {}) =>
+  request(
+    `${API_BASE}/admin/authz/audit${buildAuthzQueryString(params)}`,
+    {},
+    "Fetch authorization audit feed failed"
+  );
+
 export async function fetchAuthenticatedAssetUrl(assetUrl) {
   if (!assetUrl) return null;
   if (!assetUrl.includes("/uploads/profile-photos/") && !assetUrl.includes("/uploads/private/")) {

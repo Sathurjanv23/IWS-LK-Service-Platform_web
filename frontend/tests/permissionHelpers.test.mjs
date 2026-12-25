@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   EMPTY_PERMISSION_SNAPSHOT,
   PERMISSIONS,
+  buildGrantCreatePayload,
+  canMutateTargetAccount,
   evaluatePermissionGate,
   getAuthorizedNavItems,
   hasAllPermissions,
@@ -16,6 +18,7 @@ import {
   normalizePermissionSnapshot,
   resolveDashboardPathFromAuth,
   resolveEffectiveRoles,
+  sanitizeAuthzAuditRow,
 } from "../src/utils/permissionHelpers.js";
 
 test("normalizePermissionSnapshot normalizes backend /auth/me/permissions responses safely", () => {
@@ -188,4 +191,56 @@ test("route guard and navbar link filtering respect BUSINESS parity, admin sub-r
     }).map((i) => i.to),
     ["/admin-dashboard", "/tasks", "/profile"]
   );
+});
+
+test("admin governance helpers enforce self-modification lock, payload validation, and audit redaction", () => {
+  assert.deepEqual(
+    canMutateTargetAccount({ actorUserId: "a1", targetUserId: "a1", allowedByPermission: true }),
+    { allowed: false, disabledReason: "self_modification_blocked" }
+  );
+  assert.deepEqual(
+    canMutateTargetAccount({ actorUserId: "a1", targetUserId: "a2", allowedByPermission: true }),
+    { allowed: true, disabledReason: null }
+  );
+  assert.deepEqual(
+    canMutateTargetAccount({ actorUserId: "a1", targetUserId: "a2", allowedByPermission: false }),
+    { allowed: false, disabledReason: "permission_denied" }
+  );
+
+  assert.throws(
+    () => buildGrantCreatePayload({ userId: "u2", reason: "ok" }),
+    /Audit reason must be at least 3 characters/
+  );
+  assert.throws(
+    () => buildGrantCreatePayload({ userId: "u2", reason: "Valid reason" }),
+    /Select a role or at least one permission/
+  );
+  const built = buildGrantCreatePayload({
+    userId: "u2",
+    effect: "allow",
+    roleId: "support_admin",
+    permissions: ["TASK:CANCEL"],
+    reason: "Weekend dispute coverage",
+  });
+  assert.equal(built.user_id, "u2");
+  assert.equal(built.effect, "ALLOW");
+  assert.equal(built.role_id, "SUPPORT_ADMIN");
+  assert.deepEqual(built.permissions, ["task:cancel"]);
+
+  const sanitized = sanitizeAuthzAuditRow({
+    event_id: "ev1",
+    event_type: "access_denied",
+    decision_outcome: "deny",
+    permission: "admin_account:create",
+    actor_user_id: "u1",
+    target_user_id: "u2",
+    metadata: {
+      access_token: "super-secret-value",
+      nested_jwt: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig",
+      path: "/admin/invite",
+    },
+  });
+  assert.equal(sanitized.redactedMetadata.access_token, "[REDACTED]");
+  assert.equal(sanitized.redactedMetadata.nested_jwt, "[REDACTED]");
+  assert.equal(sanitized.redactedMetadata.path, "/admin/invite");
 });

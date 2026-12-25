@@ -6,20 +6,17 @@ import {
   FileText,
   Activity,
   UserPlus,
-  Lock,
   CheckCircle2,
   AlertCircle,
-  Clock,
-  Search,
   RefreshCw,
-  Eye,
-  KeyRound,
   Shield,
-  Trash2,
   X,
 } from "lucide-react";
 import { useLanguage } from "../context/useLanguage";
 import { useAuth } from "../context/useAuth";
+import AdminAuthorizationPanel from "../components/admin/AdminAuthorizationPanel";
+import PermissionGate from "../components/auth/PermissionGate";
+import { PERMISSIONS, canMutateTargetAccount } from "../utils/permissionHelpers";
 import {
   getAdminDashboard,
   getAllUsers,
@@ -33,8 +30,21 @@ import {
 
 export default function AdminDashboard() {
   const { t } = useLanguage();
-  const { user } = useAuth();
+  const { user, can, canAny } = useAuth();
   const adminRole = user?.admin_role || user?.role || "ADMIN";
+  const currentAdminId = String(user?.id || user?._id || "");
+  const canListAdmins = can(PERMISSIONS.ADMIN_ACCOUNT_LIST);
+  const canInviteAdmins = can(PERMISSIONS.ADMIN_ACCOUNT_CREATE);
+  const canUpdateAdminRole = can(PERMISSIONS.ADMIN_ACCOUNT_UPDATE);
+  const canToggleAdminStatus = canAny([
+    PERMISSIONS.ADMIN_ACCOUNT_SUSPEND,
+    PERMISSIONS.ADMIN_ACCOUNT_ACTIVATE,
+  ]);
+  const canViewGovernance = canAny([
+    PERMISSIONS.AUTHZ_POLICY_READ,
+    PERMISSIONS.AUDIT_LOG_READ,
+    PERMISSIONS.SECURITY_AUDIT_READ,
+  ]);
 
   const [activeTab, setActiveTab] = useState("overview");
   const [loading, setLoading] = useState(true);
@@ -68,10 +78,10 @@ export default function AdminDashboard() {
       setLoading(true);
       const [dashRes, usersRes, tasksRes, adminsRes, auditRes] = await Promise.allSettled([
         getAdminDashboard(),
-        getAllUsers(),
-        getAllTasks(),
-        getAdminsList(),
-        getAuditLog ? getAuditLog() : Promise.resolve({ logs: [] }),
+        can(PERMISSIONS.USER_ACCOUNT_LIST) ? getAllUsers() : Promise.resolve({ users: [] }),
+        can(PERMISSIONS.TASK_LIST) ? getAllTasks() : Promise.resolve({ tasks: [] }),
+        canListAdmins ? getAdminsList() : Promise.resolve({ admins: [] }),
+        can(PERMISSIONS.AUDIT_LOG_READ) && getAuditLog ? getAuditLog() : Promise.resolve({ logs: [] }),
       ]);
 
       if (dashRes.status === "fulfilled") setStats(dashRes.value?.stats || {});
@@ -95,7 +105,7 @@ export default function AdminDashboard() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [can, canListAdmins]);
 
   useEffect(() => {
     const timer = setTimeout(fetchData, 0);
@@ -163,10 +173,21 @@ export default function AdminDashboard() {
 
   const tabs = [
     { id: "overview", label: "Overview & Analytics", icon: <Activity className="w-4 h-4" /> },
-    { id: "admins", label: `Admin Management (${admins.length})`, icon: <ShieldCheck className="w-4 h-4" /> },
-    { id: "users", label: `Users (${users.length})`, icon: <Users className="w-4 h-4" /> },
-    { id: "tasks", label: `Tasks (${tasks.length})`, icon: <Briefcase className="w-4 h-4" /> },
-    { id: "audit", label: "Audit Logs", icon: <FileText className="w-4 h-4" /> },
+    ...(canListAdmins
+      ? [{ id: "admins", label: `Admin Management (${admins.length})`, icon: <ShieldCheck className="w-4 h-4" /> }]
+      : []),
+    ...(can(PERMISSIONS.USER_ACCOUNT_LIST)
+      ? [{ id: "users", label: `Users (${users.length})`, icon: <Users className="w-4 h-4" /> }]
+      : []),
+    ...(can(PERMISSIONS.TASK_LIST)
+      ? [{ id: "tasks", label: `Tasks (${tasks.length})`, icon: <Briefcase className="w-4 h-4" /> }]
+      : []),
+    ...(can(PERMISSIONS.AUDIT_LOG_READ)
+      ? [{ id: "audit", label: "Audit Logs", icon: <FileText className="w-4 h-4" /> }]
+      : []),
+    ...(canViewGovernance
+      ? [{ id: "authz", label: t("navAuthzGovernance") || "Access Governance", icon: <Shield className="w-4 h-4" /> }]
+      : []),
   ];
 
   return (
@@ -200,16 +221,18 @@ export default function AdminDashboard() {
             >
               <RefreshCw className="w-4 h-4" />
             </button>
-            <button
-              onClick={() => {
-                setDevInviteLink("");
-                setShowInviteModal(true);
-              }}
-              className="flex items-center gap-1.5 px-4 py-2.5 bg-[#0F566B] hover:bg-[#0c4454] text-white text-xs font-extrabold rounded-2xl shadow-sm transition"
-            >
-              <UserPlus className="w-4 h-4" />
-              <span>Invite Administrator</span>
-            </button>
+            <PermissionGate permission={PERMISSIONS.ADMIN_ACCOUNT_CREATE}>
+              <button
+                onClick={() => {
+                  setDevInviteLink("");
+                  setShowInviteModal(true);
+                }}
+                className="flex items-center gap-1.5 px-4 py-2.5 bg-[#0F566B] hover:bg-[#0c4454] text-white text-xs font-extrabold rounded-2xl shadow-sm transition"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Invite Administrator</span>
+              </button>
+            </PermissionGate>
           </div>
         </div>
 
@@ -291,23 +314,25 @@ export default function AdminDashboard() {
         )}
 
         {/* TAB 2: ADMIN MANAGEMENT */}
-        {activeTab === "admins" && (
+        {activeTab === "admins" && canListAdmins && (
           <div className="rounded-3xl bg-white p-6 sm:p-8 shadow-sm border border-slate-100 space-y-6">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div>
                 <h3 className="text-lg font-extrabold text-slate-900">Platform Administrators</h3>
                 <p className="text-xs text-slate-500">Authorized administrative personnel and permission roles.</p>
               </div>
-              <button
-                onClick={() => {
-                  setDevInviteLink("");
-                  setShowInviteModal(true);
-                }}
-                className="flex items-center gap-1 px-4 py-2 bg-[#0F566B] text-white text-xs font-bold rounded-xl"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>Invite Admin</span>
-              </button>
+              {canInviteAdmins && (
+                <button
+                  onClick={() => {
+                    setDevInviteLink("");
+                    setShowInviteModal(true);
+                  }}
+                  className="flex items-center gap-1 px-4 py-2 bg-[#0F566B] text-white text-xs font-bold rounded-xl"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Invite Admin</span>
+                </button>
+              )}
             </div>
 
             <div className="overflow-x-auto">
@@ -322,42 +347,56 @@ export default function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {admins.map((adm) => (
-                    <tr key={adm.id} className="hover:bg-slate-50/60">
-                      <td className="py-3.5 font-bold text-slate-900">
-                        {adm.name}
-                        <span className="block text-[11px] text-slate-400 font-normal">{adm.email}</span>
-                      </td>
-                      <td className="py-3.5">
-                        <select
-                          value={adm.admin_role || "ADMIN"}
-                          onChange={(e) => handleChangeRole(adm.id, e.target.value)}
-                          className="p-1.5 rounded-lg border border-slate-200 bg-white font-bold text-xs"
-                        >
-                          <option value="SUPER_ADMIN">SUPER_ADMIN</option>
-                          <option value="ADMIN">ADMIN</option>
-                          <option value="SUPPORT_ADMIN">SUPPORT_ADMIN</option>
-                          <option value="VERIFICATION_ADMIN">VERIFICATION_ADMIN</option>
-                        </select>
-                      </td>
-                      <td className="py-3.5">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${adm.status === "Active" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
-                          {adm.status}
-                        </span>
-                      </td>
-                      <td className="py-3.5 text-slate-500">
-                        {adm.last_login_at ? adm.last_login_at.slice(0, 16) : "Never"}
-                      </td>
-                      <td className="py-3.5 text-right">
-                        <button
-                          onClick={() => handleToggleAdminStatus(adm.id, adm.status)}
-                          className={`px-3 py-1 rounded-lg text-xs font-bold ${adm.status === "Active" ? "bg-rose-50 text-rose-700 hover:bg-rose-100" : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"}`}
-                        >
-                          {adm.status === "Active" ? "Suspend" : "Activate"}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {admins.map((adm) => {
+                    const roleGuard = canMutateTargetAccount({
+                      actorUserId: currentAdminId,
+                      targetUserId: adm.id,
+                      allowedByPermission: canUpdateAdminRole,
+                    });
+                    const statusGuard = canMutateTargetAccount({
+                      actorUserId: currentAdminId,
+                      targetUserId: adm.id,
+                      allowedByPermission: canToggleAdminStatus,
+                    });
+                    return (
+                      <tr key={adm.id} className="hover:bg-slate-50/60">
+                        <td className="py-3.5 font-bold text-slate-900">
+                          {adm.name}
+                          <span className="block text-[11px] text-slate-400 font-normal">{adm.email}</span>
+                        </td>
+                        <td className="py-3.5">
+                          <select
+                            value={adm.admin_role || "ADMIN"}
+                            disabled={!roleGuard.allowed}
+                            onChange={(e) => handleChangeRole(adm.id, e.target.value)}
+                            className="p-1.5 rounded-lg border border-slate-200 bg-white font-bold text-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            <option value="SUPER_ADMIN">SUPER_ADMIN</option>
+                            <option value="ADMIN">ADMIN</option>
+                            <option value="SUPPORT_ADMIN">SUPPORT_ADMIN</option>
+                            <option value="VERIFICATION_ADMIN">VERIFICATION_ADMIN</option>
+                          </select>
+                        </td>
+                        <td className="py-3.5">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${adm.status === "Active" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
+                            {adm.status}
+                          </span>
+                        </td>
+                        <td className="py-3.5 text-slate-500">
+                          {adm.last_login_at ? adm.last_login_at.slice(0, 16) : "Never"}
+                        </td>
+                        <td className="py-3.5 text-right">
+                          <button
+                            disabled={!statusGuard.allowed}
+                            onClick={() => handleToggleAdminStatus(adm.id, adm.status)}
+                            className={`px-3 py-1 rounded-lg text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed ${adm.status === "Active" ? "bg-rose-50 text-rose-700 hover:bg-rose-100" : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"}`}
+                          >
+                            {adm.status === "Active" ? "Suspend" : "Activate"}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -439,6 +478,15 @@ export default function AdminDashboard() {
               </table>
             </div>
           </div>
+        )}
+
+        {/* TAB 6: ACCESS GOVERNANCE */}
+        {activeTab === "authz" && canViewGovernance && (
+          <AdminAuthorizationPanel
+            users={users}
+            admins={admins}
+            onPolicyChanged={fetchData}
+          />
         )}
 
       </div>
