@@ -71,9 +71,9 @@ test.describe("IWS.LK Enterprise Authentication E2E Suite (Real Backend & MongoD
 
     // Visit Account Security tab -> real sessions & audit trail rendered
     await page.goto("/profile?tab=security");
-    await expect(page.getByText("Active Device Sessions")).toBeVisible();
-    await expect(page.getByText("Current Device")).toBeVisible();
-    await expect(page.getByText("Recent Security Activity")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Active Device Sessions" })).toBeVisible();
+    await expect(page.getByText("Current Device", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Recent Security Activity" })).toBeVisible();
 
     // Sign out revokes backend session cleanly
     await page.getByRole("button", { name: "User profile menu" }).click();
