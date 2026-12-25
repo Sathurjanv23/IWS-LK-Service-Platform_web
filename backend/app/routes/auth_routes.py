@@ -44,6 +44,7 @@ from app.infrastructure.security.google_oidc import (
     GoogleOidcService,
     OAuthTransactionStart,
 )
+from app.infrastructure.security.security_alerts import notify_security_event
 from app.infrastructure.security.session_issuer import (
     issue_login_session,
     list_user_sessions,
@@ -73,7 +74,7 @@ from app.modules.identity.oauth_domain import (
     evaluate_oauth_login_policy,
 )
 from app.modules.identity.rate_limit import AuthRateLimitService, RateLimitPolicy
-from app.modules.identity.session_domain import SessionRevocationReason
+from app.modules.identity.session_domain import DeviceMetadata, SessionRevocationReason
 from app.modules.identity.token_domain import AuthTokenPurpose
 from app.modules.identity.token_service import AuthTokenService
 from app.routes.mfa_routes import issue_mfa_challenge_payload
@@ -927,6 +928,18 @@ def reset_password(data: ResetPasswordSchema, request: Request, response: Respon
         },
         now=now,
     )
+    notify_security_event(
+        db=active_db,
+        user=user,
+        event_code=AuthAuditEventType.CREDENTIAL_RESET.value,
+        subject="IWS.LK Security Alert: Account Recovery Completed",
+        message="Your account sign-in credentials were reset and active sessions were signed out.",
+        device=DeviceMetadata.from_request(
+            user_agent=request.headers.get("user-agent"),
+            ip_address=_client_ip_for_limits(request),
+        ),
+        now=now,
+    )
     return AuthMessageResponse(
         message="Password reset successfully. You can now log in with your new password."
     )
@@ -1098,6 +1111,18 @@ def perform_change_password(
         email=str(current_user.get("email") or ""),
         session_id=current_sid,
         metadata={"revoked_sessions": revoked_sessions, "keep_current_session": bool(keep_sid)},
+        now=now,
+    )
+    notify_security_event(
+        db=active_db,
+        user=current_user,
+        event_code=AuthAuditEventType.CREDENTIAL_CHANGED.value,
+        subject="IWS.LK Security Alert: Account Credentials Updated",
+        message="Your account sign-in credentials were updated cleanly.",
+        device=DeviceMetadata.from_request(
+            user_agent=request.headers.get("user-agent"),
+            ip_address=_client_ip_for_limits(request),
+        ),
         now=now,
     )
     return ChangePasswordResponse(
