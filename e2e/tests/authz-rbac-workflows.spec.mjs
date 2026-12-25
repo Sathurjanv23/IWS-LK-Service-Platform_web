@@ -126,7 +126,7 @@ test.describe("IWS.LK Enterprise Authorization & RBAC Workflows (Real Backend & 
       "VERIFICATION_ADMIN",
     ]);
 
-    await page.goto("/admin-login");
+    await page.goto("/admin/login");
     await page.fill("#admin-email", email);
     await page.fill("#admin-password", password);
     await page.locator('button[type="submit"]').click();
@@ -181,7 +181,7 @@ test.describe("IWS.LK Enterprise Authorization & RBAC Workflows (Real Backend & 
       "SUPPORT_ADMIN",
     ]);
 
-    await page.goto("/admin-login");
+    await page.goto("/admin/login");
     await page.fill("#admin-email", superEmail);
     await page.fill("#admin-password", password);
     await page.locator('button[type="submit"]').click();
