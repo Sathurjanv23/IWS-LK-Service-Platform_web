@@ -4,7 +4,8 @@ dependency injection provider, and PyMongo error translation.
 """
 
 import logging
-from typing import Callable, Optional
+from datetime import datetime, timezone
+from typing import Any, Callable, Optional
 
 from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.database import Database
@@ -23,6 +24,22 @@ def translate_mongo_error(exc: Exception) -> Exception:
     if isinstance(exc, PyMongoError):
         return ExternalDependencyError("Database operation failed")
     return exc
+
+
+def to_mongo_utc(value: datetime) -> datetime:
+    """Convert any datetime to UTC with naive tzinfo matching PyMongo storage semantics."""
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def from_mongo_utc(value: Any) -> Optional[datetime]:
+    """Normalize persisted MongoDB datetimes back to timezone-aware UTC datetimes."""
+    if not isinstance(value, datetime):
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 class MongoDatabaseManager:
