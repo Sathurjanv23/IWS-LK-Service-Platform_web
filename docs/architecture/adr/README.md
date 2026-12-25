@@ -13,3 +13,6 @@
 | [ADR-009](./ADR-009-password-hashing-and-legacy-migration.md) | Argon2id Password Hashing and Legacy bcrypt Migration | Proposed (FEAT-004) |
 | [ADR-010](./ADR-010-browser-cookies-csrf-and-oauth.md) | Browser Credential Storage, CSRF Defense, and Hardened OAuth Linking | Proposed (FEAT-004) |
 | [ADR-011](./ADR-011-mfa-recovery-and-webauthn-passkeys.md) | TOTP MFA, Single-Use Recovery Codes, and WebAuthn Passkey Architecture | Proposed (FEAT-004) |
+| [ADR-012](./ADR-012-authorization-policy-engine.md) | Centralized Deny-by-Default Authorization Policy Engine inside Modular Monolith | Proposed (FEAT-005) |
+| [ADR-013](./ADR-013-legacy-role-and-admin-subrole-reconciliation.md) | Legacy Role Mapping, `BUSINESS` Parity, and Granular `admin_role` Enforcement | Proposed (FEAT-005) |
+| [ADR-014](./ADR-014-tenant-scope-and-fail-closed-boundaries.md) | Explicit Scope Taxonomy and Fail-Closed Tenant Readiness Boundaries | Proposed (FEAT-005) |
