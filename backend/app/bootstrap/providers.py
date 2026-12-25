@@ -3,6 +3,16 @@
 from fastapi import Depends
 from pymongo.database import Database
 
+from app.bootstrap.authz_providers import (
+    authorize_with_facts,
+    enrich_actor_context,
+    get_authorization_engine,
+    get_authorization_resolver,
+    get_authz_audit_logger,
+    get_policy_principal,
+    require_any_permission,
+    require_permission,
+)
 from app.config import settings
 from app.core.settings import EnterpriseSettings
 from app.database import get_db
@@ -13,6 +23,7 @@ from app.infrastructure.database.repositories import (
     MongoTaskRepository,
     MongoUserRepository,
 )
+from app.modules.authorization import PolicyPrincipal
 from app.modules.identity.application import IdentityProfileService
 from app.modules.identity.session_service import (
     SessionLifecycleService,
@@ -91,10 +102,33 @@ def get_task_application_service(
     return TaskApplicationService(task_repo, app_repo, clock=clock)
 
 
-def get_actor_context(current_user: dict = Depends(get_current_user)) -> ActorContext:
-    return ActorContext(
-        user_id=str(current_user.get("_id", "")),
-        role=str(current_user.get("role", "CLIENT")),
-        email=current_user.get("email"),
-        status=str(current_user.get("status", "Active")),
-    )
+def get_actor_context(
+    current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+) -> ActorContext:
+    return enrich_actor_context(current_user, principal)
+
+
+__all__ = [
+    "authorize_with_facts",
+    "enrich_actor_context",
+    "get_actor_context",
+    "get_application_repository",
+    "get_authorization_engine",
+    "get_authorization_resolver",
+    "get_authz_audit_logger",
+    "get_clock",
+    "get_identity_profile_service",
+    "get_policy_principal",
+    "get_review_repository",
+    "get_session_lifecycle_service",
+    "get_session_policy_config",
+    "get_session_repository",
+    "get_session_revocation_service",
+    "get_settings",
+    "get_task_application_service",
+    "get_task_repository",
+    "get_user_repository",
+    "require_any_permission",
+    "require_permission",
+]
