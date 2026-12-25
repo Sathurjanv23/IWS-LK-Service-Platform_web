@@ -1,6 +1,6 @@
 # 12 | Threat model and privacy requirements
 
-**Status:** Verified baseline DevSecOps register + FEAT-004 identity threat model ([FEAT_004_AUTH_THREAT_MODEL.md](./FEAT_004_AUTH_THREAT_MODEL.md)).
+**Status:** Verified baseline DevSecOps register & FEAT-004 identity controls ([FEAT_004_AUTH_THREAT_MODEL.md](./FEAT_004_AUTH_THREAT_MODEL.md)).
 
 ## Verified Trust Boundaries & Assets
 - **Boundaries:** Untrusted browser SPA (`frontend/`) -> API Middleware (`CorrelationMiddleware`, `SecurityHeadersMiddleware`, CORS, CSRF defense, RFC-9457 redaction) -> FastAPI Modular Monolith (`auth`, session, MFA, WebAuthn, business modules) -> MongoDB (`iws_db`: `users`, `auth_sessions`, `auth_tokens`, `auth_rate_limits`, `passkey_credentials`, `auth_audit_logs`) + confined local storage (`backend/uploads/`) + external SMTP / Google OAuth OIDC / optional Ollama + Docker private bridge (`iws-internal`).
@@ -12,9 +12,9 @@
 | --- | --- | --- | --- | --- |
 | THR-001 | Information Disclosure (Credentials) | `.github/workflows/ci.yml` Google OAuth | Removed plaintext credentials in Inc 002; test placeholders only | **Production BLOCKED** until owner rotates exposed Google OAuth secret |
 | THR-002 | Elevation / Disclosure (Files) | `backend/uploads/` | Replaced public `StaticFiles` with auth + resource checks + symlink/traversal confinement (`test_file_access_security.py`) | Add private S3 + AV malware scan in FEAT-007/009 |
-| THR-003 | Spoofing / Session Hijacking | JWT & Session Auth (`auth.py`, `config.py`) | FEAT-001/003 baseline (`60m` TTL, `iss`/`iat`/`require_exp`, >=32 char key); targeted by FEAT-004 (`PyJWT`, `15m` access tokens, stateful refresh rotation, cookies, CSRF, MFA, passkeys) | Implemented incrementally in **FEAT-004 Tasks `009`–`051`** (see `FEAT_004_AUTH_THREAT_MODEL.md`) |
-| THR-004 | Cross-Origin Abuse | CORS & Cookies (`app_factory.py`) | Explicit origins (`ALLOWED_ORIGINS`), methods, headers; wildcard `*` rejected | Add explicit Origin + CSRF defense for cookie endpoints in **FEAT-004 Task `026`** |
+| THR-003 | Spoofing / Session Hijacking | JWT & Session Auth (`jwt_service.py`, `session_service.py`, `utils/auth.py`) | Migrated to `PyJWT[crypto]`, `15m` access tokens (`iss`/`aud`/`sub`/`jti`/`sid`/`nbf`/`exp`/`kid`), `auth_sessions` single-use opaque refresh rotation w/ reuse cascade, `HttpOnly` cookies & memory-only frontend bearer tokens | Maintain short TTLs & rotate compromised signing keys |
+| THR-004 | Cross-Origin Abuse | CORS & Cookies (`app_factory.py`, `csrf.py`, `httpClient.js`) | Explicit `ALLOWED_ORIGINS`, methods, headers + `CsrfProtectionMiddleware` verifying `Origin`/`Referer` and double-submit `X-CSRF-Token` against `iws_csrf` cookie | Preserved cleanly across browser E2E workflows (`7/7` pass) |
 | THR-005 | Unsafe Deserialization | ML `.joblib` loading (`inference.py`) | `_safe_load_joblib` confines loads to `ARTIFACTS_DIR` without symlinks (`test_ml_smoke.py`) | Add SHA-256 manifest verification in FEAT-017 |
 | THR-006 | Cross-Tenant Leak | Multi-tenant isolation | No tenant model implemented yet | Must implement tenant scoping & BOLA tests in FEAT-006 |
 | THR-007 | Financial Tampering | Payments & ledger | No payment integration implemented yet | Must implement signed webhooks, idempotency & ledger in FEAT-014 |
-| THR-008 | Credential, MFA, OAuth & Reset Abuse | Identity Subsystem (`AUTH-THR-01`..`14`) | Detailed 14-threat matrix, controls & automated test mapping defined in `FEAT_004_AUTH_THREAT_MODEL.md` | Verified per-task across **FEAT-004 Tasks `004`–`059`** |
+| THR-008 | Credential, MFA, OAuth & Reset Abuse | Identity Subsystem (`AUTH-THR-01`..`14`) | Implemented & verified across FEAT-004 Tasks `004–063` (Argon2id + CAS rehash, hashed `auth_tokens`, Google OIDC PKCE + `?oauth_code=`, AES-GCM TOTP + recovery + single-use `auth_mfa_challenges`, WebAuthn ES256 passkeys, atomic lockouts, `require_recent_auth`, audit logs, E2E) | Scoped RBAC expansion continues in FEAT-005 |

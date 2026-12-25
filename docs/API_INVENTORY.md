@@ -1,6 +1,6 @@
 # 05 | API inventory and contract standard
 
-**Status:** Verified post-FEAT-002 inventory (`/api/v1` + legacy parity).
+**Status:** Verified post-FEAT-004 inventory (`/api/v1` + legacy parity, session, MFA & passkey routers).
 
 ## Verified FastAPI Routers & Endpoints (`backend/app/bootstrap/app_factory.py` & `app/api/v1/router.py`)
 | Router / Prefix | Source File | Key Endpoints | Auth / Role Dependency |
@@ -8,7 +8,9 @@
 | `/api/v1` | `backend/app/api/v1/router.py` | `GET/PUT /api/v1/user/profile`, `GET /api/v1/tasks/available`, `POST /api/v1/tasks`, plus `/api/v1/*` mounts of all 12 domain routers | `get_actor_context`, `IdentityProfileService`, `TaskApplicationService`, `PaginationQuery` (`max 100`) |
 | Health Probes | `backend/app/infrastructure/observability/health.py` | `GET /`, `GET /health`, `GET /health/live`, `GET /health/ready`, `GET /health/startup`, `GET /health/diagnostics` | Public probes (no secrets leaked); `/health/diagnostics` requires `ADMIN`/`SUPER_ADMIN` |
 | File Endpoints | `backend/main.py` | `GET /uploads/profile-photos/{filename}`, `GET /uploads/private/{file_id}` | `get_current_user` (+ ownership/admin/task-participant on `/uploads/private/{file_id}`) |
-| `/auth` | `backend/app/routes/auth_routes.py` | `POST /register`, `POST /verify-otp`, `POST /resend-otp`, `POST /login`, `GET /me`, `POST /send-magic-link`, `POST /verify-magic-link`, `POST /forgot-password`, `POST /reset-password`, `POST /admin/login`, `POST /admin/accept-invite`, `GET /google/url`, `GET /google/login`, `GET /google/callback` | Public for auth entrypoints (rate-limited via `slowapi`); `GET /me` requires `get_current_user` |
+| `/auth` (& `/api/v1/auth`) | `backend/app/routes/auth_routes.py` | `POST /register`, `POST /verify-otp`, `POST /resend-otp`, `POST /login`, `POST /refresh`, `POST /logout`, `POST /logout-all`, `GET /sessions`, `DELETE /sessions/{session_id}`, `GET /security-activity`, `GET /me`, `POST /send-magic-link`, `POST /verify-magic-link`, `POST /forgot-password`, `POST /reset-password`, `POST\|PUT /change-password`, `POST /request-email-change`, `POST /confirm-email-change`, `POST /admin/login`, `POST /admin/accept-invite`, `GET /google/url`, `GET /google/login`, `GET /google/callback`, `POST /oauth/exchange`, `GET /oauth/links`, `POST /oauth/google/link-url`, `DELETE /oauth/links/google` | Atomic Mongo rate-limiting/lockouts on public entrypoints; CSRF-enforced mutations; `get_current_user` on session/activity/link endpoints; `require_recent_auth` on `DELETE /oauth/links/google` |
+| `/auth/mfa` (& `/api/v1/auth/mfa`) | `backend/app/routes/mfa_routes.py` | `GET /status`, `POST /totp/setup`, `POST /totp/enable`, `POST /disable`, `POST /recovery-codes/regenerate`, `POST /verify` | `get_current_user` + step-up reauth on disable/regenerate; single-use `auth_mfa_challenges` token on `/verify` |
+| `/auth/passkeys` (& `/api/v1/auth/passkeys`) | `backend/app/routes/passkey_routes.py` | `GET ""`, `POST /register/options`, `POST /register/verify`, `PATCH /{credential_id}`, `DELETE /{credential_id}`, `POST /login/options`, `POST /login/verify` | `get_current_user` on list/register/rename; `require_recent_auth` + sole-factor guard on `DELETE`; WebAuthn ES256 assertion/MFA completion on `/login/*` |
 | `/user` | `backend/app/routes/user_routes.py` | `GET /profile`, `PUT /profile`, `POST /profile-photo`, `DELETE /profile-photo`, `PUT /change-password`, `GET /assigned-jobs`, `GET /dashboard/worker`, `GET /dashboard/client` | `get_current_user` |
 | `/worker` | `backend/app/routes/worker_routes.py` | `GET/PUT /profile`, `POST /skills`, `DELETE /skills/{skill_name}`, `POST /portfolio`, `DELETE /portfolio/{item_id}`, `POST /certificates`, `PUT /availability`, `GET /dashboard`, `GET /jobs`, `GET /assigned-jobs`, `GET /applications`, `POST /tasks/{task_id}/apply`, `POST /jobs/{task_id}/progress`, `POST /jobs/{task_id}/request-completion`, `POST /jobs/{task_id}/dispute` | `WORKER` or `ADMIN` (`WORKER_OR_ADMIN`) |
 | `/client` | `backend/app/routes/client_routes.py` | `GET /dashboard`, `GET/POST /tasks`, `GET /tasks/{task_id}/applications`, `PUT /applications/{application_id}/accept`, `PUT /applications/{application_id}/reject`, `GET /top-workers` | `CLIENT` / `get_current_user` |
@@ -19,9 +21,7 @@
 | `/reviews` | `backend/app/routes/review_routes.py` | `POST /`, `GET /user/{user_id}`, `GET /task/{task_id}` | `get_current_user` |
 | `/recommendations` | `backend/app/routes/recommendation_routes.py` | `GET /jobs`, `GET /top-workers` | `get_current_user` |
 | `/ai` | `backend/app/routes/ai_routes.py` | `POST /task-understanding`, `POST /price-estimate`, `POST /worker-recommendations`, `GET /trust-score/{user_id}`, `POST /sentiment-analysis`, `GET /demand-forecast`, `GET /skill-recommendations`, `POST /emergency-match` | Public on NLP/pricing/forecast; `get_current_user` on recommendations/emergency |
-| `/admin` | `backend/app/routes/admin_routes.py` | `GET /dashboard`, `GET /users`, `PUT /users/{user_id}/suspend`, `PUT /users/{user_id}/activate`, `GET /tasks`, `PUT /tasks/{task_id}/cancel`, `GET /applications`, `GET /reviews`, `GET /audit-log`, `GET /top-workers`, `GET /admins`, `POST /invite`, `PUT /admins/{admin_id}/role`, `PUT /admins/{admin_id}/status` | `ADMIN` / `SUPER_ADMIN` |
+| `/admin` | `backend/app/routes/admin_routes.py` | `GET /dashboard`, `GET /users`, `PUT /users/{user_id}/suspend`, `PUT /users/{user_id}/activate`, `GET /tasks`, `PUT /tasks/{task_id}/cancel`, `GET /applications`, `GET /reviews`, `GET /audit-log`, `GET /security-events`, `GET /top-workers`, `GET /admins`, `POST /invite`, `PUT /admins/{admin_id}/role`, `PUT /admins/{admin_id}/status` | `ADMIN` / `SUPER_ADMIN`; suspension/status revocation revokes `auth_sessions` & advances `tokens_valid_after` |
 
-## Gaps vs Target Enterprise API Contract (Deferred to FEAT-002+)
-- Routes are unversioned (`/auth/...` rather than `/api/v1/...`).
-- No `/auth/refresh`, `/auth/logout` revocation, `/organizations/*`, `/bookings/*`, or `/payments/*` routes exist yet.
-- `/health/ready` readiness probe checking MongoDB connectivity is not yet separated from liveness `/health`.
+## Remaining Target Enterprise API Scope (Deferred Beyond FEAT-004)
+- Fine-grained permission policies (`FEAT-005`), `/organizations/*` (`FEAT-006`), `/bookings/*` (`FEAT-011`), and `/payments/*` (`FEAT-014`).
