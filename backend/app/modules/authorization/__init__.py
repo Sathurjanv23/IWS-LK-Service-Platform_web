@@ -19,9 +19,17 @@ from app.modules.authorization.domain import (
     format_permission,
     parse_permission,
 )
+from app.modules.authorization.scope import (
+    GrantScope,
+    ScopeType,
+    TenantContext,
+    TenantProofProvider,
+    assert_tenant_access_ready,
+)
 
 __all__ = [
     "CATALOG_VERSION",
+    "GrantScope",
     "PERMISSION_CATALOG",
     "Permission",
     "PermissionAction",
@@ -30,6 +38,10 @@ __all__ = [
     "ResourceType",
     "RoleDefinition",
     "RoleId",
+    "ScopeType",
+    "TenantContext",
+    "TenantProofProvider",
+    "assert_tenant_access_ready",
     "format_permission",
     "get_role_definition",
     "normalize_legacy_roles",
