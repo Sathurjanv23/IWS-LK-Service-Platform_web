@@ -35,6 +35,13 @@ from app.modules.authorization.engine import (
     PolicyDecision,
     PolicyPrincipal,
 )
+from app.modules.authorization.grant_rules import (
+    assert_not_last_active_super_admin,
+    validate_admin_role_or_status_change,
+    validate_bootstrap_super_admin_target,
+    validate_grant_revocation,
+    validate_role_grant_request,
+)
 from app.modules.authorization.ownership import (
     RelationshipPredicate,
     ResourceFacts,
@@ -94,6 +101,7 @@ __all__ = [
     "ScopeType",
     "TenantContext",
     "TenantProofProvider",
+    "assert_not_last_active_super_admin",
     "assert_tenant_access_ready",
     "format_permission",
     "get_role_definition",
@@ -110,4 +118,8 @@ __all__ = [
     "permissions_for_roles",
     "redact_audit_metadata",
     "satisfies_relationship",
+    "validate_admin_role_or_status_change",
+    "validate_bootstrap_super_admin_target",
+    "validate_grant_revocation",
+    "validate_role_grant_request",
 ]
