@@ -170,3 +170,13 @@ def test_profile_photo_rejected_conditions():
         files={"file": ("large.jpg", fake_large_bytes, "image/jpeg")},
     )
     assert res.status_code == 413
+
+    # Spoofed Content-Type wrapping a non-allowlisted TIFF (including mode I) must be rejected
+    tiff_buf = io.BytesIO()
+    Image.new("I", (4, 4), -1).save(tiff_buf, format="TIFF")
+    res = client.post(
+        "/user/profile-photo",
+        headers=headers,
+        files={"file": ("crafted.png", tiff_buf.getvalue(), "image/png")},
+    )
+    assert res.status_code == 400

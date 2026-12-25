@@ -40,7 +40,7 @@ def test_session_lifecycle_service_single_use_rotation_grace_and_reuse_detection
         config=SessionPolicyConfig(hmac_key=_TEST_HMAC, refresh_ttl_days=14, grace_seconds=10),
     )
 
-    t0 = datetime(2026, 12, 9, 17, 15, tzinfo=timezone.utc)
+    t0 = datetime.now(timezone.utc).replace(microsecond=0)
     issued = svc.issue_session(
         user_id="user-77",
         device=DeviceMetadata.from_request(user_agent="Edge Windows", ip_address="192.0.2.44"),
