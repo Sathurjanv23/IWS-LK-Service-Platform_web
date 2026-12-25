@@ -17,8 +17,14 @@ import VerifyOtp from "./pages/VerifyOtp";
 import EmergencyHelp from "./pages/EmergencyHelp";
 import AdminLogin from "./pages/AdminLogin";
 import AdminAcceptInvite from "./pages/AdminAcceptInvite";
-import { AUTH_STATES, getDashboardPath } from "./context/authStateHelpers";
+import Forbidden from "./pages/Forbidden";
+import { AUTH_STATES } from "./context/authStateHelpers";
 import { useAuth } from "./context/useAuth";
+import {
+  PERMISSIONS,
+  evaluatePermissionGate,
+  resolveDashboardPathFromAuth,
+} from "./utils/permissionHelpers";
 
 function SessionLoadingGate() {
   return (
@@ -32,8 +38,22 @@ function SessionLoadingGate() {
   );
 }
 
-function ProtectedRoute({ children, allowedRoles = [] }) {
-  const { status, isAuthenticated, user, role } = useAuth();
+function ProtectedRoute({
+  children,
+  allowedRoles = [],
+  requiredPermission = null,
+  requiredAnyPermissions = null,
+  requiredAllPermissions = null,
+  deniedBehavior = "forbidden",
+}) {
+  const {
+    status,
+    isAuthenticated,
+    user,
+    role,
+    permissionSnapshot,
+    permissionsLoaded,
+  } = useAuth();
 
   if (status === AUTH_STATES.UNKNOWN || status === AUTH_STATES.LOADING) {
     return <SessionLoadingGate />;
@@ -43,18 +63,41 @@ function ProtectedRoute({ children, allowedRoles = [] }) {
     return <Navigate to="/login" replace />;
   }
 
-  if (allowedRoles.length > 0 && !allowedRoles.includes(role)) {
-    return <Navigate to={getDashboardPath(user)} replace />;
+  const verdict = evaluatePermissionGate({
+    permissionSnapshot,
+    permissionsLoaded,
+    user,
+    permission: requiredPermission,
+    anyPermissions: requiredAnyPermissions,
+    allPermissions: requiredAllPermissions,
+    allowedRoles,
+  });
+
+  if (!verdict.allowed) {
+    if (deniedBehavior === "redirect") {
+      return (
+        <Navigate
+          to={resolveDashboardPathFromAuth({ user, permissionSnapshot })}
+          replace
+        />
+      );
+    }
+    return <Forbidden requiredPermission={verdict.requiredPermission} />;
   }
 
   return children;
 }
 
 function PublicOnlyRoute({ children }) {
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, permissionSnapshot } = useAuth();
 
   if (isAuthenticated && user) {
-    return <Navigate to={getDashboardPath(user)} replace />;
+    return (
+      <Navigate
+        to={resolveDashboardPathFromAuth({ user, permissionSnapshot })}
+        replace
+      />
+    );
   }
 
   return children;
@@ -62,7 +105,7 @@ function PublicOnlyRoute({ children }) {
 
 export default function App() {
   const location = useLocation();
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, permissionSnapshot } = useAuth();
 
   const isAuthPage = [
     "/login",
@@ -83,7 +126,11 @@ export default function App() {
           path="/"
           element={
             <Navigate
-              to={isAuthenticated && user ? getDashboardPath(user) : "/login"}
+              to={
+                isAuthenticated && user
+                  ? resolveDashboardPathFromAuth({ user, permissionSnapshot })
+                  : "/login"
+              }
               replace
             />
           }
@@ -146,7 +193,10 @@ export default function App() {
         <Route
           path="/tasks"
           element={
-            <ProtectedRoute allowedRoles={["WORKER", "ADMIN"]}>
+            <ProtectedRoute
+              allowedRoles={["WORKER", "ADMIN"]}
+              requiredPermission={PERMISSIONS.TASK_LIST}
+            >
               <TasksPage />
             </ProtectedRoute>
           }
@@ -155,7 +205,10 @@ export default function App() {
         <Route
           path="/post-task"
           element={
-            <ProtectedRoute allowedRoles={["CLIENT", "ADMIN"]}>
+            <ProtectedRoute
+              allowedRoles={["CLIENT", "ADMIN"]}
+              requiredPermission={PERMISSIONS.TASK_CREATE}
+            >
               <PostTask />
             </ProtectedRoute>
           }
@@ -164,7 +217,10 @@ export default function App() {
         <Route
           path="/emergency-help"
           element={
-            <ProtectedRoute allowedRoles={["CLIENT", "ADMIN"]}>
+            <ProtectedRoute
+              allowedRoles={["CLIENT", "ADMIN"]}
+              requiredPermission={PERMISSIONS.RECOMMENDATION_READ}
+            >
               <EmergencyHelp />
             </ProtectedRoute>
           }
@@ -173,7 +229,14 @@ export default function App() {
         <Route
           path="/my-jobs"
           element={
-            <ProtectedRoute allowedRoles={["CLIENT", "WORKER", "ADMIN"]}>
+            <ProtectedRoute
+              allowedRoles={["CLIENT", "WORKER", "ADMIN"]}
+              requiredAnyPermissions={[
+                PERMISSIONS.CLIENT_DASHBOARD_READ,
+                PERMISSIONS.WORKER_DASHBOARD_READ,
+                PERMISSIONS.TASK_LIST,
+              ]}
+            >
               <MyJobs />
             </ProtectedRoute>
           }
@@ -182,7 +245,10 @@ export default function App() {
         <Route
           path="/profile"
           element={
-            <ProtectedRoute allowedRoles={["CLIENT", "WORKER", "ADMIN"]}>
+            <ProtectedRoute
+              allowedRoles={["CLIENT", "WORKER", "ADMIN"]}
+              requiredPermission={PERMISSIONS.PROFILE_READ}
+            >
               <Profile />
             </ProtectedRoute>
           }
@@ -191,7 +257,11 @@ export default function App() {
         <Route
           path="/client-dashboard"
           element={
-            <ProtectedRoute allowedRoles={["CLIENT"]}>
+            <ProtectedRoute
+              allowedRoles={["CLIENT"]}
+              requiredPermission={PERMISSIONS.CLIENT_DASHBOARD_READ}
+              deniedBehavior="redirect"
+            >
               <ClientDashboard />
             </ProtectedRoute>
           }
@@ -200,7 +270,11 @@ export default function App() {
         <Route
           path="/worker-dashboard"
           element={
-            <ProtectedRoute allowedRoles={["WORKER"]}>
+            <ProtectedRoute
+              allowedRoles={["WORKER"]}
+              requiredPermission={PERMISSIONS.WORKER_DASHBOARD_READ}
+              deniedBehavior="redirect"
+            >
               <WorkerDashboard />
             </ProtectedRoute>
           }
@@ -228,8 +302,21 @@ export default function App() {
         <Route
           path="/admin-dashboard"
           element={
-            <ProtectedRoute allowedRoles={["ADMIN"]}>
+            <ProtectedRoute
+              allowedRoles={["ADMIN"]}
+              requiredPermission={PERMISSIONS.ADMIN_DASHBOARD_READ}
+              deniedBehavior="redirect"
+            >
               <AdminDashboard />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/forbidden"
+          element={
+            <ProtectedRoute>
+              <Forbidden />
             </ProtectedRoute>
           }
         />
@@ -238,7 +325,11 @@ export default function App() {
           path="*"
           element={
             <Navigate
-              to={isAuthenticated && user ? getDashboardPath(user) : "/login"}
+              to={
+                isAuthenticated && user
+                  ? resolveDashboardPathFromAuth({ user, permissionSnapshot })
+                  : "/login"
+              }
               replace
             />
           }

@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   EMPTY_PERMISSION_SNAPSHOT,
   PERMISSIONS,
+  evaluatePermissionGate,
+  getAuthorizedNavItems,
   hasAllPermissions,
   hasAllowedRole,
   hasAnyPermission,
@@ -10,6 +12,7 @@ import {
   isAdminRole,
   isClientEquivalentRole,
   isStepUpReauthError,
+  isValidPermissionSnapshotPayload,
   normalizePermissionSnapshot,
   resolveDashboardPathFromAuth,
   resolveEffectiveRoles,
@@ -108,4 +111,81 @@ test("dashboard path and step-up reauth detection handle BUSINESS and admin gove
     true
   );
   assert.equal(isStepUpReauthError({ status: 401, detail: "Unauthorized" }), false);
+});
+
+test("route guard and navbar link filtering respect BUSINESS parity, admin sub-roles, and explicit denies", () => {
+  assert.equal(isValidPermissionSnapshotPayload({}), false);
+  assert.equal(
+    isValidPermissionSnapshotPayload({ roles: ["CLIENT"], permissions: [] }),
+    true
+  );
+
+  // BUSINESS receives full client route & nav access
+  const bizSnap = normalizePermissionSnapshot({
+    user_id: "b1",
+    roles: ["BUSINESS"],
+    permissions: [
+      PERMISSIONS.CLIENT_DASHBOARD_READ,
+      PERMISSIONS.TASK_CREATE,
+      PERMISSIONS.TASK_LIST,
+      PERMISSIONS.PROFILE_READ,
+    ],
+  });
+  const bizPostVerdict = evaluatePermissionGate({
+    permissionSnapshot: bizSnap,
+    permissionsLoaded: true,
+    user: { role: "BUSINESS" },
+    allowedRoles: ["CLIENT", "ADMIN"],
+    permission: PERMISSIONS.TASK_CREATE,
+  });
+  assert.equal(bizPostVerdict.allowed, true);
+  assert.deepEqual(
+    getAuthorizedNavItems({
+      permissionSnapshot: bizSnap,
+      permissionsLoaded: true,
+      user: { role: "BUSINESS" },
+    }).map((i) => i.to),
+    ["/client-dashboard", "/post-task", "/my-jobs", "/profile"]
+  );
+
+  // Worker denied /post-task cleanly
+  const workerSnap = normalizePermissionSnapshot({
+    user_id: "w1",
+    roles: ["WORKER"],
+    permissions: [PERMISSIONS.WORKER_DASHBOARD_READ, PERMISSIONS.TASK_LIST, PERMISSIONS.PROFILE_READ],
+  });
+  const workerPostVerdict = evaluatePermissionGate({
+    permissionSnapshot: workerSnap,
+    permissionsLoaded: true,
+    user: { role: "WORKER" },
+    allowedRoles: ["CLIENT", "ADMIN"],
+    permission: PERMISSIONS.TASK_CREATE,
+  });
+  assert.equal(workerPostVerdict.allowed, false);
+  assert.equal(workerPostVerdict.reason, "role_mismatch");
+
+  // VERIFICATION_ADMIN denied /post-task when permissionsLoaded is true (lacks task:create)
+  const verAdminSnap = normalizePermissionSnapshot({
+    user_id: "va1",
+    roles: ["VERIFICATION_ADMIN"],
+    permissions: [PERMISSIONS.ADMIN_DASHBOARD_READ, PERMISSIONS.TASK_LIST, PERMISSIONS.PROFILE_READ],
+    is_admin: true,
+  });
+  const verPostVerdict = evaluatePermissionGate({
+    permissionSnapshot: verAdminSnap,
+    permissionsLoaded: true,
+    user: { role: "ADMIN", admin_role: "VERIFICATION_ADMIN" },
+    allowedRoles: ["CLIENT", "ADMIN"],
+    permission: PERMISSIONS.TASK_CREATE,
+  });
+  assert.equal(verPostVerdict.allowed, false);
+  assert.equal(verPostVerdict.reason, "missing_permission");
+  assert.deepEqual(
+    getAuthorizedNavItems({
+      permissionSnapshot: verAdminSnap,
+      permissionsLoaded: true,
+      user: { role: "ADMIN", admin_role: "VERIFICATION_ADMIN" },
+    }).map((i) => i.to),
+    ["/admin-dashboard", "/tasks", "/profile"]
+  );
 });

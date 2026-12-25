@@ -13,6 +13,7 @@ import {
   hasAnyPermission,
   hasPermission,
   isAdminRole,
+  isValidPermissionSnapshotPayload,
   normalizePermissionSnapshot,
   resolveEffectiveRoles,
 } from "../utils/permissionHelpers";
@@ -68,6 +69,9 @@ export function AuthProvider({ children }) {
     async ({ broadcast = false } = {}) => {
       try {
         const payload = await getMyPermissions();
+        if (!isValidPermissionSnapshotPayload(payload)) {
+          return null;
+        }
         const normalized = normalizePermissionSnapshot(payload);
         setPermissionSnapshot(normalized);
         setPermissionsLoaded(true);
