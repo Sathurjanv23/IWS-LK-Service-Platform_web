@@ -3,6 +3,15 @@
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
+from app.modules.authorization import (
+    AuthorizationPolicyEngine,
+    Permission,
+    PolicyContext,
+    PolicyPrincipal,
+    RelationshipPredicate,
+    ResourceFacts,
+    ResourceType,
+)
 from app.modules.jobs.domain import ALLOWED_TASK_TRANSITIONS, TaskStatus
 from app.modules.jobs.events import (
     application_submitted_event,
@@ -53,10 +62,24 @@ class TaskApplicationService:
         self._apps = application_repo
         self._clock = clock or UtcClock()
         self._events = event_publisher
+        self._policy_engine = AuthorizationPolicyEngine()
+
+    @staticmethod
+    def _principal_from_actor(actor: ActorContext) -> PolicyPrincipal:
+        return PolicyPrincipal.from_legacy_user(
+            user_id=actor.user_id,
+            role=actor.role,
+            admin_role=actor.admin_role,
+            account_status=actor.status,
+            policy_version=actor.policy_version,
+            recent_auth_verified=actor.recent_auth_verified,
+        )
 
     def create_task(self, actor: ActorContext, cmd: CreateTaskCommand) -> Dict[str, Any]:
-        if actor.role.upper() not in ("CLIENT", "ADMIN", "SUPER_ADMIN"):
-            raise AuthorizationError("Only clients or admins can create tasks")
+        self._policy_engine.enforce(
+            self._principal_from_actor(actor),
+            PolicyContext(permission=Permission.TASK_CREATE),
+        )
         if not cmd.title.strip():
             raise ValidationError("Task title cannot be empty")
         if cmd.budget_lkr < 0:
@@ -105,8 +128,10 @@ class TaskApplicationService:
         )
 
     def submit_application(self, actor: ActorContext, cmd: SubmitApplicationCommand) -> Dict[str, Any]:
-        if actor.role.upper() not in ("WORKER", "ADMIN", "SUPER_ADMIN"):
-            raise AuthorizationError("Only workers can apply to tasks")
+        self._policy_engine.enforce(
+            self._principal_from_actor(actor),
+            PolicyContext(permission=Permission.APPLICATION_APPLY),
+        )
         task = self._tasks.get_by_id(cmd.task_id)
         if not task:
             raise NotFoundError("Task not found")
@@ -147,10 +172,73 @@ class TaskApplicationService:
         if not task:
             raise NotFoundError("Task not found")
 
-        is_owner = task.get("client_id") == actor.user_id
-        is_worker = task.get("assigned_worker_id") == actor.user_id
-        if not (actor.is_admin or is_owner or is_worker):
-            raise AuthorizationError("Not authorized to modify this task")
+        principal = self._principal_from_actor(actor)
+        facts = ResourceFacts(
+            resource_type=ResourceType.TASK,
+            resource_id=task_id,
+            owner_id=task.get("client_id"),
+            assigned_worker_id=task.get("assigned_worker_id"),
+        )
+        if target_status == TaskStatus.PENDING_APPROVAL:
+            self._policy_engine.enforce(
+                principal,
+                PolicyContext(
+                    permission=Permission.TASK_COMPLETE,
+                    relationship=RelationshipPredicate.ADMIN_OR_TASK_PARTICIPANT,
+                    facts=facts,
+                ),
+            )
+        elif target_status == TaskStatus.CANCELLED:
+            self._policy_engine.enforce(
+                principal,
+                PolicyContext(
+                    permission=Permission.TASK_CANCEL,
+                    relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+                    facts=facts,
+                ),
+            )
+        elif target_status == TaskStatus.DISPUTED:
+            self._policy_engine.enforce(
+                principal,
+                PolicyContext(
+                    permission=Permission.DISPUTE_CREATE,
+                    relationship=RelationshipPredicate.ADMIN_OR_TASK_PARTICIPANT,
+                    facts=facts,
+                ),
+            )
+        else:
+            decision = self._policy_engine.evaluate_any(
+                principal,
+                (
+                    PolicyContext(
+                        permission=Permission.TASK_ACCEPT,
+                        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+                        facts=facts,
+                    ),
+                    PolicyContext(
+                        permission=Permission.TASK_COMPLETE,
+                        relationship=RelationshipPredicate.ADMIN_OR_TASK_PARTICIPANT,
+                        facts=facts,
+                    ),
+                    PolicyContext(
+                        permission=Permission.TASK_MANAGE,
+                        relationship=RelationshipPredicate.ADMIN_OR_TASK_PARTICIPANT,
+                        facts=facts,
+                    ),
+                    PolicyContext(
+                        permission=Permission.APPLICATION_ACCEPT,
+                        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+                        facts=facts,
+                    ),
+                    PolicyContext(
+                        permission=Permission.TASK_UPDATE,
+                        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+                        facts=facts,
+                    ),
+                ),
+            )
+            if not decision.allowed:
+                raise AuthorizationError(decision.detail)
 
         current_status = TaskStatus(str(task.get("status", "OPEN")).upper())
         if target_status not in ALLOWED_TASK_TRANSITIONS.get(current_status, set()):

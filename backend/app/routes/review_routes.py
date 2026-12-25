@@ -10,14 +10,34 @@ Rules:
 import logging
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from app.bootstrap.authz_providers import (
+    authorize_with_facts,
+    get_authz_audit_logger,
+    get_authorization_engine,
+    get_policy_principal,
+    require_permission,
+)
 from app.database import reviews_collection, tasks_collection
+from app.infrastructure.observability.authz_audit_logger import AuthzAuditLogger
+from app.modules.authorization import (
+    Permission,
+    PolicyDecision,
+    PolicyPrincipal,
+    RelationshipPredicate,
+    ResourceFacts,
+    ResourceType,
+)
+from app.modules.authorization.engine import AuthorizationPolicyEngine
 from app.schemas.review_schema import ReviewCreateSchema
 from app.utils.auth import get_current_user
 from app.utils.helpers import (
-    serialize_review, parse_object_id,
-    create_notification, refresh_worker_rating, TASK_STATUS,
+    TASK_STATUS,
+    create_notification,
+    parse_object_id,
+    refresh_worker_rating,
+    serialize_review,
 )
 
 logger = logging.getLogger(__name__)
@@ -27,7 +47,14 @@ router = APIRouter(prefix="/reviews", tags=["Reviews"])
 @router.post("/")
 def submit_review(
     data: ReviewCreateSchema,
+    request: Request,
     current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.REVIEW_CREATE, resource_type=ResourceType.REVIEW)
+    ),
 ):
     reviewer_id = str(current_user["_id"])
 
@@ -45,8 +72,22 @@ def submit_review(
     client_id = task.get("client_id", "")
     worker_id = task.get("assigned_worker_id", "")
 
-    if reviewer_id not in (client_id, worker_id):
-        raise HTTPException(status_code=403, detail="Only task participants can leave reviews")
+    eligible_ids = frozenset(uid for uid in (client_id, worker_id) if uid)
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.REVIEW_CREATE,
+        relationship=RelationshipPredicate.ELIGIBLE_REVIEWER,
+        facts=ResourceFacts(
+            resource_type=ResourceType.REVIEW,
+            resource_id=data.task_id,
+            owner_id=client_id,
+            assigned_worker_id=worker_id,
+            eligible_reviewer_ids=eligible_ids,
+        ),
+        request=request,
+    )
 
     if data.reviewee_id not in (client_id, worker_id):
         raise HTTPException(status_code=400, detail="You can only review the other task participant")
@@ -123,7 +164,12 @@ def get_user_reviews(
 
 
 @router.get("/task/{task_id}")
-def get_task_reviews(task_id: str, current_user: dict = Depends(get_current_user)):
+def get_task_reviews(
+    task_id: str,
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.REVIEW_LIST, resource_type=ResourceType.REVIEW)
+    ),
+):
     reviews = [
         serialize_review(r)
         for r in reviews_collection.find({"task_id": task_id}).sort("created_at", -1)
