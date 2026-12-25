@@ -8,36 +8,69 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional, List
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Body
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 
+from app.bootstrap.authz_providers import (
+    authorize_with_facts,
+    get_authz_audit_logger,
+    get_authorization_engine,
+    get_policy_principal,
+    require_permission,
+)
 from app.database import (
-    users_collection,
-    tasks_collection,
     applications_collection,
     invoices_collection,
     reviews_collection,
+    tasks_collection,
+    users_collection,
 )
-from app.utils.auth import get_current_user, require_roles
+from app.infrastructure.observability.authz_audit_logger import AuthzAuditLogger
+from app.ml.inference import calculate_trust_score, get_skill_recommendations
+from app.modules.authorization import (
+    Permission,
+    PolicyDecision,
+    PolicyPrincipal,
+    RelationshipPredicate,
+    ResourceFacts,
+    ResourceType,
+    effective_roles_for_principal,
+)
+from app.modules.authorization.catalog import ROLE_CATALOG
+from app.modules.authorization.engine import AuthorizationPolicyEngine
+from app.utils.auth import get_current_user
 from app.utils.helpers import (
-    serialize_task,
-    serialize_application,
-    serialize_user,
-    parse_object_id,
+    TASK_STATUS,
     create_notification,
     notify_admins,
-    TASK_STATUS,
+    parse_object_id,
+    serialize_application,
+    serialize_task,
+    serialize_user,
 )
-from app.ml.inference import calculate_trust_score, get_skill_recommendations
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/worker", tags=["Worker"])
 
-WORKER_OR_ADMIN = require_roles(["WORKER", "ADMIN", "SUPER_ADMIN"])
+
+def _is_admin_principal(principal: PolicyPrincipal) -> bool:
+    return any(
+        ROLE_CATALOG[role].is_admin
+        for role in effective_roles_for_principal(principal)
+        if role in ROLE_CATALOG
+    )
 
 
 # ── 1. Full Worker Profile ───────────────────────────────────────────────────
 @router.get("/profile")
-def get_worker_profile(current_user: dict = Depends(WORKER_OR_ADMIN)):
+def get_worker_profile(
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_PROFILE_READ,
+            resource_type=ResourceType.WORKER_PROFILE,
+        )
+    ),
+):
     """
     Returns full structured profile of the authenticated worker.
     """
@@ -107,7 +140,13 @@ def get_worker_profile(current_user: dict = Depends(WORKER_OR_ADMIN)):
 @router.put("/profile")
 def update_worker_profile(
     payload: dict = Body(...),
-    current_user: dict = Depends(WORKER_OR_ADMIN),
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_PROFILE_UPDATE,
+            resource_type=ResourceType.WORKER_PROFILE,
+        )
+    ),
 ):
     """
     Updates editable personal and professional details of the worker.
@@ -141,7 +180,13 @@ def update_worker_profile(
 @router.post("/skills")
 def add_worker_skill(
     payload: dict = Body(...),
-    current_user: dict = Depends(WORKER_OR_ADMIN),
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_PROFILE_UPDATE,
+            resource_type=ResourceType.WORKER_PROFILE,
+        )
+    ),
 ):
     """
     Add a structured skill to the worker profile:
@@ -195,7 +240,13 @@ def add_worker_skill(
 @router.delete("/skills/{skill_name}")
 def delete_worker_skill(
     skill_name: str,
-    current_user: dict = Depends(WORKER_OR_ADMIN),
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_PROFILE_UPDATE,
+            resource_type=ResourceType.WORKER_PROFILE,
+        )
+    ),
 ):
     """
     Remove a skill from the worker profile.
@@ -217,7 +268,13 @@ def delete_worker_skill(
 @router.post("/portfolio")
 def add_portfolio_item(
     payload: dict = Body(...),
-    current_user: dict = Depends(WORKER_OR_ADMIN),
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_PROFILE_UPDATE,
+            resource_type=ResourceType.WORKER_PROFILE,
+        )
+    ),
 ):
     """
     Add a portfolio project with description and before/after images.
@@ -244,7 +301,13 @@ def add_portfolio_item(
 @router.delete("/portfolio/{item_id}")
 def delete_portfolio_item(
     item_id: str,
-    current_user: dict = Depends(WORKER_OR_ADMIN),
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_PROFILE_UPDATE,
+            resource_type=ResourceType.WORKER_PROFILE,
+        )
+    ),
 ):
     """
     Remove a portfolio item by ID.
@@ -260,7 +323,13 @@ def delete_portfolio_item(
 @router.post("/certificates")
 def add_certificate(
     payload: dict = Body(...),
-    current_user: dict = Depends(WORKER_OR_ADMIN),
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_PROFILE_UPDATE,
+            resource_type=ResourceType.WORKER_PROFILE,
+        )
+    ),
 ):
     """
     Submit a trade certificate or qualification for admin verification.
@@ -288,7 +357,13 @@ def add_certificate(
 @router.put("/availability")
 def update_availability(
     payload: dict = Body(...),
-    current_user: dict = Depends(WORKER_OR_ADMIN),
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_PROFILE_UPDATE,
+            resource_type=ResourceType.WORKER_PROFILE,
+        )
+    ),
 ):
     """
     Update worker weekly availability schedule, radius, and vacation mode.
@@ -310,7 +385,15 @@ def update_availability(
 
 # ── 7. Worker Dashboard Stats ─────────────────────────────────────────────────
 @router.get("/dashboard")
-def get_worker_dashboard(current_user: dict = Depends(WORKER_OR_ADMIN)):
+def get_worker_dashboard(
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_DASHBOARD_READ,
+            resource_type=ResourceType.WORKER_DASHBOARD,
+        )
+    ),
+):
     """
     Returns live statistics for the authenticated worker.
     """
@@ -343,7 +426,13 @@ def get_worker_dashboard(current_user: dict = Depends(WORKER_OR_ADMIN)):
 @router.get("/jobs")
 def get_worker_jobs(
     status: Optional[str] = Query(None),
-    current_user: dict = Depends(WORKER_OR_ADMIN),
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_DASHBOARD_READ,
+            resource_type=ResourceType.TASK,
+        )
+    ),
 ):
     """
     Returns tasks assigned to or executed by this worker, filtered by lifecycle status.
@@ -377,7 +466,15 @@ def get_worker_jobs(
 
 
 @router.get("/assigned-jobs")
-def get_worker_assigned_jobs(current_user: dict = Depends(WORKER_OR_ADMIN)):
+def get_worker_assigned_jobs(
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_DASHBOARD_READ,
+            resource_type=ResourceType.TASK,
+        )
+    ),
+):
     """
     Returns ONLY active assigned or in-progress jobs (never completed jobs).
     """
@@ -394,7 +491,15 @@ def get_worker_assigned_jobs(current_user: dict = Depends(WORKER_OR_ADMIN)):
 
 # ── 9. Applications Submitted by Worker ──────────────────────────────────────
 @router.get("/applications")
-def get_worker_applications(current_user: dict = Depends(WORKER_OR_ADMIN)):
+def get_worker_applications(
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_DASHBOARD_READ,
+            resource_type=ResourceType.APPLICATION,
+        )
+    ),
+):
     """
     Returns all applications submitted by the authenticated worker.
     """
@@ -411,7 +516,13 @@ def get_worker_applications(current_user: dict = Depends(WORKER_OR_ADMIN)):
 def worker_apply_for_task(
     task_id: str,
     proposal_data: Optional[dict] = Body(None),
-    current_user: dict = Depends(require_roles(["WORKER"])),
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.APPLICATION_APPLY,
+            resource_type=ResourceType.APPLICATION,
+        )
+    ),
 ):
     """
     Worker submits an application for an open task.
@@ -475,8 +586,17 @@ def worker_apply_for_task(
 @router.post("/jobs/{task_id}/progress")
 def add_job_progress(
     task_id: str,
+    request: Request,
     payload: dict = Body(...),
-    current_user: dict = Depends(WORKER_OR_ADMIN),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_DASHBOARD_READ,
+            resource_type=ResourceType.TASK,
+        )
+    ),
 ):
     """
     Worker posts a progress update for an in-progress job.
@@ -485,10 +605,25 @@ def add_job_progress(
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    worker_id = str(current_user["_id"])
-    role = str(current_user.get("role", "")).upper()
-    if role != "ADMIN" and task.get("assigned_worker_id") != worker_id:
-        raise HTTPException(status_code=403, detail="You are not assigned to this task")
+    relationship = (
+        RelationshipPredicate.ADMIN_OR_TASK_PARTICIPANT
+        if _is_admin_principal(principal)
+        else RelationshipPredicate.ASSIGNED_WORKER
+    )
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.TASK_UPDATE,
+        relationship=relationship,
+        facts=ResourceFacts(
+            resource_type=ResourceType.TASK,
+            resource_id=task_id,
+            owner_id=task.get("client_id"),
+            assigned_worker_id=task.get("assigned_worker_id"),
+        ),
+        request=request,
+    )
 
     progress_item = {
         "id": str(uuid.uuid4())[:8],
@@ -516,8 +651,17 @@ def add_job_progress(
 @router.post("/jobs/{task_id}/request-completion")
 def request_job_completion(
     task_id: str,
+    request: Request,
     payload: dict = Body(None),
-    current_user: dict = Depends(WORKER_OR_ADMIN),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_DASHBOARD_READ,
+            resource_type=ResourceType.TASK,
+        )
+    ),
 ):
     """
     Worker finishes work and requests client confirmation (sets status to WORKER_COMPLETED).
@@ -526,10 +670,25 @@ def request_job_completion(
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    worker_id = str(current_user["_id"])
-    role = str(current_user.get("role", "")).upper()
-    if role != "ADMIN" and task.get("assigned_worker_id") != worker_id:
-        raise HTTPException(status_code=403, detail="You are not assigned to this task")
+    relationship = (
+        RelationshipPredicate.ADMIN_OR_TASK_PARTICIPANT
+        if _is_admin_principal(principal)
+        else RelationshipPredicate.ASSIGNED_WORKER
+    )
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.TASK_UPDATE,
+        relationship=relationship,
+        facts=ResourceFacts(
+            resource_type=ResourceType.TASK,
+            resource_id=task_id,
+            owner_id=task.get("client_id"),
+            assigned_worker_id=task.get("assigned_worker_id"),
+        ),
+        request=request,
+    )
 
     tasks_collection.update_one(
         {"_id": task["_id"]},
@@ -555,8 +714,15 @@ def request_job_completion(
 @router.post("/jobs/{task_id}/dispute")
 def file_job_dispute(
     task_id: str,
+    request: Request,
     payload: dict = Body(...),
     current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
+    audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.DISPUTE_CREATE, resource_type=ResourceType.DISPUTE)
+    ),
 ):
     """
     File a dispute on a task for admin arbitration.
@@ -564,6 +730,21 @@ def file_job_dispute(
     task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
+
+    authorize_with_facts(
+        engine=engine,
+        audit_logger=audit_logger,
+        principal=principal,
+        permission=Permission.DISPUTE_CREATE,
+        relationship=RelationshipPredicate.ADMIN_OR_TASK_PARTICIPANT,
+        facts=ResourceFacts(
+            resource_type=ResourceType.DISPUTE,
+            resource_id=task_id,
+            owner_id=task.get("client_id"),
+            assigned_worker_id=task.get("assigned_worker_id"),
+        ),
+        request=request,
+    )
 
     user_id = str(current_user["_id"])
     reason = str(payload.get("reason", "")).strip()

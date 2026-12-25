@@ -1,6 +1,7 @@
 """Application bootstrap and composition root exports."""
 
-from app.bootstrap.app_factory import create_app
+from typing import TYPE_CHECKING, Any
+
 from app.bootstrap.providers import (
     authorize_with_facts,
     get_actor_context,
@@ -19,6 +20,18 @@ from app.bootstrap.providers import (
     require_any_permission,
     require_permission,
 )
+
+if TYPE_CHECKING:
+    from app.bootstrap.app_factory import create_app
+
+
+def __getattr__(name: str) -> Any:
+    if name == "create_app":
+        from app.bootstrap.app_factory import create_app
+
+        return create_app
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 __all__ = [
     "authorize_with_facts",
