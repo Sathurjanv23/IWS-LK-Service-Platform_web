@@ -5,7 +5,7 @@ Uses PyJWT[crypto] and argon2-cffi exclusively — python-jose and ecdsa removed
 """
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 from app.config import settings as default_settings
@@ -182,6 +182,7 @@ def get_current_user(
 
     tokens_valid_after = _normalize_utc(user.get("tokens_valid_after"))
     session_created_after_watermark = False
+    authenticated_at = _normalize_utc(decoded.issued_at)
 
     if decoded.session_id:
         db_obj = getattr(users_collection, "database", None)
@@ -195,6 +196,8 @@ def get_current_user(
                 ):
                     raise HTTPException(status_code=401, detail="Session has been revoked")
                 sess_created = _normalize_utc(sess_doc.get("created_at"))
+                if sess_created is not None:
+                    authenticated_at = sess_created
                 if (
                     tokens_valid_after is not None
                     and sess_created is not None
@@ -209,7 +212,30 @@ def get_current_user(
     ):
         raise HTTPException(status_code=401, detail="Session has been invalidated")
 
+    request.state.auth_authenticated_at = authenticated_at
     return user
+
+
+def require_recent_auth(max_age_minutes: int = 15):
+    """Dependency enforcing recent interactive authentication for destructive factor edits."""
+
+    def _checker(
+        request: Request,
+        current_user: dict = Depends(get_current_user),
+    ) -> dict:
+        authenticated_at = _normalize_utc(getattr(request.state, "auth_authenticated_at", None))
+        now = datetime.now(timezone.utc)
+        if authenticated_at is None or (now - authenticated_at) > timedelta(minutes=max_age_minutes):
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    f"Recent authentication required (within {max_age_minutes} minutes). "
+                    "Please sign in again before removing a sign-in method."
+                ),
+            )
+        return current_user
+
+    return _checker
 
 
 def require_roles(allowed_roles: List[str]):

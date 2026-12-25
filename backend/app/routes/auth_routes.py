@@ -110,6 +110,7 @@ from app.utils.auth import (
     extract_access_token,
     get_current_user,
     hash_password,
+    require_recent_auth,
     verify_access_token_string,
     verify_dummy_password,
     verify_password_with_rehash,
@@ -1884,7 +1885,7 @@ def start_google_link_flow(
 @router.delete("/oauth/links/google")
 def unlink_google_account(
     request: Request,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_recent_auth()),
 ):
     """Explicitly unlink Google provider while preventing removal of sole authentication factor."""
     active_db = _resolve_active_db()
