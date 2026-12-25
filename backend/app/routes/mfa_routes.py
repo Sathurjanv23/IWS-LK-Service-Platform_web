@@ -19,6 +19,7 @@ from app.infrastructure.database.repositories.mfa_repository import MongoMfaRepo
 from app.infrastructure.database.repositories.rate_limit_repository import MongoAuthRateLimiter
 from app.infrastructure.security.audit_logger import record_auth_event
 from app.infrastructure.security.jwt_service import AccessTokenService, TokenUse
+from app.infrastructure.security.mfa_challenge_store import MfaChallengeStore
 from app.infrastructure.security.session_issuer import AuthScheme, issue_login_session
 from app.infrastructure.security.totp_service import TotpService
 from app.modules.identity.audit_domain import AuthAuditEventType, AuthAuditOutcome
@@ -100,12 +101,20 @@ def issue_mfa_challenge_payload(
     amr: Tuple[str, ...] = ("pwd",),
 ) -> Dict[str, Any]:
     """Build partial authentication challenge payload without issuing session cookies or tokens."""
-    challenge_tok = AccessTokenService(cfg.auth).create_mfa_challenge_token(
+    token_svc = AccessTokenService(cfg.auth)
+    challenge_tok = token_svc.create_mfa_challenge_token(
         user_id=str(user["_id"]),
         email=str(user.get("email") or ""),
         role=role,
         amr=amr,
     )
+    if db is not None:
+        decoded = token_svc.verify_token(challenge_tok, expected_use=TokenUse.MFA_CHALLENGE)
+        MfaChallengeStore(db).register_challenge(
+            jti=decoded.token_id,
+            user_id=decoded.subject,
+            expires_at=decoded.expires_at,
+        )
     return {
         "message": "Multi-factor authentication verification required.",
         "mfa_required": True,
@@ -380,6 +389,16 @@ def verify_mfa_login_challenge(
         raise HTTPException(status_code=400, detail="MFA is not enabled on this account.")
 
     now = datetime.now(timezone.utc)
+    challenge_store = MfaChallengeStore(db)
+    try:
+        challenge_store.assert_active(
+            jti=decoded.token_id,
+            user_id=decoded.subject,
+            expires_at=decoded.expires_at,
+            now=now,
+        )
+    except AuthenticationError as exc:
+        raise HTTPException(status_code=401, detail=exc.message) from exc
     raw_code = (data.code or "").strip()
     compact_digits = "".join(ch for ch in raw_code if ch not in (" ", "-"))
     requested_method = (data.method or "").strip().lower()
@@ -421,6 +440,12 @@ def verify_mfa_login_challenge(
             verified = False
 
     if not verified:
+        exhausted = challenge_store.record_failed_attempt(
+            jti=decoded.token_id,
+            user_id=decoded.subject,
+            expires_at=decoded.expires_at,
+            now=now,
+        )
         record_auth_event(
             db=db,
             event_type=AuthAuditEventType.MFA_CHALLENGE_FAILED,
@@ -429,10 +454,31 @@ def verify_mfa_login_challenge(
             user_id=decoded.subject,
             actor_role=decoded.role,
             email=str(user.get("email") or ""),
-            metadata={"method": method_label},
+            metadata={"method": method_label, "challenge_exhausted": exhausted},
             now=now,
         )
         raise HTTPException(status_code=401, detail="Invalid MFA verification code.")
+
+    if not challenge_store.consume_single_use(
+        jti=decoded.token_id,
+        user_id=decoded.subject,
+        now=now,
+    ):
+        record_auth_event(
+            db=db,
+            event_type=AuthAuditEventType.MFA_CHALLENGE_FAILED,
+            outcome=AuthAuditOutcome.FAILURE,
+            request=request,
+            user_id=decoded.subject,
+            actor_role=decoded.role,
+            email=str(user.get("email") or ""),
+            metadata={"method": method_label, "reason": "challenge_already_used"},
+            now=now,
+        )
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication challenge has expired or already been used.",
+        )
 
     is_admin = decoded.role.upper() in _ADMIN_ROLE_SET or (
         str(user.get("role") or "").upper() in _ADMIN_ROLE_SET

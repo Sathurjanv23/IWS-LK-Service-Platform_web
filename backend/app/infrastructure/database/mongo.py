@@ -107,6 +107,9 @@ def ensure_indexes(db: Database) -> None:
         db["auth_rate_limits"].create_index([("bucket_key", ASCENDING)], unique=True)
         db["auth_rate_limits"].create_index([("expires_at", ASCENDING)], expireAfterSeconds=0)
 
+        db["auth_mfa_challenges"].create_index([("jti", ASCENDING)], unique=True)
+        db["auth_mfa_challenges"].create_index([("expires_at", ASCENDING)], expireAfterSeconds=0)
+
         db["tasks"].create_index([("status", ASCENDING)])
         db["tasks"].create_index([("client_id", ASCENDING)])
         db["tasks"].create_index([("assigned_worker_id", ASCENDING)])
