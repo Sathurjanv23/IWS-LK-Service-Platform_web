@@ -58,7 +58,7 @@ test.describe("IWS.LK Critical Browser Workflows", () => {
     };
     let sessionActive = false;
 
-    await page.route("http://127.0.0.1:8000/**", async (route) => {
+    await page.route(/^http:\/\/(127\.0\.0\.1|localhost):8000\//, async (route) => {
       const url = route.request().url();
       if (url.endsWith("/auth/login")) {
         sessionActive = true;

@@ -1,6 +1,6 @@
 import { readCookieValue } from "../context/authStateHelpers.js";
 
-export const CSRF_COOKIE_NAME = "iws_csrf_token";
+export const CSRF_COOKIE_NAME = "iws_csrf";
 
 let inMemoryAccessToken = null;
 let inflightRefreshPromise = null;
@@ -127,7 +127,9 @@ export function buildCredentialedHeaders({
   };
 
   if (isMutatingHttpMethod(method) && !headers["X-CSRF-Token"] && !headers["x-csrf-token"]) {
-    const csrfToken = readCookieValue(CSRF_COOKIE_NAME, cookieSource);
+    const csrfToken =
+      readCookieValue(CSRF_COOKIE_NAME, cookieSource) ||
+      readCookieValue("iws_csrf_token", cookieSource);
     if (csrfToken) {
       headers["X-CSRF-Token"] = csrfToken;
     }
