@@ -849,7 +849,7 @@ export const listOAuthLinks = () =>
   request(`${API_BASE}/auth/oauth/links`, {}, "Fetch linked accounts failed");
 
 export const beginOAuthLink = () =>
-  request(`${API_BASE}/auth/oauth/links/google/start`, { method: "POST" }, "Start Google account link failed");
+  request(`${API_BASE}/auth/oauth/google/link-url`, { method: "POST" }, "Start Google account link failed");
 
 export const unlinkOAuthProvider = (provider = "google") =>
   request(

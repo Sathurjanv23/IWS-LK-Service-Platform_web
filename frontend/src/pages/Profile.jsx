@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   User,
   Briefcase,
@@ -49,6 +49,8 @@ import {
 } from "../services/api";
 import { useLanguage } from "../context/useLanguage";
 import { useAuth } from "../context/useAuth";
+import AccountSecurityPanel from "../components/auth/AccountSecurityPanel";
+import { evaluatePasswordPolicy } from "../utils/passwordPolicy";
 
 const SRI_LANKA_DISTRICTS = [
   "Colombo", "Gampaha", "Kalutara", "Kandy", "Matale", "Nuwara Eliya",
@@ -77,13 +79,18 @@ function getInitials(firstName = "", lastName = "") {
 
 export default function Profile() {
   const { t } = useLanguage();
-  const { user: authUser, updateUser } = useAuth();
+  const { user: authUser, updateUser, logout } = useAuth();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const fileInputRef = useRef(null);
 
   const rawRole = String(authUser?.role || "").trim().toUpperCase();
   const isWorker = rawRole === "WORKER" || rawRole === "ADMIN";
+  const oauthLinkStatus = searchParams.get("oauth_link") || "";
+  const initialTab =
+    searchParams.get("tab") || (oauthLinkStatus ? "security" : "overview");
 
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [profile, setProfile] = useState(null);
   const [avatarSrc, setAvatarSrc] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -122,7 +129,13 @@ export default function Profile() {
   const [showCertModal, setShowCertModal] = useState(false);
   const [newCert, setNewCert] = useState({ certificate_name: "", issuing_org: "NVQ / TVEC Sri Lanka", issue_date: "2024", credential_id: "" });
   const [showPasswordModal, setShowPasswordModal] = useState(false);
-  const [passData, setPassData] = useState({ current_password: "", new_password: "" });
+  const [passData, setPassData] = useState({
+    current_password: "",
+    new_password: "",
+    confirm_password: "",
+    keep_current_session: true,
+    code: "",
+  });
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -404,12 +417,42 @@ export default function Profile() {
   // Change Password
   const handleChangePassword = async (e) => {
     e.preventDefault();
+    const strength = evaluatePasswordPolicy(passData.new_password);
+    if (!strength.valid) {
+      setErrorMessage(
+        t("passwordStrengthRequirements") ||
+          "Password must include at least 8 characters with uppercase, lowercase, number, and symbol."
+      );
+      return;
+    }
+    if (passData.new_password !== passData.confirm_password) {
+      setErrorMessage(t("passwordMismatchError") || "New password and confirmation do not match.");
+      return;
+    }
     try {
       setSaving(true);
-      await changePassword(passData);
+      setErrorMessage("");
+      await changePassword({
+        current_password: passData.current_password,
+        new_password: passData.new_password,
+        confirm_password: passData.confirm_password,
+        keep_current_session: passData.keep_current_session,
+        ...(passData.code.trim() ? { code: passData.code.trim() } : {}),
+      });
       setShowPasswordModal(false);
-      setPassData({ current_password: "", new_password: "" });
-      showToast("Password changed successfully!");
+      setPassData({
+        current_password: "",
+        new_password: "",
+        confirm_password: "",
+        keep_current_session: true,
+        code: "",
+      });
+      if (!passData.keep_current_session) {
+        await logout();
+        navigate("/login", { replace: true });
+        return;
+      }
+      showToast(t("passwordUpdatedSuccess") || "Password changed successfully!");
     } catch (err) {
       setErrorMessage(err.message || "Failed to change password.");
     } finally {
@@ -1219,41 +1262,17 @@ export default function Profile() {
 
             {/* ── 8. ACCOUNT & SECURITY (ALL ROLES) ───────────────────────── */}
             {activeTab === "security" && (
-              <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm space-y-6">
-                <div>
-                  <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">Account & Security</h2>
-                  <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    Manage your credentials, password, and session security.
-                  </p>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
-                    <div className="space-y-0.5">
-                      <h3 className="text-xs font-extrabold text-slate-800">Password</h3>
-                      <p className="text-[11px] text-slate-400">Keep your password updated with strong encryption.</p>
-                    </div>
-
-                    <button
-                      onClick={() => setShowPasswordModal(true)}
-                      className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition"
-                    >
-                      Change Password
-                    </button>
-                  </div>
-
-                  <div className="p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
-                    <div className="space-y-0.5">
-                      <h3 className="text-xs font-extrabold text-slate-800">Email Address</h3>
-                      <p className="text-[11px] text-slate-400">{profile?.email}</p>
-                    </div>
-
-                    <span className="px-3 py-1 bg-emerald-100 text-emerald-800 text-[11px] font-extrabold rounded-lg">
-                      Verified
-                    </span>
-                  </div>
-                </div>
-              </div>
+              <AccountSecurityPanel
+                profile={profile}
+                oauthLinkStatus={oauthLinkStatus}
+                onOpenPasswordModal={() => setShowPasswordModal(true)}
+                onToast={showToast}
+                onError={setErrorMessage}
+                onSignedOutAll={async () => {
+                  await logout();
+                  navigate("/login", { replace: true });
+                }}
+              />
             )}
 
           </div>
@@ -1362,18 +1381,21 @@ export default function Profile() {
 
             <form onSubmit={handleChangePassword} className="space-y-3 text-xs">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Current Password</label>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {t("currentPasswordLabel") || "Current Password"}
+                </label>
                 <input
                   type="password"
                   value={passData.current_password}
                   onChange={(e) => setPassData({ ...passData, current_password: e.target.value })}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
-                  required
                 />
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">New Password</label>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {t("newPasswordLabel") || "New Password"}
+                </label>
                 <input
                   type="password"
                   value={passData.new_password}
@@ -1382,7 +1404,56 @@ export default function Profile() {
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
                   required
                 />
+                {passData.new_password && (
+                  <ul className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1 text-[10px] font-semibold">
+                    {evaluatePasswordPolicy(passData.new_password).rules.map((r) => (
+                      <li key={r.key} className={r.passed ? "text-emerald-700" : "text-slate-400"}>
+                        {r.passed ? "✓" : "•"} {r.label}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {t("confirmPasswordLabel") || "Confirm New Password"}
+                </label>
+                <input
+                  type="password"
+                  value={passData.confirm_password}
+                  onChange={(e) => setPassData({ ...passData, confirm_password: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                  required
+                />
+              </div>
+
+              {profile?.mfa_enabled && (
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {t("mfaStepUpCodeOptional") || "Authenticator Code (if required for step-up)"}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={8}
+                    value={passData.code}
+                    onChange={(e) => setPassData({ ...passData, code: e.target.value })}
+                    placeholder="123456"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-semibold outline-none focus:border-[#0F566B]"
+                  />
+                </div>
+              )}
+
+              <label className="flex items-center gap-2 pt-1 cursor-pointer text-[11px] font-bold text-slate-600">
+                <input
+                  type="checkbox"
+                  checked={passData.keep_current_session}
+                  onChange={(e) => setPassData({ ...passData, keep_current_session: e.target.checked })}
+                  className="rounded border-slate-300 text-[#0F566B] focus:ring-[#0F566B]"
+                />
+                <span>{t("keepCurrentSession") || "Keep this browser session signed in after changing password"}</span>
+              </label>
 
               <div className="pt-3 flex justify-end gap-2">
                 <button
