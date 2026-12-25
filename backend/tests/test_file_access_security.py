@@ -19,7 +19,8 @@ def test_unauthenticated_upload_access_rejected():
     assert client.get("/uploads/private/file123").status_code == 401
 
 
-def test_authenticated_missing_and_invalid_identifiers():
+def test_authenticated_missing_and_invalid_identifiers(monkeypatch):
+    monkeypatch.setattr(main_module, "db", mongomock.MongoClient().db)
     app.dependency_overrides[get_current_user] = lambda: _make_user("507f1f77bcf86cd799439011")
     try:
         client = TestClient(app)
@@ -31,7 +32,8 @@ def test_authenticated_missing_and_invalid_identifiers():
         app.dependency_overrides.clear()
 
 
-def test_authenticated_profile_photo_served_with_security_headers():
+def test_authenticated_profile_photo_served_with_security_headers(monkeypatch):
+    monkeypatch.setattr(main_module, "db", mongomock.MongoClient().db)
     os.makedirs(PROFILE_PHOTO_DIR, exist_ok=True)
     test_file = os.path.join(PROFILE_PHOTO_DIR, "_sec002_test_avatar.webp")
     with open(test_file, "wb") as f:
