@@ -1,6 +1,6 @@
 # 10 | Master feature roadmap
 
-**Status:** Validated against FEAT-001 repository audit (Increment 008).
+**Status:** Updated with verified FEAT-004 completion (`PR #98–#172` + Task `064` closure PR).
 
 ## Delivery sequence
 Validated against existing FastAPI/React/MongoDB modular monolith. Cross-cutting security, privacy, testing, accessibility and observability start immediately. Dependencies and readiness gates take precedence over numbering.
@@ -8,8 +8,8 @@ Validated against existing FastAPI/React/MongoDB modular monolith. Cross-cutting
 | --- | --- | --- |
 | FEAT-001 | Repository audit & gap analysis | **MERGED** (`fa676a1` / `3860d02`): Baseline, SEC-001–004, CI green |
 | FEAT-002 | Enterprise architecture foundation | **MERGED** (`bd0b483` / `01f7558`): Clean Architecture monolith, `/api/v1`, DI, logging, Docker, AST tests |
-| FEAT-003 | CI/CD & DevSecOps foundation | **READY_FOR_REVIEW** (`feat/003-24-final-verification`, PRs #37–#48 merged): Modular CI/Security/Container/Release workflows, Gitleaks/Bandit/SCA/Trivy/SBOM/ZAP/Playwright E2E gates |
-| FEAT-004 | Identity & authentication | Registration, session lifecycle, MFA, recovery |
+| FEAT-003 | CI/CD & DevSecOps foundation | **MERGED** (`f789078` / `462fca1`): Modular CI/Security/Container/Release workflows, Gitleaks/Bandit/SCA/Trivy/SBOM/ZAP/Playwright E2E gates |
+| FEAT-004 | Identity & authentication | **COMPLETE — PENDING FINAL MANUAL MERGES** (`PR #98–#155` & `#164–#171` merged in `f074c81`; `PR #172` `7f18de2` `6/6` green + Task `064` closure PR): `PyJWT[crypto]`, `15m` access + stateful `auth_sessions` refresh rotation, `Argon2id` + CAS rehash (`SEC-005`), `HttpOnly` cookies + `iws_csrf`, OIDC PKCE + `?oauth_code=`, AES-GCM TOTP + recovery + WebAuthn passkeys, lockouts, audit logs, React `AuthContext` & Playwright E2E (`7 passed`) |
 | FEAT-005 | Authorization & permissions | Scoped RBAC and negative security tests |
 | FEAT-006 | Multi-tenant organization foundation | Isolation, memberships, tenant lifecycle |
 | FEAT-007 | Worker profile & verification | Skills, evidence, review workflow |
