@@ -9,7 +9,16 @@ from app.api.standards import ChangePasswordResponse
 from app.database import applications_collection, tasks_collection, users_collection
 from app.routes.auth_routes import perform_change_password
 from app.schemas.user_schema import ChangePasswordSchema, UpdateProfileSchema
-from app.utils.auth import get_current_user, require_roles
+from app.bootstrap.authz_providers import get_policy_principal, require_permission
+from app.modules.authorization import (
+    ROLE_CATALOG,
+    Permission,
+    PolicyDecision,
+    PolicyPrincipal,
+    ResourceType,
+    effective_roles_for_principal,
+)
+from app.utils.auth import get_current_user
 from app.utils.helpers import serialize_task, serialize_user
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
@@ -18,7 +27,12 @@ router = APIRouter(prefix="/user", tags=["User Profile"])
 
 
 @router.get("/profile")
-def get_profile(current_user: dict = Depends(get_current_user)):
+def get_profile(
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.PROFILE_READ, resource_type=ResourceType.PROFILE)
+    ),
+):
     return serialize_user(current_user)
 
 
@@ -26,6 +40,9 @@ def get_profile(current_user: dict = Depends(get_current_user)):
 def update_profile(
     data: UpdateProfileSchema,
     current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.PROFILE_UPDATE, resource_type=ResourceType.PROFILE)
+    ),
 ):
     update_data = {}
     for field, value in data.model_dump().items():
@@ -75,6 +92,12 @@ def _delete_old_profile_photo(avatar_url: str) -> None:
 async def upload_profile_photo(
     file: UploadFile = File(...),
     current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.PROFILE_PHOTO_MANAGE,
+            resource_type=ResourceType.PROFILE,
+        )
+    ),
 ):
     """
     Secure profile photo upload:
@@ -154,7 +177,15 @@ async def upload_profile_photo(
 
 
 @router.delete("/profile-photo")
-def remove_profile_photo(current_user: dict = Depends(get_current_user)):
+def remove_profile_photo(
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.PROFILE_PHOTO_MANAGE,
+            resource_type=ResourceType.PROFILE,
+        )
+    ),
+):
     """
     Removes custom uploaded profile photo.
     """
@@ -185,6 +216,9 @@ def change_password(
     request: Request,
     response: Response,
     current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(Permission.PROFILE_UPDATE, resource_type=ResourceType.PROFILE)
+    ),
 ):
     return perform_change_password(
         data=data,
@@ -196,7 +230,13 @@ def change_password(
 
 @router.get("/assigned-jobs")
 def get_assigned_jobs(
-    current_user: dict = Depends(require_roles(["WORKER", "ADMIN"])),
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_DASHBOARD_READ,
+            resource_type=ResourceType.WORKER_DASHBOARD,
+        )
+    ),
     page: int = 1,
     limit: int = 20,
 ):
@@ -212,7 +252,15 @@ def get_assigned_jobs(
 
 
 @router.get("/dashboard/worker")
-def worker_dashboard(current_user: dict = Depends(require_roles(["WORKER", "ADMIN"]))):
+def worker_dashboard(
+    current_user: dict = Depends(get_current_user),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.WORKER_DASHBOARD_READ,
+            resource_type=ResourceType.WORKER_DASHBOARD,
+        )
+    ),
+):
     worker_id = str(current_user["_id"])
     return {
         "stats": {
@@ -231,10 +279,23 @@ def worker_dashboard(current_user: dict = Depends(require_roles(["WORKER", "ADMI
 
 
 @router.get("/dashboard/client")
-def client_dashboard(current_user: dict = Depends(require_roles(["CLIENT", "ADMIN"]))):
+def client_dashboard(
+    current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    _decision: PolicyDecision = Depends(
+        require_permission(
+            Permission.CLIENT_DASHBOARD_READ,
+            resource_type=ResourceType.CLIENT_DASHBOARD,
+        )
+    ),
+):
     client_id = str(current_user["_id"])
-    role = str(current_user.get("role", "")).upper()
-    query = {} if role == "ADMIN" else {"client_id": client_id}
+    is_admin_actor = any(
+        ROLE_CATALOG[r].is_admin
+        for r in effective_roles_for_principal(principal)
+        if r in ROLE_CATALOG
+    )
+    query = {} if is_admin_actor else {"client_id": client_id}
 
     return {
         "stats": {
@@ -244,7 +305,7 @@ def client_dashboard(current_user: dict = Depends(require_roles(["CLIENT", "ADMI
             "workerCompletedTasks": tasks_collection.count_documents({**query, "status": "WORKER_COMPLETED"}),
             "completedTasks": tasks_collection.count_documents({**query, "status": "COMPLETED"}),
             "pendingApplications": applications_collection.count_documents(
-                {"client_id": client_id, "status": "APPLIED"} if role != "ADMIN" else {"status": "APPLIED"}
+                {"client_id": client_id, "status": "APPLIED"} if not is_admin_actor else {"status": "APPLIED"}
             ),
         }
     }
