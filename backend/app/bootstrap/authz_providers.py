@@ -9,6 +9,7 @@ from fastapi import Depends, Request
 from pymongo.database import Database
 
 from app.database import db as default_db
+from app.database import db_manager as default_db_manager
 from app.database import get_db
 from app.database import users_collection as default_users_collection
 from app.infrastructure.database.repositories import (
@@ -66,10 +67,21 @@ def resolve_authz_db(db: Database = Depends(get_db)) -> Database:
     Resolve active MongoDB database honoring FastAPI overrides first and falling
     back cleanly if test fixtures monkeypatched ``auth_utils.users_collection``.
     """
-    if db is default_db and auth_utils.users_collection is not default_users_collection:
+    if db == default_db and auth_utils.users_collection is not default_users_collection:
         monkeypatched_db = getattr(auth_utils.users_collection, "database", None)
         if monkeypatched_db is not None:
             return monkeypatched_db
+    return db
+
+
+def _fallback_state_db(db: Database, request: Optional[Request]) -> Database:
+    if request is not None:
+        overrides = getattr(getattr(request, "app", None), "dependency_overrides", {})
+        if get_db not in overrides and (db == default_db):
+            state = getattr(getattr(request, "app", None), "state", None)
+            mgr = getattr(state, "db_manager", None)
+            if mgr is not None and mgr is not default_db_manager:
+                return mgr.get_database()
     return db
 
 
@@ -78,19 +90,21 @@ def get_authorization_resolver(
     db: Database = Depends(resolve_authz_db),
 ) -> PrincipalAuthorizationResolver:
     """Build the request-scoped authorization resolver backed by Mongo repositories."""
+    active_db = _fallback_state_db(db, request)
     return PrincipalAuthorizationResolver(
-        grant_repo=MongoRoleGrantRepository(db),
-        version_repo=MongoPolicyVersionRepository(db),
-        user_repo=MongoUserRepository(db),
+        grant_repo=MongoRoleGrantRepository(active_db),
+        version_repo=MongoPolicyVersionRepository(active_db),
+        user_repo=MongoUserRepository(active_db),
         cache=get_authz_snapshot_cache(request),
     )
 
 
 def get_authz_audit_logger(
+    request: Request,
     db: Database = Depends(resolve_authz_db),
 ) -> AuthzAuditLogger:
     """Build the fail-safe, secret-redacting authorization audit logger."""
-    return AuthzAuditLogger(MongoAuthzAuditRepository(db))
+    return AuthzAuditLogger(MongoAuthzAuditRepository(_fallback_state_db(db, request)))
 
 
 def get_policy_principal(

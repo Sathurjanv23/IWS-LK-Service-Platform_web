@@ -2,8 +2,28 @@
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
+from pymongo.database import Database
 
-from app.utils.auth import require_roles
+from app.database import db_manager as default_db_manager
+from app.database import get_db
+from app.infrastructure.database.repositories import (
+    MongoAuthzAuditRepository,
+    MongoPolicyVersionRepository,
+    MongoRoleGrantRepository,
+    MongoUserRepository,
+)
+from app.infrastructure.observability.authz_audit_logger import AuthzAuditLogger
+from app.modules.authorization import (
+    AuthorizationPolicyEngine,
+    Permission,
+    PolicyContext,
+    PrincipalAuthorizationResolver,
+    ResourceType,
+)
+from app.shared.errors import AuthorizationError
+from app.utils.auth import get_current_user
+
+_DIAGNOSTICS_POLICY_ENGINE = AuthorizationPolicyEngine()
 
 health_router = APIRouter(tags=["Health"])
 
@@ -51,10 +71,40 @@ def readiness(request: Request):
 
 
 @health_router.get("/health/diagnostics")
-def diagnostics(request: Request, _admin: dict = Depends(require_roles(["ADMIN", "SUPER_ADMIN"]))):
+def diagnostics(
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+    dep_db: Database = Depends(get_db),
+):
     """Restricted admin-only non-secret configuration diagnostics."""
     cfg = getattr(request.app.state, "settings", None)
     mgr = getattr(request.app.state, "db_manager", None)
+    active_db = dep_db
+    has_db_override = get_db in getattr(getattr(request, "app", None), "dependency_overrides", {})
+    if not has_db_override and mgr is not None and mgr is not default_db_manager:
+        active_db = mgr.get_database()
+
+    resolver = PrincipalAuthorizationResolver(
+        grant_repo=MongoRoleGrantRepository(active_db),
+        version_repo=MongoPolicyVersionRepository(active_db),
+        user_repo=MongoUserRepository(active_db),
+    )
+    principal = resolver.resolve_principal(
+        str(current_user.get("_id") or "").strip(),
+        user_doc=current_user,
+    )
+    decision = _DIAGNOSTICS_POLICY_ENGINE.evaluate(
+        principal,
+        PolicyContext(permission=Permission.SYSTEM_DIAGNOSTIC_READ),
+    )
+    AuthzAuditLogger(MongoAuthzAuditRepository(active_db)).log_decision(
+        decision,
+        resource_type=ResourceType.SYSTEM_DIAGNOSTIC,
+        metadata={"method": request.method, "path": str(request.url.path)},
+    )
+    if not decision.allowed:
+        raise AuthorizationError(decision.detail)
+
     return {
         "status": "ok",
         "database_reachable": bool(mgr and mgr.ping()),
