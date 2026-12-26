@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ShieldCheck,
   Users,
@@ -48,6 +48,7 @@ export default function AdminDashboard() {
 
   const [activeTab, setActiveTab] = useState("overview");
   const [loading, setLoading] = useState(true);
+  const hasLoadedRef = useRef(false);
   const [stats, setStats] = useState({});
   const [users, setUsers] = useState([]);
   const [tasks, setTasks] = useState([]);
@@ -73,9 +74,12 @@ export default function AdminDashboard() {
     setTimeout(() => setToastMessage(""), 4000);
   };
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async ({ silent = false } = {}) => {
+    const showSpinner = !silent && !hasLoadedRef.current;
     try {
-      setLoading(true);
+      if (showSpinner) {
+        setLoading(true);
+      }
       const [dashRes, usersRes, tasksRes, adminsRes, auditRes] = await Promise.allSettled([
         getAdminDashboard(),
         can(PERMISSIONS.USER_ACCOUNT_LIST) ? getAllUsers() : Promise.resolve({ users: [] }),
@@ -103,12 +107,17 @@ export default function AdminDashboard() {
       console.error("Admin dashboard error:", error);
       setErrorMessage("Failed to load administrative resources.");
     } finally {
-      setLoading(false);
+      hasLoadedRef.current = true;
+      if (showSpinner) {
+        setLoading(false);
+      }
     }
   }, [can, canListAdmins]);
 
   useEffect(() => {
-    const timer = setTimeout(fetchData, 0);
+    const timer = setTimeout(() => {
+      void fetchData();
+    }, 0);
     return () => clearTimeout(timer);
   }, [fetchData]);
 
@@ -485,7 +494,7 @@ export default function AdminDashboard() {
           <AdminAuthorizationPanel
             users={users}
             admins={admins}
-            onPolicyChanged={fetchData}
+            onPolicyChanged={() => fetchData({ silent: true })}
           />
         )}
 

@@ -57,7 +57,7 @@ export default function AdminAuthorizationPanel({ users = [], admins = [], onPol
   const [showGrantModal, setShowGrantModal] = useState(false);
   const [grantForm, setGrantForm] = useState({
     userId: "",
-    effect: "ALLOW",
+    effect: "allow",
     roleId: "",
     permissions: [],
     reason: "",
@@ -83,9 +83,11 @@ export default function AdminAuthorizationPanel({ users = [], admins = [], onPol
     return Array.from(map.values());
   }, [admins, users]);
 
-  const loadGovernanceData = useCallback(async () => {
+  const loadGovernanceData = useCallback(async ({ preserveFeedback = false } = {}) => {
     setLoading(true);
-    setFeedback({ type: "", message: "" });
+    if (!preserveFeedback) {
+      setFeedback({ type: "", message: "" });
+    }
     try {
       const tasks = [
         listAuthzAuditEvents({ decision_outcome: auditFilter || undefined, limit: 40 }),
@@ -172,14 +174,15 @@ export default function AdminAuthorizationPanel({ users = [], admins = [], onPol
       await createAuthzGrant(payload);
       setFeedback({ type: "success", message: "Authorization grant created successfully." });
       setShowGrantModal(false);
-      setGrantForm({ userId: "", effect: "ALLOW", roleId: "", permissions: [], reason: "" });
+      setGrantForm({ userId: "", effect: "allow", roleId: "", permissions: [], reason: "" });
       await refreshPermissions({ broadcast: true });
-      await loadGovernanceData();
+      await loadGovernanceData({ preserveFeedback: true });
       if (inspectedUser?.user_id === payload.user_id) {
         const refreshed = await getUserAuthzSummary(payload.user_id);
         setInspectedUser(refreshed);
       }
       if (onPolicyChanged) void onPolicyChanged();
+      setFeedback({ type: "success", message: "Authorization grant created successfully." });
     } catch (err) {
       if (isStepUpReauthError(err)) {
         setStepUpNeeded(true);
@@ -205,8 +208,9 @@ export default function AdminAuthorizationPanel({ users = [], admins = [], onPol
       await revokeAuthzGrant(grant.grant_id, reason.trim());
       setFeedback({ type: "success", message: "Authorization grant revoked." });
       await refreshPermissions({ broadcast: true });
-      await loadGovernanceData();
+      await loadGovernanceData({ preserveFeedback: true });
       if (onPolicyChanged) void onPolicyChanged();
+      setFeedback({ type: "success", message: "Authorization grant revoked." });
     } catch (err) {
       if (isStepUpReauthError(err)) {
         setStepUpNeeded(true);
@@ -463,12 +467,12 @@ export default function AdminAuthorizationPanel({ users = [], admins = [], onPol
                         <td className="py-3">
                           <span
                             className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              g.effect === "ALLOW"
+                              String(g.effect || "").toLowerCase() === "allow"
                                 ? "bg-emerald-50 text-emerald-700"
                                 : "bg-rose-50 text-rose-700"
                             }`}
                           >
-                            {g.effect}
+                            {String(g.effect || "").toUpperCase()}
                           </span>
                         </td>
                         <td className="py-3">
@@ -694,8 +698,8 @@ export default function AdminAuthorizationPanel({ users = [], admins = [], onPol
                     onChange={(e) => setGrantForm({ ...grantForm, effect: e.target.value })}
                     className="w-full p-2.5 rounded-xl border border-slate-200 bg-white font-bold"
                   >
-                    <option value="ALLOW">ALLOW</option>
-                    <option value="DENY">DENY</option>
+                    <option value="allow">ALLOW</option>
+                    <option value="deny">DENY</option>
                   </select>
                 </div>
 
