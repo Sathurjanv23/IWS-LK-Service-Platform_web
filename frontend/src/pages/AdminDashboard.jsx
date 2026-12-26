@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ShieldCheck,
   Users,
@@ -48,6 +48,7 @@ export default function AdminDashboard() {
 
   const [activeTab, setActiveTab] = useState("overview");
   const [loading, setLoading] = useState(true);
+  const hasLoadedRef = useRef(false);
   const [stats, setStats] = useState({});
   const [users, setUsers] = useState([]);
   const [tasks, setTasks] = useState([]);
@@ -74,8 +75,9 @@ export default function AdminDashboard() {
   };
 
   const fetchData = useCallback(async ({ silent = false } = {}) => {
+    const showSpinner = !silent && !hasLoadedRef.current;
     try {
-      if (!silent) {
+      if (showSpinner) {
         setLoading(true);
       }
       const [dashRes, usersRes, tasksRes, adminsRes, auditRes] = await Promise.allSettled([
@@ -105,7 +107,8 @@ export default function AdminDashboard() {
       console.error("Admin dashboard error:", error);
       setErrorMessage("Failed to load administrative resources.");
     } finally {
-      if (!silent) {
+      hasLoadedRef.current = true;
+      if (showSpinner) {
         setLoading(false);
       }
     }
