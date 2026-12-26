@@ -140,7 +140,8 @@
 | Task | Branch | Base SHA | Final Head | PR # | CI Status | Scope Summary |
 |---|---|---|---|---|---|---|
 | `001` | `feat/006-001-baseline-preflight` | `598249e` | `d865689` | `#205` | `6/6 PASS` (`51891666231`, `51891666157`, `51891666230`) | FEAT-005 post-merge check, `canAccessAuthzGovernancePanel` UI fix, Master Plan, Manifest, Baseline Report |
-| `002` | `feat/006-002-multi-tenant-threat-model` | `d865689` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `docs/FEAT_006_THREAT_MODEL.md` (`TENANT-THR-01..10`) + `docs/THREAT_MODEL.md` `THR-006` update |
+| `002` | `feat/006-002-multi-tenant-threat-model` | `d865689` | `8165342` | `#206` | `6/6 PASS` (`51892321099`, `51892321105`, `51892321175`) | `docs/FEAT_006_THREAT_MODEL.md` (`TENANT-THR-01..10`) + `docs/THREAT_MODEL.md` `THR-006` update |
+| `003` | `feat/006-003-tenant-architecture-and-adrs` | `8165342` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `ADR-015`..`017`, `docs/architecture/adr/README.md`, `docs/FEAT_006_ARCHITECTURE.md` |
 
 ---
 

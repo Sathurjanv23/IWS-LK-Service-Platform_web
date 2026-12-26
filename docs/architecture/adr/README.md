@@ -16,3 +16,6 @@
 | [ADR-012](./ADR-012-authorization-policy-engine.md) | Centralized Deny-by-Default Authorization Policy Engine inside Modular Monolith | Proposed (FEAT-005) |
 | [ADR-013](./ADR-013-legacy-role-and-admin-subrole-reconciliation.md) | Legacy Role Mapping, `BUSINESS` Parity, and Granular `admin_role` Enforcement | Proposed (FEAT-005) |
 | [ADR-014](./ADR-014-tenant-scope-and-fail-closed-boundaries.md) | Explicit Scope Taxonomy and Fail-Closed Tenant Readiness Boundaries | Proposed (FEAT-005) |
+| [ADR-015](./ADR-015-multi-tenant-data-ownership.md) | Multi-Tenant Data Ownership & Additive `organization_id` Model | Proposed (FEAT-006) |
+| [ADR-016](./ADR-016-future-postgresql-extraction-criteria.md) | Future PostgreSQL Extraction Criteria for Multi-Tenant Services | Proposed (FEAT-006) |
+| [ADR-017](./ADR-017-tenant-context-and-rollback-policy.md) | Server-Derived Tenant Context Resolution and Safe Rollback Policy | Proposed (FEAT-006) |
