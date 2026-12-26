@@ -404,6 +404,18 @@ export function getAuthorizedNavItems({
   });
 }
 
+export const GOVERNANCE_PANEL_PERMISSIONS = Object.freeze([
+  PERMISSIONS.AUTHZ_POLICY_READ,
+  PERMISSIONS.AUTHZ_POLICY_GRANT,
+  PERMISSIONS.AUTHZ_POLICY_REVOKE,
+  PERMISSIONS.AUTHZ_POLICY_MANAGE,
+  PERMISSIONS.SECURITY_AUDIT_READ,
+]);
+
+export function canAccessAuthzGovernancePanel(snapshot) {
+  return hasAnyPermission(snapshot, GOVERNANCE_PANEL_PERMISSIONS);
+}
+
 export function canMutateTargetAccount({
   actorUserId = null,
   targetUserId = null,

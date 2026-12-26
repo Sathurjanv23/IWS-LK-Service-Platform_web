@@ -4,6 +4,8 @@ import {
   EMPTY_PERMISSION_SNAPSHOT,
   PERMISSIONS,
   buildGrantCreatePayload,
+  GOVERNANCE_PANEL_PERMISSIONS,
+  canAccessAuthzGovernancePanel,
   canMutateTargetAccount,
   evaluatePermissionGate,
   getAuthorizedNavItems,
@@ -245,4 +247,38 @@ test("admin governance helpers enforce self-modification lock, payload validatio
   assert.equal(sanitized.redactedMetadata.access_token, "[REDACTED]");
   assert.equal(sanitized.redactedMetadata.nested_jwt, "[REDACTED]");
   assert.equal(sanitized.redactedMetadata.path, "/admin/invite");
+});
+
+test("canAccessAuthzGovernancePanel excludes audit-only sub-roles and allows governance roles", () => {
+  assert.ok(!GOVERNANCE_PANEL_PERMISSIONS.includes(PERMISSIONS.AUDIT_LOG_READ));
+  assert.equal(
+    canAccessAuthzGovernancePanel({
+      permissions: [PERMISSIONS.AUDIT_LOG_READ, PERMISSIONS.VERIFICATION_REVIEW],
+    }),
+    false
+  );
+  assert.equal(
+    canAccessAuthzGovernancePanel({
+      permissions: [PERMISSIONS.AUDIT_LOG_READ],
+    }),
+    false
+  );
+  assert.equal(
+    canAccessAuthzGovernancePanel({
+      permissions: [PERMISSIONS.AUTHZ_POLICY_READ],
+    }),
+    true
+  );
+  assert.equal(
+    canAccessAuthzGovernancePanel({
+      permissions: [PERMISSIONS.SECURITY_AUDIT_READ],
+    }),
+    true
+  );
+  assert.equal(
+    canAccessAuthzGovernancePanel({
+      permissions: [PERMISSIONS.AUTHZ_POLICY_GRANT],
+    }),
+    true
+  );
 });

@@ -16,7 +16,11 @@ import { useLanguage } from "../context/useLanguage";
 import { useAuth } from "../context/useAuth";
 import AdminAuthorizationPanel from "../components/admin/AdminAuthorizationPanel";
 import PermissionGate from "../components/auth/PermissionGate";
-import { PERMISSIONS, canMutateTargetAccount } from "../utils/permissionHelpers";
+import {
+  PERMISSIONS,
+  canAccessAuthzGovernancePanel,
+  canMutateTargetAccount,
+} from "../utils/permissionHelpers";
 import {
   getAdminDashboard,
   getAllUsers,
@@ -30,7 +34,7 @@ import {
 
 export default function AdminDashboard() {
   const { t } = useLanguage();
-  const { user, can, canAny } = useAuth();
+  const { user, permissionSnapshot, can, canAny } = useAuth();
   const adminRole = user?.admin_role || user?.role || "ADMIN";
   const currentAdminId = String(user?.id || user?._id || "");
   const canListAdmins = can(PERMISSIONS.ADMIN_ACCOUNT_LIST);
@@ -40,11 +44,7 @@ export default function AdminDashboard() {
     PERMISSIONS.ADMIN_ACCOUNT_SUSPEND,
     PERMISSIONS.ADMIN_ACCOUNT_ACTIVATE,
   ]);
-  const canViewGovernance = canAny([
-    PERMISSIONS.AUTHZ_POLICY_READ,
-    PERMISSIONS.AUDIT_LOG_READ,
-    PERMISSIONS.SECURITY_AUDIT_READ,
-  ]);
+  const canViewGovernance = canAccessAuthzGovernancePanel(permissionSnapshot);
 
   const [activeTab, setActiveTab] = useState("overview");
   const [loading, setLoading] = useState(true);
