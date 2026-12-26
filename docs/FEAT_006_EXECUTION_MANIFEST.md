@@ -146,7 +146,8 @@
 | `005` | `feat/006-005-org-settings-and-entitlements` | `404a8e7` | `f83dfd6` | `#209` | `6/6 PASS` (`51894556259`, `51894556254`, `51894556179`) | `organizations/entitlements.py` (settings, entitlements, seat counts, non-billing usage meter, export contract) + tests |
 | `006` | `feat/006-006-org-membership-domain` | `f83dfd6` | `079ea27` | `#210` | `6/6 PASS` (`51896763967`, `51896763957`, `51896763960`) | `organizations/membership.py` (roles, states, join/leave/removal, owner transfer, last-owner guard) + tests |
 | `007` | `feat/006-007-org-invitation-domain` | `079ea27` | `fcf3be9` | `#211` | `6/6 PASS` (`51897633433`, `51897632910`, `51897632934`) | `organizations/invitations.py` (CSPRNG + HMAC-SHA256 digest, expiry, resend caps, accept/reject/revoke, `InviteDeliveryPort`) + tests |
-| `008` | `feat/006-008-org-rbac-catalog` | `fcf3be9` | `PENDING_COMMIT` | `PENDING` | `PENDING` | Tenant permissions in `authorization/{domain,catalog}.py` & `organizations/rbac.py` + cross-tenant tests |
+| `008` | `feat/006-008-org-rbac-catalog` | `fcf3be9` | `5edb845` | `#212` | `6/6 PASS` (`51898400683`, `51898400712`, `51898400682`) | Tenant permissions in `authorization/{domain,catalog}.py` & `organizations/rbac.py` + cross-tenant tests |
+| `009` | `feat/006-009-org-repository-protocols` | `5edb845` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `organizations/repositories.py` protocols, bounded queries & orphan diagnostic contract + contract tests |
 
 ---
 
