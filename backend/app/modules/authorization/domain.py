@@ -36,6 +36,11 @@ class ResourceType(str, Enum):
     AUDIT_LOG = "audit_log"
     SECURITY_AUDIT = "security_audit"
     SYSTEM_DIAGNOSTIC = "system_diagnostic"
+    ORGANIZATION = "organization"
+    ORGANIZATION_SETTINGS = "organization_settings"
+    ORGANIZATION_MEMBER = "organization_member"
+    ORGANIZATION_INVITE = "organization_invite"
+    ORGANIZATION_AUDIT = "organization_audit"
 
 
 class PermissionAction(str, Enum):
@@ -58,6 +63,9 @@ class PermissionAction(str, Enum):
     REVOKE = "revoke"
     SUSPEND = "suspend"
     ACTIVATE = "activate"
+    TRANSFER = "transfer"
+    ARCHIVE = "archive"
+    EXPORT = "export"
 
 
 class Permission(str, Enum):
@@ -137,6 +145,32 @@ class Permission(str, Enum):
     SECURITY_AUDIT_READ = "security_audit:read"
     SYSTEM_DIAGNOSTIC_READ = "system_diagnostic:read"
 
+    ORGANIZATION_CREATE = "organization:create"
+    ORGANIZATION_LIST = "organization:list"
+    ORGANIZATION_READ = "organization:read"
+    ORGANIZATION_UPDATE = "organization:update"
+    ORGANIZATION_SUSPEND = "organization:suspend"
+    ORGANIZATION_ACTIVATE = "organization:activate"
+    ORGANIZATION_ARCHIVE = "organization:archive"
+    ORGANIZATION_DELETE = "organization:delete"
+    ORGANIZATION_EXPORT = "organization:export"
+
+    ORGANIZATION_SETTINGS_READ = "organization_settings:read"
+    ORGANIZATION_SETTINGS_UPDATE = "organization_settings:update"
+
+    ORGANIZATION_MEMBER_LIST = "organization_member:list"
+    ORGANIZATION_MEMBER_UPDATE = "organization_member:update"
+    ORGANIZATION_MEMBER_DELETE = "organization_member:delete"
+    ORGANIZATION_MEMBER_TRANSFER = "organization_member:transfer"
+
+    ORGANIZATION_INVITE_LIST = "organization_invite:list"
+    ORGANIZATION_INVITE_CREATE = "organization_invite:create"
+    ORGANIZATION_INVITE_REVOKE = "organization_invite:revoke"
+    ORGANIZATION_INVITE_ACCEPT = "organization_invite:accept"
+    ORGANIZATION_INVITE_REJECT = "organization_invite:reject"
+
+    ORGANIZATION_AUDIT_READ = "organization_audit:read"
+
 
 @dataclass(frozen=True)
 class PermissionDescriptor:
@@ -180,6 +214,11 @@ def _build_descriptor(perm: Permission) -> PermissionDescriptor:
         ResourceType.CHAT,
         ResourceType.NOTIFICATION,
         ResourceType.FILE,
+        ResourceType.ORGANIZATION,
+        ResourceType.ORGANIZATION_SETTINGS,
+        ResourceType.ORGANIZATION_MEMBER,
+        ResourceType.ORGANIZATION_INVITE,
+        ResourceType.ORGANIZATION_AUDIT,
     }
     privileged_resources = {
         ResourceType.USER_ACCOUNT,
@@ -196,7 +235,17 @@ def _build_descriptor(perm: Permission) -> PermissionDescriptor:
         action=action,
         description=f"Allow {action.value} operations on {resource.value}",
         requires_resource_ownership=(
-            resource in ownership_resources and perm not in {Permission.TASK_LIST, Permission.TASK_CREATE, Permission.REVIEW_LIST}
+            resource in ownership_resources
+            and perm
+            not in {
+                Permission.TASK_LIST,
+                Permission.TASK_CREATE,
+                Permission.REVIEW_LIST,
+                Permission.ORGANIZATION_CREATE,
+                Permission.ORGANIZATION_LIST,
+                Permission.ORGANIZATION_INVITE_ACCEPT,
+                Permission.ORGANIZATION_INVITE_REJECT,
+            }
         ),
         privileged=(resource in privileged_resources or perm == Permission.WORKER_PROFILE_VERIFY),
     )
