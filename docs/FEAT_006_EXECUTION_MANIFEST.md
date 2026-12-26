@@ -142,7 +142,8 @@
 | `001` | `feat/006-001-baseline-preflight` | `598249e` | `d865689` | `#205` | `6/6 PASS` (`51891666231`, `51891666157`, `51891666230`) | FEAT-005 post-merge check, `canAccessAuthzGovernancePanel` UI fix, Master Plan, Manifest, Baseline Report |
 | `002` | `feat/006-002-multi-tenant-threat-model` | `d865689` | `8165342` | `#206` | `6/6 PASS` (`51892321099`, `51892321105`, `51892321175`) | `docs/FEAT_006_THREAT_MODEL.md` (`TENANT-THR-01..10`) + `docs/THREAT_MODEL.md` `THR-006` update |
 | `003` | `feat/006-003-tenant-architecture-and-adrs` | `8165342` | `ffea626` | `#207` | `6/6 PASS` (`51893133180`, `51893133113`, `51893133137`) | `ADR-015`..`017`, `docs/architecture/adr/README.md`, `docs/FEAT_006_ARCHITECTURE.md` |
-| `004` | `feat/006-004-org-domain-model` | `ffea626` | `PENDING_COMMIT` | `PENDING` | `PENDING` | Pure `organizations/domain.py` (`OrganizationEntity`, slug/name rules, lifecycle states) + unit tests |
+| `004` | `feat/006-004-org-domain-model` | `ffea626` | `404a8e7` | `#208` | `6/6 PASS` (`51893845581`, `51893845660`, `51893845710`) | Pure `organizations/domain.py` (`OrganizationEntity`, slug/name rules, lifecycle states) + unit tests |
+| `005` | `feat/006-005-org-settings-and-entitlements` | `404a8e7` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `organizations/entitlements.py` (settings, entitlements, seat counts, non-billing usage meter, export contract) + tests |
 
 ---
 
