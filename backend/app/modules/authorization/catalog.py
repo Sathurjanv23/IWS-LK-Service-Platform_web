@@ -73,6 +73,10 @@ _CLIENT_MARKETPLACE_PERMISSIONS: frozenset[Permission] = _COMMON_AUTHENTICATED_P
         Permission.DISPUTE_READ,
         Permission.AI_INSIGHT_CREATE,
         Permission.RECOMMENDATION_READ,
+        Permission.ORGANIZATION_CREATE,
+        Permission.ORGANIZATION_LIST,
+        Permission.ORGANIZATION_INVITE_ACCEPT,
+        Permission.ORGANIZATION_INVITE_REJECT,
     }
 )
 
@@ -94,6 +98,10 @@ _WORKER_MARKETPLACE_PERMISSIONS: frozenset[Permission] = _COMMON_AUTHENTICATED_P
         Permission.DISPUTE_CREATE,
         Permission.DISPUTE_READ,
         Permission.RECOMMENDATION_READ,
+        Permission.ORGANIZATION_CREATE,
+        Permission.ORGANIZATION_LIST,
+        Permission.ORGANIZATION_INVITE_ACCEPT,
+        Permission.ORGANIZATION_INVITE_REJECT,
     }
 )
 
@@ -122,6 +130,8 @@ _SUPPORT_ADMIN_PERMISSIONS: frozenset[Permission] = _COMMON_AUTHENTICATED_PERMIS
         Permission.DISPUTE_MANAGE,
         Permission.CHAT_READ,
         Permission.AUDIT_LOG_READ,
+        Permission.ORGANIZATION_LIST,
+        Permission.ORGANIZATION_READ,
     }
 )
 
@@ -140,6 +150,9 @@ _OPERATIONS_ADMIN_PERMISSIONS: frozenset[Permission] = (
             Permission.AUTHZ_POLICY_READ,
             Permission.SECURITY_AUDIT_READ,
             Permission.SYSTEM_DIAGNOSTIC_READ,
+            Permission.ORGANIZATION_SUSPEND,
+            Permission.ORGANIZATION_ACTIVATE,
+            Permission.ORGANIZATION_AUDIT_READ,
         }
     )
 )
