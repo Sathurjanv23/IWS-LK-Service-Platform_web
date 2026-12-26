@@ -148,7 +148,14 @@
 | `007` | `feat/006-007-org-invitation-domain` | `079ea27` | `fcf3be9` | `#211` | `6/6 PASS` (`51897633433`, `51897632910`, `51897632934`) | `organizations/invitations.py` (CSPRNG + HMAC-SHA256 digest, expiry, resend caps, accept/reject/revoke, `InviteDeliveryPort`) + tests |
 | `008` | `feat/006-008-org-rbac-catalog` | `fcf3be9` | `5edb845` | `#212` | `6/6 PASS` (`51898400683`, `51898400712`, `51898400682`) | Tenant permissions in `authorization/{domain,catalog}.py` & `organizations/rbac.py` + cross-tenant tests |
 | `009` | `feat/006-009-org-repository-protocols` | `5edb845` | `dba19c3` | `#213` | `6/6 PASS` (`51899171433`, `51899171378`, `51899171480`) | `organizations/repositories.py` protocols, bounded queries & orphan diagnostic contract + contract tests |
-| `010` | `feat/006-010-org-audit-domain` | `dba19c3` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `organizations/audit.py` (`OrgAuditEvent`, `OrgAuditEventType`, PII/secret redaction, `OrgAuditRepository`) + tests |
+| `010` | `feat/006-010-org-audit-domain` | `dba19c3` | `61a2579` | `#214` | `6/6 PASS` (`51899911411`, `51899911399`, `51899911403`) | `organizations/audit.py` (`OrgAuditEvent`, `OrgAuditEventType`, PII/secret redaction, `OrgAuditRepository`) + tests |
+| `011` | `feat/006-011-org-mongo-indexes` | `61a2579` | `788e942` | `#215` | `6/6 PASS` (`51900903515`, `51900903495`, `51900903500`) | Additive MongoDB org, membership, invite, audit & sparse operational tenant indexes + tests |
+| `012` | `feat/006-012-mongo-organization-repository` | `788e942` | `d1defb4` | `#216` | `6/6 PASS` (`51901664380`, `51901664386`, `51901664527`) | `MongoOrganizationRepository`, `MongoOrganizationSettingsRepository` & shared `org_codecs` + integration tests |
+| `013` | `feat/006-013-mongo-membership-repository` | `d1defb4` | `41c29fc` | `#217` | `6/6 PASS` (`51902288470`, `51902288423`, `51902288425`) | `MongoMembershipRepository` with atomic owner transfer & last-owner concurrency guards + concurrency tests |
+| `014` | `feat/006-014-mongo-invitation-repository` | `41c29fc` | `9e94b10` | `#218` | `6/6 PASS` (`51902892316`, `51902892254`, `51902892318`) | `MongoInvitationRepository` with sparse active uniqueness & simultaneous acceptance CAS guards + concurrency tests |
+| `015` | `feat/006-015-mongo-org-audit-repository` | `9e94b10` | `f0f696e` | `#219` | `6/6 PASS` (`51903742791`, `51903742799`, `51903742845`) | `MongoOrgAuditRepository` (redacted tenant-isolated reads) & `MongoScopedResourceStatsRepository` + tests |
+| `016` | `feat/006-016-tenant-migration-and-seed` | `f0f696e` | `eca9abc` | `#220` | `6/6 PASS` (`51904361165`, `51904361232`, `51904361204`) | Idempotent org seeder + `scripts/migrate_org_tenants.py` (`--dry-run`, `--rollback`, `--strict-orphan`) + tests |
+| `017` | `feat/006-017-mongo-tenant-proof-provider` | `eca9abc` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `MongoTenantProofProvider` deriving fail-closed verified `TenantContext` + tests |
 
 ---
 
