@@ -89,6 +89,8 @@ def create_app(
             "Accept-Language",
             "Origin",
             "X-Requested-With",
+            "X-Organization-Id",
+            "X-Support-Reason",
             CSRF_HEADER_NAME,
         ],
     )

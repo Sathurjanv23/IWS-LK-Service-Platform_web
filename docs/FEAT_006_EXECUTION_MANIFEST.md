@@ -155,7 +155,8 @@
 | `014` | `feat/006-014-mongo-invitation-repository` | `41c29fc` | `9e94b10` | `#218` | `6/6 PASS` (`51902892316`, `51902892254`, `51902892318`) | `MongoInvitationRepository` with sparse active uniqueness & simultaneous acceptance CAS guards + concurrency tests |
 | `015` | `feat/006-015-mongo-org-audit-repository` | `9e94b10` | `f0f696e` | `#219` | `6/6 PASS` (`51903742791`, `51903742799`, `51903742845`) | `MongoOrgAuditRepository` (redacted tenant-isolated reads) & `MongoScopedResourceStatsRepository` + tests |
 | `016` | `feat/006-016-tenant-migration-and-seed` | `f0f696e` | `eca9abc` | `#220` | `6/6 PASS` (`51904361165`, `51904361232`, `51904361204`) | Idempotent org seeder + `scripts/migrate_org_tenants.py` (`--dry-run`, `--rollback`, `--strict-orphan`) + tests |
-| `017` | `feat/006-017-mongo-tenant-proof-provider` | `eca9abc` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `MongoTenantProofProvider` deriving fail-closed verified `TenantContext` + tests |
+| `017` | `feat/006-017-mongo-tenant-proof-provider` | `eca9abc` | `8e40049` | `#221` | `6/6 PASS` (`51904990830`, `51904990824`, `51904990850`) | `MongoTenantProofProvider` deriving fail-closed verified `TenantContext` + tests |
+| `018` | `feat/006-018-tenant-context-dependency` | `8e40049` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `OrganizationSwitchService`, `org_providers.py` (`get_optional_tenant_context`, `require_org_permission`), CORS headers, `OrganizationPolicySettings` + tests |
 
 ---
 
