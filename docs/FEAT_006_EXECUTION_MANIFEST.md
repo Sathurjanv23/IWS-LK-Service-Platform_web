@@ -150,7 +150,8 @@
 | `009` | `feat/006-009-org-repository-protocols` | `5edb845` | `dba19c3` | `#213` | `6/6 PASS` (`51899171433`, `51899171378`, `51899171480`) | `organizations/repositories.py` protocols, bounded queries & orphan diagnostic contract + contract tests |
 | `010` | `feat/006-010-org-audit-domain` | `dba19c3` | `61a2579` | `#214` | `6/6 PASS` (`51899911411`, `51899911399`, `51899911403`) | `organizations/audit.py` (`OrgAuditEvent`, `OrgAuditEventType`, PII/secret redaction, `OrgAuditRepository`) + tests |
 | `011` | `feat/006-011-org-mongo-indexes` | `61a2579` | `788e942` | `#215` | `6/6 PASS` (`51900903515`, `51900903495`, `51900903500`) | Additive MongoDB org, membership, invite, audit & sparse operational tenant indexes + tests |
-| `012` | `feat/006-012-mongo-organization-repository` | `788e942` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `MongoOrganizationRepository`, `MongoOrganizationSettingsRepository` & shared `org_codecs` + integration tests |
+| `012` | `feat/006-012-mongo-organization-repository` | `788e942` | `d1defb4` | `#216` | `6/6 PASS` (`51901664380`, `51901664386`, `51901664527`) | `MongoOrganizationRepository`, `MongoOrganizationSettingsRepository` & shared `org_codecs` + integration tests |
+| `013` | `feat/006-013-mongo-membership-repository` | `d1defb4` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `MongoMembershipRepository` with atomic owner transfer & last-owner concurrency guards + concurrency tests |
 
 ---
 
