@@ -217,13 +217,15 @@ test("admin governance helpers enforce self-modification lock, payload validatio
   );
   const built = buildGrantCreatePayload({
     userId: "u2",
-    effect: "allow",
+    effect: "ALLOW",
     roleId: "support_admin",
     permissions: ["TASK:CANCEL"],
+    scopeType: "PLATFORM",
     reason: "Weekend dispute coverage",
   });
   assert.equal(built.user_id, "u2");
-  assert.equal(built.effect, "ALLOW");
+  assert.equal(built.effect, "allow");
+  assert.equal(built.scope_type, "platform");
   assert.equal(built.role_id, "SUPPORT_ADMIN");
   assert.deepEqual(built.permissions, ["task:cancel"]);
 

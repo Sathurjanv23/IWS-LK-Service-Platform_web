@@ -470,11 +470,11 @@ export function sanitizeAuthzAuditRow(entry) {
 
 export function buildGrantCreatePayload({
   userId,
-  effect = "ALLOW",
+  effect = "allow",
   roleId = "",
   permissions = [],
   reason = "",
-  scopeType = "PLATFORM",
+  scopeType = "platform",
   scopeId = "*",
   expiresAt = "",
 } = {}) {
@@ -499,10 +499,10 @@ export function buildGrantCreatePayload({
   }
   const payload = {
     user_id: cleanedUserId,
-    effect: String(effect || "ALLOW").trim().toUpperCase(),
+    effect: String(effect || "allow").trim().toLowerCase(),
     role_id: cleanedRole,
     permissions: cleanedPermissions,
-    scope_type: String(scopeType || "PLATFORM").trim().toUpperCase(),
+    scope_type: String(scopeType || "platform").trim().toLowerCase(),
     scope_id: String(scopeId || "*").trim() || "*",
     reason: cleanedReason,
   };
