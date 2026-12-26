@@ -73,9 +73,11 @@ export default function AdminDashboard() {
     setTimeout(() => setToastMessage(""), 4000);
   };
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) {
+        setLoading(true);
+      }
       const [dashRes, usersRes, tasksRes, adminsRes, auditRes] = await Promise.allSettled([
         getAdminDashboard(),
         can(PERMISSIONS.USER_ACCOUNT_LIST) ? getAllUsers() : Promise.resolve({ users: [] }),
@@ -103,12 +105,16 @@ export default function AdminDashboard() {
       console.error("Admin dashboard error:", error);
       setErrorMessage("Failed to load administrative resources.");
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [can, canListAdmins]);
 
   useEffect(() => {
-    const timer = setTimeout(fetchData, 0);
+    const timer = setTimeout(() => {
+      void fetchData();
+    }, 0);
     return () => clearTimeout(timer);
   }, [fetchData]);
 
@@ -485,7 +491,7 @@ export default function AdminDashboard() {
           <AdminAuthorizationPanel
             users={users}
             admins={admins}
-            onPolicyChanged={fetchData}
+            onPolicyChanged={() => fetchData({ silent: true })}
           />
         )}
 

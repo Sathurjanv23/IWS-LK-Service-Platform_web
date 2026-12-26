@@ -83,9 +83,11 @@ export default function AdminAuthorizationPanel({ users = [], admins = [], onPol
     return Array.from(map.values());
   }, [admins, users]);
 
-  const loadGovernanceData = useCallback(async () => {
+  const loadGovernanceData = useCallback(async ({ preserveFeedback = false } = {}) => {
     setLoading(true);
-    setFeedback({ type: "", message: "" });
+    if (!preserveFeedback) {
+      setFeedback({ type: "", message: "" });
+    }
     try {
       const tasks = [
         listAuthzAuditEvents({ decision_outcome: auditFilter || undefined, limit: 40 }),
@@ -174,12 +176,13 @@ export default function AdminAuthorizationPanel({ users = [], admins = [], onPol
       setShowGrantModal(false);
       setGrantForm({ userId: "", effect: "allow", roleId: "", permissions: [], reason: "" });
       await refreshPermissions({ broadcast: true });
-      await loadGovernanceData();
+      await loadGovernanceData({ preserveFeedback: true });
       if (inspectedUser?.user_id === payload.user_id) {
         const refreshed = await getUserAuthzSummary(payload.user_id);
         setInspectedUser(refreshed);
       }
       if (onPolicyChanged) void onPolicyChanged();
+      setFeedback({ type: "success", message: "Authorization grant created successfully." });
     } catch (err) {
       if (isStepUpReauthError(err)) {
         setStepUpNeeded(true);
@@ -205,8 +208,9 @@ export default function AdminAuthorizationPanel({ users = [], admins = [], onPol
       await revokeAuthzGrant(grant.grant_id, reason.trim());
       setFeedback({ type: "success", message: "Authorization grant revoked." });
       await refreshPermissions({ broadcast: true });
-      await loadGovernanceData();
+      await loadGovernanceData({ preserveFeedback: true });
       if (onPolicyChanged) void onPolicyChanged();
+      setFeedback({ type: "success", message: "Authorization grant revoked." });
     } catch (err) {
       if (isStepUpReauthError(err)) {
         setStepUpNeeded(true);
