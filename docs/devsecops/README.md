@@ -14,4 +14,5 @@ This directory documents the CI/CD architecture, automated security gates, testi
 | [ENVIRONMENT_MATRIX.md](ENVIRONMENT_MATRIX.md) | Development, testing, staging, and production boundaries (including `SEC-001` prod block) |
 | [RELEASE_POLICY.md](RELEASE_POLICY.md) | Semantic versioning rules, release gates, and immutable bundle checksums |
 | [ROLLBACK_RUNBOOK.md](ROLLBACK_RUNBOOK.md) | Verified container digest rollback and post-rollback smoke verification |
+| [AUTHZ_OPERATIONS_RUNBOOK.md](AUTHZ_OPERATIONS_RUNBOOK.md) | Authorization backfill, non-destructive seed rollback, step-up MFA, and audit troubleshooting |
 | [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md) | Security incident triage, secret revocation protocol, and escalation flow |
