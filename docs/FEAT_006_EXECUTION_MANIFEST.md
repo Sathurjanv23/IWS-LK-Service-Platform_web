@@ -1,0 +1,150 @@
+# IWS.LK — FEAT-006 Execution Manifest
+
+- **Feature:** `FEAT-006` — Multi-Tenant Organization Foundation
+- **Start Verified `origin/main` SHA:** `598249ed8bd9dac7412636d27bc426f3f0cdbb97`
+- **Repository:** `https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web.git`
+- **Workflow Mode:** Autonomous sequential stacked branches from `598249e`; ALL PRs target `main`; GREEN-before-next-PR enforced on all 6 CI checks; NO auto-merge/auto-close/force-push.
+
+---
+
+## 1. Seed-to-Task Traceability Matrix (`Seeds 001–121`)
+
+| Seed | Capability | Baseline State | Assigned Task(s) |
+|---|---|---|---|
+| `Seed 001` | Organization identity | `NOT_IMPLEMENTED` | `004`, `012`, `019` |
+| `Seed 002` | Tenant slug | `NOT_IMPLEMENTED` | `004`, `011`, `012` |
+| `Seed 003` | Legal/display name separation | `NOT_IMPLEMENTED` | `004`, `019`, `022` |
+| `Seed 004` | Organization type | `NOT_IMPLEMENTED` | `004`, `019`, `023` |
+| `Seed 005` | Lifecycle state | `NOT_IMPLEMENTED` | `004`, `019`, `024` |
+| `Seed 006` | Ownership | `NOT_IMPLEMENTED` | `006`, `013`, `019`, `020` |
+| `Seed 007` | Tenant settings | `NOT_IMPLEMENTED` | `005`, `012`, `022` |
+| `Seed 008` | Domain invariants | `NOT_IMPLEMENTED` | `004`, `006` |
+| `Seed 009` | Organization repository | `NOT_IMPLEMENTED` | `009`, `012` |
+| `Seed 010` | Membership repository | `NOT_IMPLEMENTED` | `009`, `013` |
+| `Seed 011` | Tenant settings repository | `NOT_IMPLEMENTED` | `009`, `012`, `022` |
+| `Seed 012` | Scoped collection access | `NOT_IMPLEMENTED` | `009`, `027` |
+| `Seed 013` | Uniqueness indexes | `NOT_IMPLEMENTED` | `011` |
+| `Seed 014` | Pagination | `NOT_IMPLEMENTED` | `009`, `012`, `023`, `025` |
+| `Seed 015` | Idempotent seed | `NOT_IMPLEMENTED` | `016` |
+| `Seed 016` | Migration inventory | `NOT_IMPLEMENTED` | `016` |
+| `Seed 017` | Owner membership | `NOT_IMPLEMENTED` | `006`, `013`, `019` |
+| `Seed 018` | Invitee membership | `NOT_IMPLEMENTED` | `006`, `013`, `021` |
+| `Seed 019` | Member states | `NOT_IMPLEMENTED` | `006`, `013` |
+| `Seed 020` | Role bindings | `NOT_IMPLEMENTED` | `006`, `013`, `020` |
+| `Seed 021` | Join validation | `NOT_IMPLEMENTED` | `006`, `020`, `021` |
+| `Seed 022` | Membership transfer | `NOT_IMPLEMENTED` | `006`, `013`, `020`, `025` |
+| `Seed 023` | Removal | `NOT_IMPLEMENTED` | `006`, `013`, `020`, `025` |
+| `Seed 024` | Leave rules | `NOT_IMPLEMENTED` | `006`, `013`, `020`, `025` |
+| `Seed 025` | Last-owner protection | `NOT_IMPLEMENTED` | `006`, `013`, `020`, `025` |
+| `Seed 026` | Invite token | `NOT_IMPLEMENTED` | `007`, `014`, `021`, `026` |
+| `Seed 027` | Hashed storage | `NOT_IMPLEMENTED` | `007`, `014` |
+| `Seed 028` | Expiry | `NOT_IMPLEMENTED` | `007`, `014`, `021`, `026` |
+| `Seed 029` | Resend limits | `NOT_IMPLEMENTED` | `007`, `014`, `021`, `026` |
+| `Seed 030` | Acceptance | `NOT_IMPLEMENTED` | `007`, `014`, `021`, `026` |
+| `Seed 031` | Rejection | `NOT_IMPLEMENTED` | `007`, `014`, `021`, `026` |
+| `Seed 032` | Revocation | `NOT_IMPLEMENTED` | `007`, `014`, `021`, `026` |
+| `Seed 033` | Duplicate invite handling | `NOT_IMPLEMENTED` | `007`, `014`, `021`, `026` |
+| `Seed 034` | Delivery adapter | `NOT_IMPLEMENTED` | `007`, `021`, `026` |
+| `Seed 035` | Request resolution | `PARTIAL` (`scope.py` hook only) | `017`, `018` |
+| `Seed 036` | Explicit tenant selection | `NOT_IMPLEMENTED` | `018`, `023` |
+| `Seed 037` | Membership proof | `PARTIAL` (`TenantProofProvider` protocol only) | `017`, `018` |
+| `Seed 038` | Context dependency | `NOT_IMPLEMENTED` | `018`, `023` |
+| `Seed 039` | Platform admin context | `PARTIAL` (`ScopeType.PLATFORM` only) | `018`, `028` |
+| `Seed 040` | Individual mode | `VERIFIED_IMPLEMENTED` (must preserve) | `018`, `023`, `027` |
+| `Seed 041` | Tenant-switch endpoint | `NOT_IMPLEMENTED` | `018`, `023` |
+| `Seed 042` | Fail-closed fallback | `PARTIAL` (`assert_tenant_access_ready`) | `017`, `018`, `023` |
+| `Seed 043` | Organization read | `NOT_IMPLEMENTED` | `008`, `023` |
+| `Seed 044` | Update | `NOT_IMPLEMENTED` | `008`, `022`, `023` |
+| `Seed 045` | Settings read/write | `NOT_IMPLEMENTED` | `008`, `022`, `023` |
+| `Seed 046` | Membership list | `NOT_IMPLEMENTED` | `008`, `020`, `025` |
+| `Seed 047` | Invite permission | `NOT_IMPLEMENTED` | `008`, `021`, `026` |
+| `Seed 048` | Role change | `NOT_IMPLEMENTED` | `008`, `020`, `025` |
+| `Seed 049` | Removal permission | `NOT_IMPLEMENTED` | `008`, `020`, `025` |
+| `Seed 050` | Cross-tenant denial | `NOT_IMPLEMENTED` | `008`, `029` |
+| `Seed 051` | Audit access | `NOT_IMPLEMENTED` | `008`, `022`, `024` |
+| `Seed 052` | Create organization | `NOT_IMPLEMENTED` | `012`, `019`, `023` |
+| `Seed 053` | Verify creation authorization | `NOT_IMPLEMENTED` | `019`, `023` |
+| `Seed 054` | Suspend | `NOT_IMPLEMENTED` | `012`, `019`, `024` |
+| `Seed 055` | Reactivate | `NOT_IMPLEMENTED` | `012`, `019`, `024` |
+| `Seed 056` | Archive | `NOT_IMPLEMENTED` | `012`, `019`, `024` |
+| `Seed 057` | Deletion request | `NOT_IMPLEMENTED` | `012`, `019`, `024` |
+| `Seed 058` | Owner transfer | `NOT_IMPLEMENTED` | `020`, `025` |
+| `Seed 059` | Safe retention | `NOT_IMPLEMENTED` | `019`, `024` |
+| `Seed 060` | Blocked active workflows | `NOT_IMPLEMENTED` | `019`, `024` |
+| `Seed 061` | Tenant ID mapping | `NOT_IMPLEMENTED` | `011`, `027` |
+| `Seed 062` | Legacy personal resources | `VERIFIED_IMPLEMENTED` (must preserve) | `016`, `027` |
+| `Seed 063` | Query scoping | `NOT_IMPLEMENTED` | `027` |
+| `Seed 064` | Object ownership | `PARTIAL` (`authorization/ownership.py` personal) | `027` |
+| `Seed 065` | Scoped writes | `NOT_IMPLEMENTED` | `027` |
+| `Seed 066` | Tenant unique indexes | `NOT_IMPLEMENTED` | `011` |
+| `Seed 067` | Migration dry run | `NOT_IMPLEMENTED` | `016` |
+| `Seed 068` | Orphan detection | `NOT_IMPLEMENTED` | `009`, `016`, `036` |
+| `Seed 069` | Cross-tenant tests | `NOT_IMPLEMENTED` | `029` |
+| `Seed 070` | Organization list | `NOT_IMPLEMENTED` | `031` |
+| `Seed 071` | Create form | `NOT_IMPLEMENTED` | `031` |
+| `Seed 072` | Tenant switcher | `NOT_IMPLEMENTED` | `030`, `031` |
+| `Seed 073` | Membership table | `NOT_IMPLEMENTED` | `032` |
+| `Seed 074` | Invite form | `NOT_IMPLEMENTED` | `033` |
+| `Seed 075` | Invitation acceptance | `NOT_IMPLEMENTED` | `033` |
+| `Seed 076` | Role edit | `NOT_IMPLEMENTED` | `032` |
+| `Seed 077` | Settings | `NOT_IMPLEMENTED` | `034` |
+| `Seed 078` | Suspended state | `NOT_IMPLEMENTED` | `030`, `031`, `034` |
+| `Seed 079` | Translations | `NOT_IMPLEMENTED` | `030`, `035` |
+| `Seed 080` | Tenant creation event | `NOT_IMPLEMENTED` | `010`, `015`, `024` |
+| `Seed 081` | Membership change event | `NOT_IMPLEMENTED` | `010`, `015`, `025` |
+| `Seed 082` | Invitation event | `NOT_IMPLEMENTED` | `010`, `015`, `026` |
+| `Seed 083` | Context switch audit | `NOT_IMPLEMENTED` | `010`, `015`, `018` |
+| `Seed 084` | Actor and scope redaction | `NOT_IMPLEMENTED` | `010`, `015`, `024` |
+| `Seed 085` | Lifecycle monitoring | `NOT_IMPLEMENTED` | `024`, `028`, `035` |
+| `Seed 086` | Isolation runbook | `NOT_IMPLEMENTED` | `038` |
+| `Seed 087` | Support-access policy | `NOT_IMPLEMENTED` | `028`, `035` |
+| `Seed 088` | Multi-tenant fixture factory | `NOT_IMPLEMENTED` | `029` |
+| `Seed 089` | Same email multiple tenants | `NOT_IMPLEMENTED` | `021`, `026`, `029` |
+| `Seed 090` | Invalid tenant spoofing | `NOT_IMPLEMENTED` | `017`, `029` |
+| `Seed 091` | Simultaneous invite acceptance | `NOT_IMPLEMENTED` | `014`, `021`, `026`, `029` |
+| `Seed 092` | Last-owner concurrency | `NOT_IMPLEMENTED` | `013`, `029` |
+| `Seed 093` | Personal-mode compatibility | `VERIFIED_IMPLEMENTED` (must preserve) | `017`, `018`, `029` |
+| `Seed 094` | Audit isolation | `NOT_IMPLEMENTED` | `015`, `024`, `029` |
+| `Seed 095` | Admin scope tests | `NOT_IMPLEMENTED` | `028`, `029` |
+| `Seed 096` | Browser tenant switching | `NOT_IMPLEMENTED` | `037` |
+| `Seed 097` | Tenant entitlement contract | `NOT_IMPLEMENTED` | `005`, `022`, `024`, `034` |
+| `Seed 098` | Seat count definition | `NOT_IMPLEMENTED` | `005`, `022`, `024`, `034` |
+| `Seed 099` | Usage metering interface | `NOT_IMPLEMENTED` | `005`, `022`, `024`, `034` |
+| `Seed 100` | No billing side effects | `NOT_IMPLEMENTED` | `005`, `022`, `024`, `034` |
+| `Seed 101` | Organization data export policy | `NOT_IMPLEMENTED` | `005`, `022`, `023`, `034` |
+| `Seed 102` | Data ownership ADR | `NOT_IMPLEMENTED` | `003` |
+| `Seed 103` | Future PostgreSQL criteria | `NOT_IMPLEMENTED` | `003` |
+| `Seed 104` | Rollback plan | `NOT_IMPLEMENTED` | `003`, `016` |
+| `Seed 105` | Predecessor merged & baseline verified | `VERIFIED_IMPLEMENTED` | `001` |
+| `Seed 106` | Feature threat model & boundaries | `NOT_IMPLEMENTED` | `002` |
+| `Seed 107` | Architecture ADRs & domain ownership | `PARTIAL` (`ADR-014` hook) | `003` |
+| `Seed 108` | API compatibility & versioning policy | `PARTIAL` (v1 parity gate) | `023`, `036` |
+| `Seed 109` | Data schema evolution & dry-run migration | `NOT_IMPLEMENTED` | `016` |
+| `Seed 110` | Feature configuration & secure defaults | `NOT_IMPLEMENTED` | `018` |
+| `Seed 111` | Ownership & cross-tenant negative cases | `NOT_IMPLEMENTED` | `008`, `029` |
+| `Seed 112` | Focused concurrency/consistency regression | `NOT_IMPLEMENTED` | `013`, `014`, `029` |
+| `Seed 113` | Audit events & redaction verification | `NOT_IMPLEMENTED` | `010`, `015`, `029` |
+| `Seed 114` | Failure handling, timeout & fallback behavior | `NOT_IMPLEMENTED` | `029`, `030` |
+| `Seed 115` | Pagination & performance bounds | `NOT_IMPLEMENTED` | `009`, `023`, `036` |
+| `Seed 116` | Accessibility & keyboard/mobile UI | `NOT_IMPLEMENTED` | `031`, `032` |
+| `Seed 117` | EN/TA/SI UI strings & fallback | `NOT_IMPLEMENTED` | `030`, `035` |
+| `Seed 118` | Frontend-backend contract & E2E workflow | `NOT_IMPLEMENTED` | `037` |
+| `Seed 119` | Feature metrics & health diagnostics | `NOT_IMPLEMENTED` | `036` |
+| `Seed 120` | Dependency & container security review | `NOT_IMPLEMENTED` | `038` |
+| `Seed 121` | Evidence, docs, PR manifest & cumulative gate | `IN_PROGRESS` | `001`, `038` |
+
+---
+
+## 2. Increment Execution Log
+
+| Task | Branch | Base SHA | Final Head | PR # | CI Status | Scope Summary |
+|---|---|---|---|---|---|---|
+| `001` | `feat/006-001-baseline-preflight` | `598249e` | `PENDING_COMMIT` | `PENDING` | `PENDING` | FEAT-005 post-merge check, `canAccessAuthzGovernancePanel` UI fix, Master Plan, Manifest, Baseline Report |
+
+---
+
+## 3. Open Blockers & Exceptions Register (Authoritative Live State)
+
+- **`SEC-001` (Production Deployment Blocker):** Historical Google OAuth client secret exposure rotation remains unconfirmed by the repository owner. Production deployment stays BLOCKED.
+- **`pillow==13.0.0` (`CVE-2026-137940`):** Existing Python security exception in CI SCA gate remains `PENDING_OWNER_APPROVAL` (expiry `2027-03-31`); never treat as owner-approved automatically.
+- **Local Toolchain Environment Notes:** Local Windows lacks a `localhost:27017` `mongod` service and blocks native Windows Rolldown bindings via Windows Application Control; CI Linux runners provide `mongo:7`, Vite production build, Container/Trivy/SBOM/ZAP, and Playwright Chromium execution.
