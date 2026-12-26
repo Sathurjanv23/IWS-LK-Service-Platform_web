@@ -149,7 +149,8 @@
 | `008` | `feat/006-008-org-rbac-catalog` | `fcf3be9` | `5edb845` | `#212` | `6/6 PASS` (`51898400683`, `51898400712`, `51898400682`) | Tenant permissions in `authorization/{domain,catalog}.py` & `organizations/rbac.py` + cross-tenant tests |
 | `009` | `feat/006-009-org-repository-protocols` | `5edb845` | `dba19c3` | `#213` | `6/6 PASS` (`51899171433`, `51899171378`, `51899171480`) | `organizations/repositories.py` protocols, bounded queries & orphan diagnostic contract + contract tests |
 | `010` | `feat/006-010-org-audit-domain` | `dba19c3` | `61a2579` | `#214` | `6/6 PASS` (`51899911411`, `51899911399`, `51899911403`) | `organizations/audit.py` (`OrgAuditEvent`, `OrgAuditEventType`, PII/secret redaction, `OrgAuditRepository`) + tests |
-| `011` | `feat/006-011-org-mongo-indexes` | `61a2579` | `PENDING_COMMIT` | `PENDING` | `PENDING` | Additive MongoDB org, membership, invite, audit & sparse operational tenant indexes + tests |
+| `011` | `feat/006-011-org-mongo-indexes` | `61a2579` | `788e942` | `#215` | `6/6 PASS` (`51900903515`, `51900903495`, `51900903500`) | Additive MongoDB org, membership, invite, audit & sparse operational tenant indexes + tests |
+| `012` | `feat/006-012-mongo-organization-repository` | `788e942` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `MongoOrganizationRepository`, `MongoOrganizationSettingsRepository` & shared `org_codecs` + integration tests |
 
 ---
 
