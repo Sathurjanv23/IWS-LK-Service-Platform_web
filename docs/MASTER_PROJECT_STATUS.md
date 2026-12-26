@@ -1,9 +1,9 @@
 # Master Project Status
 
-**Last Updated:** 2026-12-25  
-**Verified `origin/main` SHA:** `f074c81fad99c70ac1491f0df6e53210b0a30292` (`PR #171` merged; includes `PR #98–#155` & `#164–#171`)  
-**FEAT-004 Cumulative Implementation Head:** `feat/004-063-e2e-auth-workflows` (`7f18de2fffdd05ed3f95b2f5aeb9857d917b3a15`, `PR #172`, `6/6` CI checks passing)  
-**Final FEAT-004 Closure Branch:** `feat/004-064-final-assurance-and-docs` (targets `main`)
+**Last Updated:** 2026-12-26  
+**Verified `origin/main` SHA:** `09bc3b22839562c6944dfae687285730f56e4927` (`PR #174`–`PR #203` merged cleanly into `main`)  
+**FEAT-005 Cumulative Implementation Head:** `feat/005-030-e2e-authorization-workflows` (`a94f1e12a59c1f1c93eeb03dd817d6132d610f48`, `PR #203`, **MERGED**, `6/6` CI checks passing)  
+**Final FEAT-005 Closure Branch:** `feat/005-031-final-assurance-and-docs` (targets `main`)
 
 ## Feature Progress
 | ID | Feature | Status | Notes |
@@ -11,8 +11,9 @@
 | FEAT-001 | Repository audit & gap analysis + baseline closure | **MERGED** | PR #11 (`fa676a1`) & PR #12 (`3860d02`) merged in `main` |
 | FEAT-002 | Enterprise architecture foundation | **MERGED** | PR #34 (`bd0b483`) merged in `main` (`01f7558`) |
 | FEAT-003 | CI/CD & DevSecOps foundation | **MERGED** | PR #73 (`f789078`) & PR #97 (`462fca1`) merged in `main` |
-| FEAT-004 | Enterprise identity, authentication, session & account security | **COMPLETE — READY FOR FINAL MANUAL MERGES** (`PR #172` + Task `064` PR) | `256` pytest (`77.95%`), `13/13` contract, `19/19` FE unit (`98.87%` line), `0` ESLint errors/warnings, `0` Ruff/Mypy/Bandit issues (`91` files / `15,314` LOC), `7/7` Playwright Chromium E2E (`10.4s` on CI), `0` npm vulns |
-| FEAT-005 | Authorization & permissions | **READY AFTER PR #172 + TASK 064 MERGE** | Merge open PR `#172` and Task `064` closure PR in order before starting `FEAT-005` |
+| FEAT-004 | Enterprise identity, authentication, session & account security | **MERGED** | `PR #98–#155`, `#164–#173` merged cleanly in `main` (`c5db319`) |
+| FEAT-005 | Enterprise authorization & permission management | **COMPLETE — PRs `#174–#203` MERGED (`09bc3b2`); TASK `031` CLOSURE PR READY** | `335` pytest (`85.60%` cov in CI `51888608859`), `22/22` contract, `25/25` FE unit (`95.43%` line), `0` ESLint errors/warnings, `0` Ruff/Mypy/Bandit issues (`107` files / `20,473` LOC), `11/11` Playwright Chromium E2E (`11.8s` on CI), `0` npm vulns |
+| FEAT-006 | Multi-tenant workspaces & organizations | **READY AFTER TASK `031` MERGE** | `ScopeType.ORGANIZATION` fail-closed contracts implemented ahead of `FEAT-006`; merge Task `031` closure PR before starting `FEAT-006` |
 
 ## Remaining Blockers & Operational Risks
 1. **Production Blocker (`SEC-001`):** Owner rotation of exposed pre-PR#2 Google OAuth secret in Google Cloud Console still pending (`deploy-staging.yml` & `release.yml` enforce block when `SEC_001_OAUTH_ROTATED != 'true'`).
