@@ -11,6 +11,8 @@ from fastapi import Depends, Header, Request
 from pymongo.database import Database
 
 from app.bootstrap.authz_providers import _fallback_state_db, get_policy_principal, resolve_authz_db
+from app.bootstrap.providers import get_settings
+from app.core.settings import EnterpriseSettings
 from app.infrastructure.database.repositories.org_audit_repository import (
     MongoOrgAuditRepository,
     MongoScopedResourceStatsRepository,
@@ -21,6 +23,7 @@ from app.infrastructure.database.repositories.org_repository import (
     MongoOrganizationRepository,
     MongoOrganizationSettingsRepository,
 )
+from app.infrastructure.messaging.org_invite_delivery import SmtpInviteDeliveryAdapter
 from app.infrastructure.observability import get_correlation_id
 from app.infrastructure.security.tenant_proof import MongoTenantProofProvider
 from app.modules.authorization import Permission, PolicyDecision, PolicyPrincipal
@@ -28,8 +31,13 @@ from app.modules.authorization.scope import TenantContext
 from app.modules.organizations.application import OrganizationSwitchService
 from app.modules.organizations.audit import OrgAuditEvent, OrgAuditEventType
 from app.modules.organizations.domain import OrganizationEntity
+from app.modules.organizations.invitation_service import InvitationWorkflowService
+from app.modules.organizations.invitations import InviteDeliveryPort
+from app.modules.organizations.lifecycle_service import OrganizationLifecycleService
 from app.modules.organizations.membership import OrganizationMemberEntity
+from app.modules.organizations.membership_service import MembershipManagementService
 from app.modules.organizations.rbac import evaluate_tenant_access
+from app.modules.organizations.settings_service import OrganizationSettingsService
 from app.shared.errors import AuthorizationError
 from app.utils.auth import get_current_user
 
@@ -95,6 +103,86 @@ def get_org_switch_service(
     return OrganizationSwitchService(
         org_repo=org_repo,
         membership_repo=membership_repo,
+        audit_repo=audit_repo,
+    )
+
+
+def get_org_lifecycle_service(
+    org_repo: MongoOrganizationRepository = Depends(get_org_repository),
+    membership_repo: MongoMembershipRepository = Depends(get_org_membership_repository),
+    settings_repo: MongoOrganizationSettingsRepository = Depends(get_org_settings_repository),
+    stats_repo: MongoScopedResourceStatsRepository = Depends(get_org_stats_repository),
+    audit_repo: MongoOrgAuditRepository = Depends(get_org_audit_repository),
+    app_settings: EnterpriseSettings = Depends(get_settings),
+) -> OrganizationLifecycleService:
+    return OrganizationLifecycleService(
+        org_repo=org_repo,
+        membership_repo=membership_repo,
+        settings_repo=settings_repo,
+        stats_repo=stats_repo,
+        audit_repo=audit_repo,
+        default_retention_days=app_settings.organizations.deletion_retention_days,
+    )
+
+
+def get_membership_management_service(
+    org_repo: MongoOrganizationRepository = Depends(get_org_repository),
+    membership_repo: MongoMembershipRepository = Depends(get_org_membership_repository),
+    audit_repo: MongoOrgAuditRepository = Depends(get_org_audit_repository),
+) -> MembershipManagementService:
+    return MembershipManagementService(
+        org_repo=org_repo,
+        membership_repo=membership_repo,
+        audit_repo=audit_repo,
+    )
+
+
+def get_org_invite_delivery_port(
+    app_settings: EnterpriseSettings = Depends(get_settings),
+) -> InviteDeliveryPort:
+    return SmtpInviteDeliveryAdapter(frontend_url=app_settings.cors.frontend_url)
+
+
+def get_invitation_workflow_service(
+    org_repo: MongoOrganizationRepository = Depends(get_org_repository),
+    membership_repo: MongoMembershipRepository = Depends(get_org_membership_repository),
+    invite_repo: MongoInvitationRepository = Depends(get_org_invitation_repository),
+    audit_repo: MongoOrgAuditRepository = Depends(get_org_audit_repository),
+    delivery_port: InviteDeliveryPort = Depends(get_org_invite_delivery_port),
+    app_settings: EnterpriseSettings = Depends(get_settings),
+) -> InvitationWorkflowService:
+    invite_pepper = (
+        app_settings.organizations.invite_pepper
+        or app_settings.auth.otp_pepper
+        or app_settings.auth.secret_key
+    )
+    return InvitationWorkflowService(
+        org_repo=org_repo,
+        membership_repo=membership_repo,
+        invite_repo=invite_repo,
+        invite_pepper=invite_pepper,
+        audit_repo=audit_repo,
+        delivery_port=delivery_port,
+        default_ttl_hours=app_settings.organizations.invite_ttl_hours,
+        max_resends=app_settings.organizations.invite_max_resends,
+        resend_cooldown_seconds=app_settings.organizations.invite_resend_cooldown_seconds,
+    )
+
+
+def get_org_settings_service(
+    org_repo: MongoOrganizationRepository = Depends(get_org_repository),
+    membership_repo: MongoMembershipRepository = Depends(get_org_membership_repository),
+    settings_repo: MongoOrganizationSettingsRepository = Depends(get_org_settings_repository),
+    invite_repo: MongoInvitationRepository = Depends(get_org_invitation_repository),
+    stats_repo: MongoScopedResourceStatsRepository = Depends(get_org_stats_repository),
+    audit_repo: MongoOrgAuditRepository = Depends(get_org_audit_repository),
+) -> OrganizationSettingsService:
+    return OrganizationSettingsService(
+        org_repo=org_repo,
+        membership_repo=membership_repo,
+        settings_repo=settings_repo,
+        invite_repo=invite_repo,
+        stats_repo=stats_repo,
         audit_repo=audit_repo,
     )
 
