@@ -23,7 +23,13 @@ from app.modules.organizations.repositories import OrphanInventoryReport, Scoped
 from app.shared.pagination import PageResult
 
 logger = logging.getLogger(__name__)
-_ACTIVE_WORKFLOW_TASK_STATUSES: tuple[str, ...] = ("OPEN", "ASSIGNED", "IN_PROGRESS", "DISPUTED")
+_ACTIVE_WORKFLOW_TASK_STATUSES: tuple[str, ...] = (
+    "OPEN",
+    "ASSIGNED",
+    "IN_PROGRESS",
+    "PENDING_APPROVAL",
+    "DISPUTED",
+)
 
 
 def _audit_to_doc(event: OrgAuditEvent) -> dict[str, Any]:
