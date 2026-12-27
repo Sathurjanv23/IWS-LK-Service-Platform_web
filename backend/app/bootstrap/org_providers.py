@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -31,6 +32,8 @@ from app.modules.organizations.membership import OrganizationMemberEntity
 from app.modules.organizations.rbac import evaluate_tenant_access
 from app.shared.errors import AuthorizationError
 from app.utils.auth import get_current_user
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -127,8 +130,8 @@ def get_optional_tenant_context(
                 correlation_id=None if cid in ("", "-") else cid,
                 metadata={"method": request.method, "path": str(request.url.path)},
             )
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Failed recording tenant context denial audit event: %s", exc)
         raise AuthorizationError("Invalid or unauthorized organization context", code="tenant_unverified")
     return ctx
 
@@ -190,8 +193,8 @@ def require_org_permission(
                         },
                     )
                 )
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Failed recording organization permission denial audit event: %s", exc)
             raise AuthorizationError(decision.detail)
 
         return VerifiedOrgAccess(
