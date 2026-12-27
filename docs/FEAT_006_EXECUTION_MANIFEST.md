@@ -158,7 +158,8 @@
 | `017` | `feat/006-017-mongo-tenant-proof-provider` | `eca9abc` | `8e40049` | `#221` | `6/6 PASS` (`51904990830`, `51904990824`, `51904990850`) | `MongoTenantProofProvider` deriving fail-closed verified `TenantContext` + tests |
 | `018` | `feat/006-018-tenant-context-dependency` | `8e40049` | `46deab1` | `#222` | `6/6 PASS` (`52084792836`, `52084792835`, `52084792837`; PR `#205`–`#221` MERGED) | `OrganizationSwitchService`, `org_providers.py` (`get_optional_tenant_context`, `require_org_permission`), CORS headers, `OrganizationPolicySettings` + Bandit B110 fix |
 | `019` | `feat/006-019-org-lifecycle-service` | `46deab1` | `5798121` | `#223` | `6/6 PASS` (`52085605031`, `52085604998`, `52085605086`) | `OrganizationLifecycleService` (`create`, `update`, `suspend`, `reactivate`, `archive`, `request_deletion`, workflow blockers, safe retention) + tests |
-| `020` | `feat/006-020-membership-management-service` | `5798121` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `MembershipManagementService` (paginated list, role bindings, atomic owner transfer, removal, leave, last-owner enforcement) + tests |
+| `020` | `feat/006-020-membership-management-service` | `5798121` | `80250d9` | `#224` | `6/6 PASS` (`52086313436`, `52086313443`, `52086313434`) | `MembershipManagementService` (paginated list, role bindings, atomic owner transfer, removal, leave, last-owner enforcement) + tests |
+| `021` | `feat/006-021-invitation-workflow-service` | `80250d9` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `InvitationWorkflowService` (issue, resend, multi-org accept, reject, revoke, seat check) & `SmtpInviteDeliveryAdapter` + tests |
 
 ---
 
