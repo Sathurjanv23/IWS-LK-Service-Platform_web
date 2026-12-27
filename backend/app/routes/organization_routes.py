@@ -14,12 +14,17 @@ from app.bootstrap.org_providers import (
 from app.infrastructure.observability import get_correlation_id
 from app.modules.authorization import Permission, PolicyPrincipal
 from app.modules.organizations.application import OrganizationSwitchService
+from app.modules.organizations.audit import OrgAuditEventType
 from app.modules.organizations.domain import OrganizationStatus
 from app.modules.organizations.lifecycle_service import OrganizationLifecycleService
 from app.modules.organizations.repositories import OrganizationListQuery
 from app.modules.organizations.settings_service import OrganizationSettingsService
 from app.schemas.organization_schema import (
+    OrganizationAuditEventResponse,
+    OrganizationAuditListResponse,
     OrganizationCreateRequest,
+    OrganizationDeletionRequest,
+    OrganizationEntitlementOverviewResponse,
     OrganizationExportSummaryResponse,
     OrganizationListResponse,
     OrganizationMemberResponse,
@@ -27,12 +32,16 @@ from app.schemas.organization_schema import (
     OrganizationSettingsResponse,
     OrganizationSettingsUpdateRequest,
     OrganizationSummaryItem,
+    OrganizationSuspendRequest,
     OrganizationUpdateRequest,
     OrganizationWorkspaceResponse,
+    SeatUsageSummaryResponse,
+    TenantEntitlementResponse,
+    UsageMeterSnapshotResponse,
     WorkspaceSwitchRequest,
     WorkspaceSwitchResponse,
 )
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Body, Depends, Query, status
 
 router = APIRouter(prefix="/organizations", tags=["Organizations"])
 
@@ -215,3 +224,124 @@ def export_organization_summary(
         correlation_id=access.correlation_id,
     )
     return OrganizationExportSummaryResponse.from_summary(summary)
+
+
+@router.post("/{org_id}/suspend", response_model=OrganizationResponse)
+def suspend_organization(
+    payload: OrganizationSuspendRequest,
+    access: VerifiedOrgAccess = Depends(
+        require_org_permission(Permission.ORGANIZATION_SUSPEND, allow_non_active_org=True)
+    ),
+    lifecycle_service: OrganizationLifecycleService = Depends(get_org_lifecycle_service),
+) -> OrganizationResponse:
+    """Suspend an active organization workspace after owner authorization."""
+    updated = lifecycle_service.suspend_organization(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+        reason=payload.reason,
+        allow_platform_admin=False,
+        correlation_id=access.correlation_id,
+    )
+    return OrganizationResponse.from_entity(updated)
+
+
+@router.post("/{org_id}/reactivate", response_model=OrganizationResponse)
+def reactivate_organization(
+    access: VerifiedOrgAccess = Depends(
+        require_org_permission(Permission.ORGANIZATION_ACTIVATE, allow_non_active_org=True)
+    ),
+    lifecycle_service: OrganizationLifecycleService = Depends(get_org_lifecycle_service),
+) -> OrganizationResponse:
+    """Reactivate a suspended or deletion-pending organization workspace."""
+    updated = lifecycle_service.reactivate_organization(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+        allow_platform_admin=False,
+        correlation_id=access.correlation_id,
+    )
+    return OrganizationResponse.from_entity(updated)
+
+
+@router.post("/{org_id}/archive", response_model=OrganizationResponse)
+def archive_organization(
+    access: VerifiedOrgAccess = Depends(
+        require_org_permission(Permission.ORGANIZATION_ARCHIVE, allow_non_active_org=True)
+    ),
+    lifecycle_service: OrganizationLifecycleService = Depends(get_org_lifecycle_service),
+) -> OrganizationResponse:
+    """Archive an organization when no active workflows block closure."""
+    updated = lifecycle_service.archive_organization(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+        correlation_id=access.correlation_id,
+    )
+    return OrganizationResponse.from_entity(updated)
+
+
+@router.post("/{org_id}/deletion-request", response_model=OrganizationResponse)
+def request_organization_deletion(
+    payload: OrganizationDeletionRequest | None = Body(default=None),
+    access: VerifiedOrgAccess = Depends(
+        require_org_permission(Permission.ORGANIZATION_DELETE, allow_non_active_org=True)
+    ),
+    lifecycle_service: OrganizationLifecycleService = Depends(get_org_lifecycle_service),
+) -> OrganizationResponse:
+    """Place an eligible organization into deletion_pending with safe retention."""
+    updated = lifecycle_service.request_deletion(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+        retention_days=payload.retention_days if payload is not None else None,
+        correlation_id=access.correlation_id,
+    )
+    return OrganizationResponse.from_entity(updated)
+
+
+@router.get("/{org_id}/entitlements", response_model=OrganizationEntitlementOverviewResponse)
+def get_organization_entitlements(
+    access: VerifiedOrgAccess = Depends(
+        require_org_permission(Permission.ORGANIZATION_READ, allow_non_active_org=True)
+    ),
+    settings_service: OrganizationSettingsService = Depends(get_org_settings_service),
+) -> OrganizationEntitlementOverviewResponse:
+    """Inspect non-billing tier entitlements, seat capacity, and usage telemetry."""
+    overview = settings_service.get_entitlement_and_usage(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+    )
+    return OrganizationEntitlementOverviewResponse(
+        organization=OrganizationResponse.from_entity(overview.organization),
+        entitlement=TenantEntitlementResponse.from_entity(overview.entitlement),
+        seats=SeatUsageSummaryResponse.from_summary(overview.seats),
+        usage=UsageMeterSnapshotResponse.from_snapshot(overview.usage),
+    )
+
+
+@router.get("/{org_id}/audit-logs", response_model=OrganizationAuditListResponse)
+def list_organization_audit_logs(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    event_type: OrgAuditEventType | None = Query(default=None),
+    actor_user_id: str | None = Query(default=None, max_length=64),
+    access: VerifiedOrgAccess = Depends(
+        require_org_permission(Permission.ORGANIZATION_AUDIT_READ, allow_non_active_org=True)
+    ),
+    settings_service: OrganizationSettingsService = Depends(get_org_settings_service),
+) -> OrganizationAuditListResponse:
+    """List redacted tenant-isolated organization audit trail events."""
+    result = settings_service.list_audit_logs(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+        page=page,
+        page_size=page_size,
+        event_type=event_type,
+        actor_user_id=actor_user_id,
+    )
+    return OrganizationAuditListResponse(
+        items=[OrganizationAuditEventResponse.from_event(event) for event in result.items],
+        meta=PaginationMeta(
+            page=result.page,
+            page_size=result.page_size,
+            total=result.total,
+            total_pages=result.total_pages,
+        ),
+    )

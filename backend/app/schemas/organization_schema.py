@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from app.api.standards import PaginationMeta, serialize_utc_datetime
+from app.modules.organizations.audit import OrgAuditEvent, OrgAuditEventType
 from app.modules.organizations.domain import OrganizationEntity, OrganizationStatus, OrganizationType
 from app.modules.organizations.entitlements import (
     OrganizationExportSummary,
     OrganizationSettings,
+    SeatUsageSummary,
+    TenantEntitlement,
     UsageMeterSnapshot,
+    WorkspacePlanTier,
 )
 from app.modules.organizations.membership import JoinMethod, MemberRole, MemberStatus, OrganizationMemberEntity
 from pydantic import BaseModel, ConfigDict, Field
@@ -247,3 +251,97 @@ class OrganizationExportSummaryResponse(BaseModel):
             usage_snapshot=UsageMeterSnapshotResponse.from_snapshot(summary.usage_snapshot),
             billing_side_effects=summary.billing_side_effects,
         )
+
+
+class OrganizationSuspendRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(..., min_length=5, max_length=280)
+
+
+class OrganizationDeletionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    retention_days: int | None = Field(default=None, ge=7, le=365)
+
+
+class TenantEntitlementResponse(BaseModel):
+    plan_tier: WorkspacePlanTier
+    max_seats: int
+    max_active_tasks: int
+    max_pending_invites: int
+    data_export_allowed: bool
+    custom_rbac_allowed: bool
+    billing_side_effects_enabled: Literal[False] = False
+
+    @classmethod
+    def from_entity(cls, entitlement: TenantEntitlement) -> TenantEntitlementResponse:
+        return cls(
+            plan_tier=entitlement.plan_tier,
+            max_seats=entitlement.max_seats,
+            max_active_tasks=entitlement.max_active_tasks,
+            max_pending_invites=entitlement.max_pending_invites,
+            data_export_allowed=entitlement.data_export_allowed,
+            custom_rbac_allowed=entitlement.custom_rbac_allowed,
+            billing_side_effects_enabled=entitlement.billing_side_effects_enabled,
+        )
+
+
+class SeatUsageSummaryResponse(BaseModel):
+    active_members: int
+    pending_invites: int
+    max_seats: int
+    occupied_seats: int
+    available_seats: int
+
+    @classmethod
+    def from_summary(cls, seats: SeatUsageSummary) -> SeatUsageSummaryResponse:
+        return cls(
+            active_members=seats.active_members,
+            pending_invites=seats.pending_invites,
+            max_seats=seats.max_seats,
+            occupied_seats=seats.occupied_seats,
+            available_seats=seats.available_seats,
+        )
+
+
+class OrganizationEntitlementOverviewResponse(BaseModel):
+    organization: OrganizationResponse
+    entitlement: TenantEntitlementResponse
+    seats: SeatUsageSummaryResponse
+    usage: UsageMeterSnapshotResponse
+
+
+class OrganizationAuditEventResponse(BaseModel):
+    event_id: str
+    organization_id: str
+    event_type: OrgAuditEventType
+    actor_user_id: str
+    occurred_at: str
+    target_user_id: str | None = None
+    target_resource_id: str | None = None
+    scope_source: str
+    correlation_id: str | None = None
+    support_reason: str | None = None
+    metadata: dict[str, Any]
+
+    @classmethod
+    def from_event(cls, event: OrgAuditEvent) -> OrganizationAuditEventResponse:
+        return cls(
+            event_id=event.event_id,
+            organization_id=event.organization_id,
+            event_type=event.event_type,
+            actor_user_id=event.actor_user_id,
+            occurred_at=_iso_required(event.occurred_at),
+            target_user_id=event.target_user_id,
+            target_resource_id=event.target_resource_id,
+            scope_source=event.scope_source,
+            correlation_id=event.correlation_id,
+            support_reason=event.support_reason,
+            metadata=dict(event.metadata),
+        )
+
+
+class OrganizationAuditListResponse(BaseModel):
+    items: list[OrganizationAuditEventResponse]
+    meta: PaginationMeta
