@@ -145,6 +145,15 @@ class LoggingSettings:
     json_format: bool = False
 
 
+@dataclass(frozen=True)
+class OrganizationPolicySettings:
+    invite_ttl_hours: int = 72
+    invite_max_resends: int = 5
+    invite_resend_cooldown_seconds: int = 60
+    deletion_retention_days: int = 30
+    invite_pepper: str = ""
+
+
 class EnterpriseSettings:
     """Validated, environment-aware settings preserving backward-compatible attributes."""
 
@@ -379,6 +388,18 @@ class EnterpriseSettings:
             level=(env.get("LOG_LEVEL") or "INFO").strip().upper(),
             json_format=(env.get("LOG_JSON") or ("true" if self.APP_ENV == Environment.PRODUCTION else "false")).lower() in ("true", "1", "yes"),
         )
+        raw_invite_pepper = (env.get("ORG_INVITE_PEPPER") or "").strip() or otp_pepper
+        if raw_invite_pepper and len(raw_invite_pepper) < 16:
+            raise ValueError("[CONFIG ERROR] ORG_INVITE_PEPPER must be at least 16 characters.")
+        self.organizations = OrganizationPolicySettings(
+            invite_ttl_hours=max(1, min(720, int((env.get("ORG_INVITE_TTL_HOURS") or "72").strip()))),
+            invite_max_resends=max(1, min(20, int((env.get("ORG_INVITE_MAX_RESENDS") or "5").strip()))),
+            invite_resend_cooldown_seconds=max(
+                10, min(3600, int((env.get("ORG_INVITE_RESEND_COOLDOWN_SECONDS") or "60").strip()))
+            ),
+            deletion_retention_days=max(7, min(365, int((env.get("ORG_DELETION_RETENTION_DAYS") or "30").strip()))),
+            invite_pepper=raw_invite_pepper,
+        )
 
     def redacted_summary(self) -> Dict[str, object]:
         """Return safe non-secret configuration diagnostics for startup/logging."""
@@ -395,6 +416,8 @@ class EnterpriseSettings:
             "cookie_samesite": self.cookies.samesite,
             "log_level": self.logging.level,
             "log_json": self.logging.json_format,
+            "org_invite_ttl_hours": self.organizations.invite_ttl_hours,
+            "org_deletion_retention_days": self.organizations.deletion_retention_days,
             "secret_key": _REDACTED_VALUE,
             "jwt_previous_secret_key": _REDACTED_VALUE if self.JWT_PREVIOUS_SECRET_KEY else "",
             "otp_pepper": _REDACTED_VALUE,
