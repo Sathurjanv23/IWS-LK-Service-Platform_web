@@ -156,7 +156,8 @@
 | `015` | `feat/006-015-mongo-org-audit-repository` | `9e94b10` | `f0f696e` | `#219` | `6/6 PASS` (`51903742791`, `51903742799`, `51903742845`) | `MongoOrgAuditRepository` (redacted tenant-isolated reads) & `MongoScopedResourceStatsRepository` + tests |
 | `016` | `feat/006-016-tenant-migration-and-seed` | `f0f696e` | `eca9abc` | `#220` | `6/6 PASS` (`51904361165`, `51904361232`, `51904361204`) | Idempotent org seeder + `scripts/migrate_org_tenants.py` (`--dry-run`, `--rollback`, `--strict-orphan`) + tests |
 | `017` | `feat/006-017-mongo-tenant-proof-provider` | `eca9abc` | `8e40049` | `#221` | `6/6 PASS` (`51904990830`, `51904990824`, `51904990850`) | `MongoTenantProofProvider` deriving fail-closed verified `TenantContext` + tests |
-| `018` | `feat/006-018-tenant-context-dependency` | `8e40049` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `OrganizationSwitchService`, `org_providers.py` (`get_optional_tenant_context`, `require_org_permission`), CORS headers, `OrganizationPolicySettings` + tests |
+| `018` | `feat/006-018-tenant-context-dependency` | `8e40049` | `46deab1` | `#222` | `6/6 PASS` (`52084792836`, `52084792835`, `52084792837`; PR `#205`–`#221` MERGED) | `OrganizationSwitchService`, `org_providers.py` (`get_optional_tenant_context`, `require_org_permission`), CORS headers, `OrganizationPolicySettings` + Bandit B110 fix |
+| `019` | `feat/006-019-org-lifecycle-service` | `46deab1` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `OrganizationLifecycleService` (`create`, `update`, `suspend`, `reactivate`, `archive`, `request_deletion`, workflow blockers, safe retention) + tests |
 
 ---
 
