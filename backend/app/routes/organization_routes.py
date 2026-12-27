@@ -6,6 +6,7 @@ from app.api.standards import PaginationMeta
 from app.bootstrap.authz_providers import get_policy_principal
 from app.bootstrap.org_providers import (
     VerifiedOrgAccess,
+    get_membership_management_service,
     get_org_lifecycle_service,
     get_org_settings_service,
     get_org_switch_service,
@@ -17,6 +18,8 @@ from app.modules.organizations.application import OrganizationSwitchService
 from app.modules.organizations.audit import OrgAuditEventType
 from app.modules.organizations.domain import OrganizationStatus
 from app.modules.organizations.lifecycle_service import OrganizationLifecycleService
+from app.modules.organizations.membership import MemberRole, MemberStatus
+from app.modules.organizations.membership_service import MembershipManagementService
 from app.modules.organizations.repositories import OrganizationListQuery
 from app.modules.organizations.settings_service import OrganizationSettingsService
 from app.schemas.organization_schema import (
@@ -27,7 +30,11 @@ from app.schemas.organization_schema import (
     OrganizationEntitlementOverviewResponse,
     OrganizationExportSummaryResponse,
     OrganizationListResponse,
+    OrganizationMemberListResponse,
     OrganizationMemberResponse,
+    OrganizationMemberRoleUpdateRequest,
+    OrganizationOwnershipTransferRequest,
+    OrganizationOwnershipTransferResponse,
     OrganizationResponse,
     OrganizationSettingsResponse,
     OrganizationSettingsUpdateRequest,
@@ -345,3 +352,105 @@ def list_organization_audit_logs(
             total_pages=result.total_pages,
         ),
     )
+
+
+@router.get("/{org_id}/members", response_model=OrganizationMemberListResponse)
+def list_organization_members(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    member_status: MemberStatus | None = Query(default=MemberStatus.ACTIVE, alias="status"),
+    member_role: MemberRole | None = Query(default=None, alias="role"),
+    access: VerifiedOrgAccess = Depends(
+        require_org_permission(Permission.ORGANIZATION_MEMBER_LIST, allow_non_active_org=True)
+    ),
+    membership_service: MembershipManagementService = Depends(get_membership_management_service),
+) -> OrganizationMemberListResponse:
+    """List bounded organization memberships with optional status and role filters."""
+    result = membership_service.list_members(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+        page=page,
+        page_size=page_size,
+        status=member_status,
+        role=member_role,
+    )
+    return OrganizationMemberListResponse(
+        items=[OrganizationMemberResponse.from_entity(member) for member in result.items],
+        meta=PaginationMeta(
+            page=result.page,
+            page_size=result.page_size,
+            total=result.total,
+            total_pages=result.total_pages,
+        ),
+    )
+
+
+@router.patch("/{org_id}/members/{member_id}/role", response_model=OrganizationMemberResponse)
+def update_organization_member_role(
+    member_id: str,
+    payload: OrganizationMemberRoleUpdateRequest,
+    access: VerifiedOrgAccess = Depends(require_org_permission(Permission.ORGANIZATION_MEMBER_UPDATE)),
+    membership_service: MembershipManagementService = Depends(get_membership_management_service),
+) -> OrganizationMemberResponse:
+    """Update a member's tenant role while preserving hierarchy and last-owner invariants."""
+    saved = membership_service.change_member_role(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+        member_id=member_id,
+        new_role=payload.role,
+        correlation_id=access.correlation_id,
+    )
+    return OrganizationMemberResponse.from_entity(saved)
+
+
+@router.post("/{org_id}/transfer-ownership", response_model=OrganizationOwnershipTransferResponse)
+def transfer_organization_ownership(
+    payload: OrganizationOwnershipTransferRequest,
+    access: VerifiedOrgAccess = Depends(require_org_permission(Permission.ORGANIZATION_MEMBER_TRANSFER)),
+    membership_service: MembershipManagementService = Depends(get_membership_management_service),
+) -> OrganizationOwnershipTransferResponse:
+    """Atomically transfer organization ownership to an active existing member."""
+    org, prev_owner, new_owner = membership_service.transfer_ownership(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+        target_member_id=payload.target_member_id,
+        target_user_id=payload.target_user_id,
+        correlation_id=access.correlation_id,
+    )
+    return OrganizationOwnershipTransferResponse(
+        organization=OrganizationResponse.from_entity(org),
+        previous_owner=OrganizationMemberResponse.from_entity(prev_owner),
+        new_owner=OrganizationMemberResponse.from_entity(new_owner),
+    )
+
+
+@router.delete("/{org_id}/members/{member_id}", response_model=OrganizationMemberResponse)
+def remove_organization_member(
+    member_id: str,
+    access: VerifiedOrgAccess = Depends(require_org_permission(Permission.ORGANIZATION_MEMBER_DELETE)),
+    membership_service: MembershipManagementService = Depends(get_membership_management_service),
+) -> OrganizationMemberResponse:
+    """Remove an existing member from the organization workspace."""
+    removed = membership_service.remove_member(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+        member_id=member_id,
+        correlation_id=access.correlation_id,
+    )
+    return OrganizationMemberResponse.from_entity(removed)
+
+
+@router.post("/{org_id}/leave", response_model=OrganizationMemberResponse)
+def leave_organization(
+    access: VerifiedOrgAccess = Depends(
+        require_org_permission(Permission.ORGANIZATION_READ, allow_non_active_org=True)
+    ),
+    membership_service: MembershipManagementService = Depends(get_membership_management_service),
+) -> OrganizationMemberResponse:
+    """Allow an active non-sole-owner member to leave the organization voluntarily."""
+    left = membership_service.leave_organization(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+        correlation_id=access.correlation_id,
+    )
+    return OrganizationMemberResponse.from_entity(left)

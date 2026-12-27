@@ -162,7 +162,8 @@
 | `021` | `feat/006-021-invitation-workflow-service` | `80250d9` | `a26f948` | `#225` | `6/6 PASS` (`52087036910`, `52087036921`, `52087036915`) | `InvitationWorkflowService` (issue, resend, multi-org accept, reject, revoke, seat check) & `SmtpInviteDeliveryAdapter` + tests |
 | `022` | `feat/006-022-org-settings-and-metering-service` | `a26f948` | `bb58597` | `#226` | `6/6 PASS` (`52087807595`, `52087807563`, `52087807537`) | `OrganizationSettingsService` (settings update, live seat usage, non-billing metering, export summary, audit list) + tests |
 | `023` | `feat/006-023-org-crud-and-switch-routes` | `bb58597` | `6740199` | `#227` | `6/6 PASS` (`52089266049`, `52089266077`, `52089266237`) | FastAPI CRUD/switch/settings/export routes (`/organizations`, `/api/v1/organizations`), Pydantic schemas & DI wiring + tests |
-| `024` | `feat/006-024-org-lifecycle-and-audit-routes` | `6740199` | `PENDING_COMMIT` | `PENDING` | `PENDING` | Organization suspend/reactivate/archive/deletion-request, non-billing entitlements & redacted audit-logs APIs + tests |
+| `024` | `feat/006-024-org-lifecycle-and-audit-routes` | `6740199` | `e881d72` | `#228` | `6/6 PASS` (`52090105495`, `52090105493`, `52090105522`) | Organization suspend/reactivate/archive/deletion-request, non-billing entitlements & redacted audit-logs APIs + tests |
+| `025` | `feat/006-025-org-membership-routes` | `e881d72` | `PENDING_COMMIT` | `PENDING` | `PENDING` | Organization member list, role update, ownership transfer, removal & voluntary leave API routes + tests |
 
 ---
 

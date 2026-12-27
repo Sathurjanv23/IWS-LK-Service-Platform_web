@@ -17,7 +17,7 @@ from app.modules.organizations.entitlements import (
     WorkspacePlanTier,
 )
 from app.modules.organizations.membership import JoinMethod, MemberRole, MemberStatus, OrganizationMemberEntity
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 def _iso_or_none(dt: datetime | None) -> str | None:
@@ -345,3 +345,33 @@ class OrganizationAuditEventResponse(BaseModel):
 class OrganizationAuditListResponse(BaseModel):
     items: list[OrganizationAuditEventResponse]
     meta: PaginationMeta
+
+
+class OrganizationMemberListResponse(BaseModel):
+    items: list[OrganizationMemberResponse]
+    meta: PaginationMeta
+
+
+class OrganizationMemberRoleUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: MemberRole
+
+
+class OrganizationOwnershipTransferRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target_member_id: str | None = Field(default=None, max_length=64)
+    target_user_id: str | None = Field(default=None, max_length=64)
+
+    @model_validator(mode="after")
+    def _validate_target(self) -> OrganizationOwnershipTransferRequest:
+        if not ((self.target_member_id or "").strip() or (self.target_user_id or "").strip()):
+            raise ValueError("Either target_member_id or target_user_id is required")
+        return self
+
+
+class OrganizationOwnershipTransferResponse(BaseModel):
+    organization: OrganizationResponse
+    previous_owner: OrganizationMemberResponse
+    new_owner: OrganizationMemberResponse
