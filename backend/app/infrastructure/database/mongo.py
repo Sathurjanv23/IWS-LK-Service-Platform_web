@@ -215,3 +215,34 @@ def _ensure_authorization_indexes(db: Database) -> None:
     db["authz_audit_logs"].create_index([("expires_at", ASCENDING)], expireAfterSeconds=0)
 
     db["authz_policy_meta"].create_index([("meta_key", ASCENDING)], unique=True)
+
+    # FEAT-006 multi-tenant organization collections (additive)
+    db["organizations"].create_index([("organization_id", ASCENDING)], unique=True)
+    db["organizations"].create_index([("slug", ASCENDING)], unique=True)
+    db["organizations"].create_index([("owner_user_id", ASCENDING), ("status", ASCENDING)])
+    db["organizations"].create_index([("status", ASCENDING), ("updated_at", DESCENDING)])
+
+    db["organization_settings"].create_index([("organization_id", ASCENDING)], unique=True)
+
+    db["organization_members"].create_index([("member_id", ASCENDING)], unique=True)
+    db["organization_members"].create_index([("organization_id", ASCENDING), ("user_id", ASCENDING)], unique=True)
+    db["organization_members"].create_index([("active_member_key", ASCENDING)], unique=True, sparse=True)
+    db["organization_members"].create_index([("user_id", ASCENDING), ("status", ASCENDING)])
+    db["organization_members"].create_index([("organization_id", ASCENDING), ("role", ASCENDING), ("status", ASCENDING)])
+
+    db["organization_invitations"].create_index([("invite_id", ASCENDING)], unique=True)
+    db["organization_invitations"].create_index([("token_hash", ASCENDING)], unique=True)
+    db["organization_invitations"].create_index([("active_pending_key", ASCENDING)], unique=True, sparse=True)
+    db["organization_invitations"].create_index([("invited_email", ASCENDING), ("status", ASCENDING), ("expires_at", ASCENDING)])
+    db["organization_invitations"].create_index([("organization_id", ASCENDING), ("status", ASCENDING), ("created_at", DESCENDING)])
+
+    db["organization_audit_logs"].create_index([("event_id", ASCENDING)], unique=True)
+    db["organization_audit_logs"].create_index([("organization_id", ASCENDING), ("occurred_at", DESCENDING)])
+    db["organization_audit_logs"].create_index([("actor_user_id", ASCENDING), ("occurred_at", DESCENDING)])
+    db["organization_audit_logs"].create_index([("organization_id", ASCENDING), ("event_type", ASCENDING), ("occurred_at", DESCENDING)])
+
+    # Additive sparse tenant scoping indexes preserving legacy personal documents
+    db["tasks"].create_index([("organization_id", ASCENDING), ("status", ASCENDING), ("created_at", DESCENDING)], sparse=True)
+    db["applications"].create_index([("organization_id", ASCENDING), ("task_id", ASCENDING)], sparse=True)
+    db["files"].create_index([("organization_id", ASCENDING), ("owner_id", ASCENDING)], sparse=True)
+    db["auth_sessions"].create_index([("active_organization_id", ASCENDING)], sparse=True)
