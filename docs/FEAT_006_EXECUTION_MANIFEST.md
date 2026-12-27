@@ -152,7 +152,8 @@
 | `011` | `feat/006-011-org-mongo-indexes` | `61a2579` | `788e942` | `#215` | `6/6 PASS` (`51900903515`, `51900903495`, `51900903500`) | Additive MongoDB org, membership, invite, audit & sparse operational tenant indexes + tests |
 | `012` | `feat/006-012-mongo-organization-repository` | `788e942` | `d1defb4` | `#216` | `6/6 PASS` (`51901664380`, `51901664386`, `51901664527`) | `MongoOrganizationRepository`, `MongoOrganizationSettingsRepository` & shared `org_codecs` + integration tests |
 | `013` | `feat/006-013-mongo-membership-repository` | `d1defb4` | `41c29fc` | `#217` | `6/6 PASS` (`51902288470`, `51902288423`, `51902288425`) | `MongoMembershipRepository` with atomic owner transfer & last-owner concurrency guards + concurrency tests |
-| `014` | `feat/006-014-mongo-invitation-repository` | `41c29fc` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `MongoInvitationRepository` with sparse active uniqueness & simultaneous acceptance CAS guards + concurrency tests |
+| `014` | `feat/006-014-mongo-invitation-repository` | `41c29fc` | `9e94b10` | `#218` | `6/6 PASS` (`51902892316`, `51902892254`, `51902892318`) | `MongoInvitationRepository` with sparse active uniqueness & simultaneous acceptance CAS guards + concurrency tests |
+| `015` | `feat/006-015-mongo-org-audit-repository` | `9e94b10` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `MongoOrgAuditRepository` (redacted tenant-isolated reads) & `MongoScopedResourceStatsRepository` + tests |
 
 ---
 
