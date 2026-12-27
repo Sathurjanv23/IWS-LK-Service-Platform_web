@@ -1,0 +1,249 @@
+"""Pydantic request and response contracts for multi-tenant organization CRUD, workspace switch, and settings."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from app.api.standards import PaginationMeta, serialize_utc_datetime
+from app.modules.organizations.domain import OrganizationEntity, OrganizationStatus, OrganizationType
+from app.modules.organizations.entitlements import (
+    OrganizationExportSummary,
+    OrganizationSettings,
+    UsageMeterSnapshot,
+)
+from app.modules.organizations.membership import JoinMethod, MemberRole, MemberStatus, OrganizationMemberEntity
+from pydantic import BaseModel, ConfigDict, Field
+
+
+def _iso_or_none(dt: datetime | None) -> str | None:
+    if dt is None:
+        return None
+    return serialize_utc_datetime(dt)
+
+
+def _iso_required(dt: datetime) -> str:
+    return serialize_utc_datetime(dt) or ""
+
+
+class OrganizationCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str = Field(..., min_length=2, max_length=120)
+    legal_name: str | None = Field(default=None, max_length=180)
+    slug: str | None = Field(default=None, max_length=63)
+    org_type: OrganizationType = OrganizationType.SMB
+    contact_email: str | None = Field(default=None, max_length=254)
+    country_code: str = Field(default="LK", min_length=2, max_length=2)
+    default_locale: Literal["en", "ta", "si"] = "en"
+
+
+class OrganizationUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str | None = Field(default=None, min_length=2, max_length=120)
+    legal_name: str | None = Field(default=None, min_length=2, max_length=180)
+    org_type: OrganizationType | None = None
+    contact_email: str | None = Field(default=None, max_length=254)
+    country_code: str | None = Field(default=None, min_length=2, max_length=2)
+
+
+class WorkspaceSwitchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: str | None = Field(default=None, max_length=64)
+
+
+class OrganizationSettingsUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    default_task_visibility: Literal["organization_only", "marketplace_public"] | None = None
+    allow_external_worker_applications: bool | None = None
+    require_member_invite_approval: bool | None = None
+    default_locale: Literal["en", "ta", "si"] | None = None
+    audit_retention_days: int | None = Field(default=None, ge=30, le=3650)
+    data_export_enabled: bool | None = None
+
+
+class OrganizationResponse(BaseModel):
+    organization_id: str
+    slug: str
+    display_name: str
+    legal_name: str
+    org_type: OrganizationType
+    status: OrganizationStatus
+    owner_user_id: str
+    created_by_user_id: str
+    created_at: str
+    updated_at: str
+    version: int
+    suspended_at: str | None = None
+    suspension_reason: str | None = None
+    archived_at: str | None = None
+    deletion_requested_at: str | None = None
+    retention_until: str | None = None
+    contact_email: str | None = None
+    country_code: str
+
+    @classmethod
+    def from_entity(cls, org: OrganizationEntity) -> OrganizationResponse:
+        return cls(
+            organization_id=org.organization_id,
+            slug=org.slug,
+            display_name=org.display_name,
+            legal_name=org.legal_name,
+            org_type=org.org_type,
+            status=org.status,
+            owner_user_id=org.owner_user_id,
+            created_by_user_id=org.created_by_user_id,
+            created_at=_iso_required(org.created_at),
+            updated_at=_iso_required(org.updated_at),
+            version=org.version,
+            suspended_at=_iso_or_none(org.suspended_at),
+            suspension_reason=org.suspension_reason,
+            archived_at=_iso_or_none(org.archived_at),
+            deletion_requested_at=_iso_or_none(org.deletion_requested_at),
+            retention_until=_iso_or_none(org.retention_until),
+            contact_email=org.contact_email,
+            country_code=org.country_code,
+        )
+
+
+class OrganizationMemberResponse(BaseModel):
+    member_id: str
+    organization_id: str
+    user_id: str
+    role: MemberRole
+    status: MemberStatus
+    joined_at: str
+    updated_at: str
+    join_method: JoinMethod
+    invited_by_user_id: str | None = None
+    removed_at: str | None = None
+    version: int
+
+    @classmethod
+    def from_entity(cls, member: OrganizationMemberEntity) -> OrganizationMemberResponse:
+        return cls(
+            member_id=member.member_id,
+            organization_id=member.organization_id,
+            user_id=member.user_id,
+            role=member.role,
+            status=member.status,
+            joined_at=_iso_required(member.joined_at),
+            updated_at=_iso_required(member.updated_at),
+            join_method=member.join_method,
+            invited_by_user_id=member.invited_by_user_id,
+            removed_at=_iso_or_none(member.removed_at),
+            version=member.version,
+        )
+
+
+class OrganizationSettingsResponse(BaseModel):
+    organization_id: str
+    default_task_visibility: str
+    allow_external_worker_applications: bool
+    require_member_invite_approval: bool
+    default_locale: str
+    audit_retention_days: int
+    data_export_enabled: bool
+    updated_at: str
+    version: int
+
+    @classmethod
+    def from_entity(cls, settings: OrganizationSettings) -> OrganizationSettingsResponse:
+        return cls(
+            organization_id=settings.organization_id,
+            default_task_visibility=settings.default_task_visibility,
+            allow_external_worker_applications=settings.allow_external_worker_applications,
+            require_member_invite_approval=settings.require_member_invite_approval,
+            default_locale=settings.default_locale,
+            audit_retention_days=settings.audit_retention_days,
+            data_export_enabled=settings.data_export_enabled,
+            updated_at=_iso_required(settings.updated_at),
+            version=settings.version,
+        )
+
+
+class OrganizationWorkspaceResponse(BaseModel):
+    organization: OrganizationResponse
+    membership: OrganizationMemberResponse | None = None
+    settings: OrganizationSettingsResponse
+
+
+class OrganizationSummaryItem(BaseModel):
+    organization: OrganizationResponse
+    membership: OrganizationMemberResponse
+
+
+class OrganizationListResponse(BaseModel):
+    items: list[OrganizationSummaryItem]
+    meta: PaginationMeta
+
+
+class WorkspaceSwitchResponse(BaseModel):
+    mode: Literal["personal", "organization"]
+    organization: OrganizationResponse | None = None
+    membership: OrganizationMemberResponse | None = None
+    organization_id: str | None = None
+    verified_by_server: bool
+    source: str
+    effective_permissions: list[str]
+
+
+class UsageMeterSnapshotResponse(BaseModel):
+    organization_id: str
+    captured_at: str
+    active_seats: int
+    pending_invites: int
+    active_tasks_count: int
+    storage_files_count: int
+    billing_triggered: Literal[False] = False
+
+    @classmethod
+    def from_snapshot(cls, snapshot: UsageMeterSnapshot) -> UsageMeterSnapshotResponse:
+        return cls(
+            organization_id=snapshot.organization_id,
+            captured_at=_iso_required(snapshot.captured_at),
+            active_seats=snapshot.active_seats,
+            pending_invites=snapshot.pending_invites,
+            active_tasks_count=snapshot.active_tasks_count,
+            storage_files_count=snapshot.storage_files_count,
+            billing_triggered=snapshot.billing_triggered,
+        )
+
+
+class OrganizationExportSummaryResponse(BaseModel):
+    organization_id: str
+    slug: str
+    display_name: str
+    legal_name: str
+    status: str
+    exported_at: str
+    requested_by_user_id: str
+    member_count: int
+    pending_invite_count: int
+    task_count: int
+    file_count: int
+    settings: OrganizationSettingsResponse
+    usage_snapshot: UsageMeterSnapshotResponse
+    billing_side_effects: Literal[False] = False
+
+    @classmethod
+    def from_summary(cls, summary: OrganizationExportSummary) -> OrganizationExportSummaryResponse:
+        return cls(
+            organization_id=summary.organization_id,
+            slug=summary.slug,
+            display_name=summary.display_name,
+            legal_name=summary.legal_name,
+            status=summary.status,
+            exported_at=_iso_required(summary.exported_at),
+            requested_by_user_id=summary.requested_by_user_id,
+            member_count=summary.member_count,
+            pending_invite_count=summary.pending_invite_count,
+            task_count=summary.task_count,
+            file_count=summary.file_count,
+            settings=OrganizationSettingsResponse.from_entity(summary.settings),
+            usage_snapshot=UsageMeterSnapshotResponse.from_snapshot(summary.usage_snapshot),
+            billing_side_effects=summary.billing_side_effects,
+        )

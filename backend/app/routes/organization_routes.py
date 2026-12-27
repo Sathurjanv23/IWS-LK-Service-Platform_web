@@ -1,0 +1,217 @@
+"""Multi-tenant organization CRUD, workspace switching, settings, and export API routes."""
+
+from __future__ import annotations
+
+from app.api.standards import PaginationMeta
+from app.bootstrap.authz_providers import get_policy_principal
+from app.bootstrap.org_providers import (
+    VerifiedOrgAccess,
+    get_org_lifecycle_service,
+    get_org_settings_service,
+    get_org_switch_service,
+    require_org_permission,
+)
+from app.infrastructure.observability import get_correlation_id
+from app.modules.authorization import Permission, PolicyPrincipal
+from app.modules.organizations.application import OrganizationSwitchService
+from app.modules.organizations.domain import OrganizationStatus
+from app.modules.organizations.lifecycle_service import OrganizationLifecycleService
+from app.modules.organizations.repositories import OrganizationListQuery
+from app.modules.organizations.settings_service import OrganizationSettingsService
+from app.schemas.organization_schema import (
+    OrganizationCreateRequest,
+    OrganizationExportSummaryResponse,
+    OrganizationListResponse,
+    OrganizationMemberResponse,
+    OrganizationResponse,
+    OrganizationSettingsResponse,
+    OrganizationSettingsUpdateRequest,
+    OrganizationSummaryItem,
+    OrganizationUpdateRequest,
+    OrganizationWorkspaceResponse,
+    WorkspaceSwitchRequest,
+    WorkspaceSwitchResponse,
+)
+from fastapi import APIRouter, Depends, Query, status
+
+router = APIRouter(prefix="/organizations", tags=["Organizations"])
+
+
+def _correlation_id() -> str | None:
+    raw = get_correlation_id()
+    return None if raw in ("", "-") else raw
+
+
+@router.post("", response_model=OrganizationWorkspaceResponse, status_code=status.HTTP_201_CREATED)
+def create_organization(
+    payload: OrganizationCreateRequest,
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    lifecycle_service: OrganizationLifecycleService = Depends(get_org_lifecycle_service),
+) -> OrganizationWorkspaceResponse:
+    """Create a new multi-tenant organization workspace and establish creator as Owner."""
+    view = lifecycle_service.create_organization(
+        principal=principal,
+        display_name=payload.display_name,
+        legal_name=payload.legal_name,
+        slug=payload.slug,
+        org_type=payload.org_type,
+        contact_email=payload.contact_email,
+        country_code=payload.country_code,
+        default_locale=payload.default_locale,
+        correlation_id=_correlation_id(),
+    )
+    return OrganizationWorkspaceResponse(
+        organization=OrganizationResponse.from_entity(view.organization),
+        membership=OrganizationMemberResponse.from_entity(view.membership) if view.membership else None,
+        settings=OrganizationSettingsResponse.from_entity(view.settings),
+    )
+
+
+@router.get("", response_model=OrganizationListResponse)
+def list_my_organizations(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    org_status: OrganizationStatus | None = Query(default=None, alias="status"),
+    search: str | None = Query(default=None, max_length=80),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    lifecycle_service: OrganizationLifecycleService = Depends(get_org_lifecycle_service),
+) -> OrganizationListResponse:
+    """List bounded organizations where the authenticated caller holds active membership."""
+    result = lifecycle_service.list_my_organizations(
+        principal=principal,
+        query=OrganizationListQuery(
+            page=page,
+            page_size=page_size,
+            status=org_status,
+            search=search,
+        ),
+    )
+    return OrganizationListResponse(
+        items=[
+            OrganizationSummaryItem(
+                organization=OrganizationResponse.from_entity(org),
+                membership=OrganizationMemberResponse.from_entity(member),
+            )
+            for org, member in result.items
+        ],
+        meta=PaginationMeta(
+            page=result.page,
+            page_size=result.page_size,
+            total=result.total,
+            total_pages=result.total_pages,
+        ),
+    )
+
+
+@router.post("/switch", response_model=WorkspaceSwitchResponse)
+def switch_active_workspace(
+    payload: WorkspaceSwitchRequest,
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    switch_service: OrganizationSwitchService = Depends(get_org_switch_service),
+) -> WorkspaceSwitchResponse:
+    """Server-verified workspace selector switching between personal mode and an organization."""
+    result = switch_service.switch_workspace(
+        actor_user_id=principal.user_id or "",
+        organization_id=payload.organization_id,
+        correlation_id=_correlation_id(),
+    )
+    return WorkspaceSwitchResponse(
+        mode=result.mode,
+        organization=OrganizationResponse.from_entity(result.organization) if result.organization else None,
+        membership=OrganizationMemberResponse.from_entity(result.membership) if result.membership else None,
+        organization_id=result.tenant_context.organization_id,
+        verified_by_server=result.tenant_context.verified_by_server,
+        source=result.tenant_context.source,
+        effective_permissions=list(result.effective_permissions),
+    )
+
+
+@router.get("/{org_id}", response_model=OrganizationWorkspaceResponse)
+def get_organization_workspace(
+    access: VerifiedOrgAccess = Depends(
+        require_org_permission(Permission.ORGANIZATION_READ, allow_non_active_org=True)
+    ),
+    lifecycle_service: OrganizationLifecycleService = Depends(get_org_lifecycle_service),
+) -> OrganizationWorkspaceResponse:
+    """Retrieve organization profile, active caller membership, and workspace settings."""
+    view = lifecycle_service.get_organization_workspace(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+    )
+    return OrganizationWorkspaceResponse(
+        organization=OrganizationResponse.from_entity(view.organization),
+        membership=OrganizationMemberResponse.from_entity(view.membership) if view.membership else None,
+        settings=OrganizationSettingsResponse.from_entity(view.settings),
+    )
+
+
+@router.patch("/{org_id}", response_model=OrganizationResponse)
+def update_organization_profile(
+    payload: OrganizationUpdateRequest,
+    access: VerifiedOrgAccess = Depends(require_org_permission(Permission.ORGANIZATION_UPDATE)),
+    lifecycle_service: OrganizationLifecycleService = Depends(get_org_lifecycle_service),
+) -> OrganizationResponse:
+    """Update organization profile details under active tenant ownership/admin policy."""
+    updated = lifecycle_service.update_organization_profile(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+        display_name=payload.display_name,
+        legal_name=payload.legal_name,
+        org_type=payload.org_type,
+        contact_email=payload.contact_email,
+        country_code=payload.country_code,
+        correlation_id=access.correlation_id,
+    )
+    return OrganizationResponse.from_entity(updated)
+
+
+@router.get("/{org_id}/settings", response_model=OrganizationSettingsResponse)
+def get_organization_settings(
+    access: VerifiedOrgAccess = Depends(
+        require_org_permission(Permission.ORGANIZATION_SETTINGS_READ, allow_non_active_org=True)
+    ),
+    settings_service: OrganizationSettingsService = Depends(get_org_settings_service),
+) -> OrganizationSettingsResponse:
+    """Read tenant workspace configuration and localization settings."""
+    settings = settings_service.get_settings(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+    )
+    return OrganizationSettingsResponse.from_entity(settings)
+
+
+@router.put("/{org_id}/settings", response_model=OrganizationSettingsResponse)
+def update_organization_settings(
+    payload: OrganizationSettingsUpdateRequest,
+    access: VerifiedOrgAccess = Depends(require_org_permission(Permission.ORGANIZATION_SETTINGS_UPDATE)),
+    settings_service: OrganizationSettingsService = Depends(get_org_settings_service),
+) -> OrganizationSettingsResponse:
+    """Update tenant workspace settings with explicit policy validation and audit trail."""
+    saved = settings_service.update_settings(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+        default_task_visibility=payload.default_task_visibility,
+        allow_external_worker_applications=payload.allow_external_worker_applications,
+        require_member_invite_approval=payload.require_member_invite_approval,
+        default_locale=payload.default_locale,
+        audit_retention_days=payload.audit_retention_days,
+        data_export_enabled=payload.data_export_enabled,
+        correlation_id=access.correlation_id,
+    )
+    return OrganizationSettingsResponse.from_entity(saved)
+
+
+@router.post("/{org_id}/export-summary", response_model=OrganizationExportSummaryResponse)
+def export_organization_summary(
+    access: VerifiedOrgAccess = Depends(
+        require_org_permission(Permission.ORGANIZATION_EXPORT, allow_non_active_org=True)
+    ),
+    settings_service: OrganizationSettingsService = Depends(get_org_settings_service),
+) -> OrganizationExportSummaryResponse:
+    """Generate a non-billing tenant metadata export summary."""
+    summary = settings_service.generate_export_summary(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+        correlation_id=access.correlation_id,
+    )
+    return OrganizationExportSummaryResponse.from_summary(summary)

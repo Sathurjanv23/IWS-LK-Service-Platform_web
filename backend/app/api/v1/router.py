@@ -26,6 +26,7 @@ from app.routes.auth_routes import router as auth_router
 from app.routes.chat_routes import router as chat_router
 from app.routes.client_routes import router as client_router
 from app.routes.notification_routes import router as notification_router
+from app.routes.organization_routes import router as organization_router
 from app.routes.recommendation_routes import router as recommendation_router
 from app.routes.review_routes import router as review_router
 from app.routes.task_routes import router as task_router
@@ -137,6 +138,7 @@ for router in (
     review_router,
     user_router,
     admin_router,
+    organization_router,
     recommendation_router,
 ):
     v1_router.include_router(router)
