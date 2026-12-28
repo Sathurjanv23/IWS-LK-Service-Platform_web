@@ -171,7 +171,8 @@
 | `030` | `feat/006-030-frontend-org-helpers-and-i18n` | `bf12980` | `d6de2be` | `#238` | `6/6 PASS` (`52258408387`, `52258408313`, `52258408401`) | Frontend `organizationHelpers.js`, `X-Organization-Id` HTTP client propagation, `api.js` org client, `AuthContext` workspace state & EN/TA/SI i18n |
 | `031` | `feat/006-031-frontend-tenant-switcher-and-org-list` | `d6de2be` | `9d3a4c3` | `#239` | `6/6 PASS` (`52259427947`, `52259427877`, `52259427888`) | `OrganizationSwitcher.jsx`, `Organizations.jsx` directory/creation UI, `/organizations` route & switcher Navbar integration + tests |
 | `032` | `feat/006-032-frontend-org-workspace-and-members` | `9d3a4c3` | `3e0c771` | `#240` | `6/6 PASS` (`52260396356`, `52260396344`, `52260396388`) | `OrganizationWorkspace.jsx`, `MemberTable.jsx` (role updates, owner transfer, removal & last-owner leave guardrails) + tests |
-| `033` | `feat/006-033-frontend-org-invitations-ui` | `3e0c771` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `InviteMemberModal.jsx`, `OrgInvitationsPanel.jsx`, `/accept-org-invite` URL fragment scrubber & accept/reject UI + tests |
+| `033` | `feat/006-033-frontend-org-invitations-ui` | `3e0c771` | `c488e0c` | `#241` | `6/6 PASS` (`52261349429`, `52261349434`, `52261349392`) | `InviteMemberModal.jsx`, `OrgInvitationsPanel.jsx`, `/accept-org-invite` URL fragment scrubber & accept/reject UI + tests |
+| `034` | `feat/006-034-frontend-org-settings-and-lifecycle` | `c488e0c` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `OrganizationSettingsPanel.jsx`, `OrgAuditLogPanel.jsx`, non-billing entitlement/seat usage, export summary & owner lifecycle controls + tests |
 
 ---
 

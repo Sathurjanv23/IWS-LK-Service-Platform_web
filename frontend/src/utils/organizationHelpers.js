@@ -440,5 +440,94 @@ export function evaluateInvitationRowActions({
   };
 }
 
+export const TASK_VISIBILITY_OPTIONS = ["marketplace_public", "organization_only"];
+export const WORKSPACE_LOCALE_OPTIONS = ["en", "ta", "si"];
+
+export function buildOrganizationSettingsPayload(form = {}) {
+  const defaultTaskVisibility = String(
+    form.default_task_visibility ?? form.defaultTaskVisibility ?? "marketplace_public"
+  )
+    .trim()
+    .toLowerCase();
+  if (!TASK_VISIBILITY_OPTIONS.includes(defaultTaskVisibility)) {
+    throw new Error("Task visibility must be marketplace_public or organization_only");
+  }
+
+  const defaultLocale = String(form.default_locale ?? form.defaultLocale ?? "en")
+    .trim()
+    .toLowerCase();
+  if (!WORKSPACE_LOCALE_OPTIONS.includes(defaultLocale)) {
+    throw new Error("Default locale must be en, ta, or si");
+  }
+
+  const rawRetention = form.audit_retention_days ?? form.auditRetentionDays ?? 90;
+  const retentionDays = Number(rawRetention);
+  if (!Number.isInteger(retentionDays) || retentionDays < 30 || retentionDays > 3650) {
+    throw new Error("Audit retention days must be an integer between 30 and 3650");
+  }
+
+  return {
+    default_task_visibility: defaultTaskVisibility,
+    allow_external_worker_applications: Boolean(
+      form.allow_external_worker_applications ?? form.allowExternalWorkerApplications ?? true
+    ),
+    require_member_invite_approval: Boolean(
+      form.require_member_invite_approval ?? form.requireMemberInviteApproval ?? true
+    ),
+    default_locale: defaultLocale,
+    audit_retention_days: retentionDays,
+    data_export_enabled: Boolean(
+      form.data_export_enabled ?? form.dataExportEnabled ?? true
+    ),
+  };
+}
+
+export function evaluateOrganizationLifecycleActions({
+  organizationStatus = ORG_STATUSES.ACTIVE,
+  actorMember = null,
+} = {}) {
+  const actorRole = String(actorMember?.role || "").toLowerCase();
+  const isOwner = actorRole === TENANT_ROLES.OWNER;
+  const isAdminOrOwner = isOwner || actorRole === TENANT_ROLES.ADMIN;
+  const status = String(organizationStatus || "").toLowerCase();
+
+  return {
+    canEditSettings: isAdminOrOwner && status === ORG_STATUSES.ACTIVE,
+    canExportSummary: isAdminOrOwner && status !== ORG_STATUSES.ARCHIVED,
+    canViewAudit: isAdminOrOwner,
+    canSuspend: isOwner && status === ORG_STATUSES.ACTIVE,
+    canReactivate:
+      isOwner &&
+      (status === ORG_STATUSES.SUSPENDED || status === ORG_STATUSES.DELETION_PENDING),
+    canArchive:
+      isOwner &&
+      (status === ORG_STATUSES.ACTIVE || status === ORG_STATUSES.SUSPENDED),
+    canRequestDeletion:
+      isOwner &&
+      status !== ORG_STATUSES.ARCHIVED &&
+      status !== ORG_STATUSES.DELETION_PENDING,
+  };
+}
+
+export function computeSeatUtilization(seats = null) {
+  const activeMembers = Math.max(0, Number(seats?.active_members || 0));
+  const pendingInvites = Math.max(0, Number(seats?.pending_invites || 0));
+  const occupiedSeats = Math.max(
+    activeMembers + pendingInvites,
+    Number(seats?.occupied_seats || 0)
+  );
+  const maxSeats = Math.max(1, Number(seats?.max_seats || 10));
+  const availableSeats = Math.max(0, maxSeats - occupiedSeats);
+  const percentage = Math.min(100, Math.round((occupiedSeats / maxSeats) * 100));
+  return {
+    activeMembers,
+    pendingInvites,
+    occupiedSeats,
+    maxSeats,
+    availableSeats,
+    percentage,
+  };
+}
+
 
 
