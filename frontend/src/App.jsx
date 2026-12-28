@@ -19,6 +19,7 @@ import AdminLogin from "./pages/AdminLogin";
 import AdminAcceptInvite from "./pages/AdminAcceptInvite";
 import Forbidden from "./pages/Forbidden";
 import Organizations from "./pages/Organizations";
+import OrganizationWorkspace from "./pages/OrganizationWorkspace";
 import { AUTH_STATES } from "./context/authStateHelpers";
 import { useAuth } from "./context/useAuth";
 import {
@@ -321,6 +322,18 @@ export default function App() {
               requiredPermission={PERMISSIONS.ORGANIZATION_LIST}
             >
               <Organizations />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/organizations/:orgId"
+          element={
+            <ProtectedRoute
+              allowedRoles={["CLIENT", "WORKER", "ADMIN"]}
+              requiredPermission={PERMISSIONS.ORGANIZATION_LIST}
+            >
+              <OrganizationWorkspace />
             </ProtectedRoute>
           }
         />

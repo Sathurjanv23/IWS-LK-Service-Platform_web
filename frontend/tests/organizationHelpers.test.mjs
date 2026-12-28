@@ -9,7 +9,10 @@ import {
   buildCreateOrganizationPayload,
   buildOrgQueryString,
   buildScrubbedInvitePath,
+  canLeaveOrganization,
   canMutateWorkspaceOrganization,
+  countActiveOwners,
+  evaluateMemberManagementActions,
   extractInviteTokenFromLocation,
   filterOrganizationsForDirectory,
   getTenantPermissionsForWorkspace,
@@ -150,4 +153,61 @@ test("directory filtering and create organization payload validation enforce sch
   assert.equal(built.contact_email, "ops@power.lk");
   assert.equal(built.country_code, "LK");
   assert.equal(built.default_locale, "ta");
+});
+
+test("member management and last-owner guardrails enforce hierarchy and safe leave", () => {
+  const ownerSelf = { member_id: "m1", user_id: "u1", role: TENANT_ROLES.OWNER, status: "active" };
+  const adminOther = { member_id: "m2", user_id: "u2", role: TENANT_ROLES.ADMIN, status: "active" };
+  const memberOther = { member_id: "m3", user_id: "u3", role: TENANT_ROLES.MEMBER, status: "active" };
+  const rosterSingleOwner = [ownerSelf, adminOther, memberOther];
+
+  assert.equal(countActiveOwners(rosterSingleOwner), 1);
+  assert.deepEqual(canLeaveOrganization(rosterSingleOwner, ownerSelf), {
+    allowed: false,
+    reason: "last_owner_protected",
+  });
+  assert.deepEqual(canLeaveOrganization(rosterSingleOwner, adminOther), {
+    allowed: true,
+    reason: null,
+  });
+
+  // Owner cannot demote self when sole owner, but can transfer ownership or remove others
+  assert.deepEqual(
+    evaluateMemberManagementActions({
+      organizationStatus: ORG_STATUSES.ACTIVE,
+      actorMember: ownerSelf,
+      targetMember: ownerSelf,
+      members: rosterSingleOwner,
+    }),
+    { canEditRole: false, canRemove: false, canTransferOwnership: false }
+  );
+  assert.deepEqual(
+    evaluateMemberManagementActions({
+      organizationStatus: ORG_STATUSES.ACTIVE,
+      actorMember: ownerSelf,
+      targetMember: adminOther,
+      members: rosterSingleOwner,
+    }),
+    { canEditRole: true, canRemove: true, canTransferOwnership: true }
+  );
+
+  // Admin cannot edit/remove owner or transfer ownership, nor mutate when suspended
+  assert.deepEqual(
+    evaluateMemberManagementActions({
+      organizationStatus: ORG_STATUSES.ACTIVE,
+      actorMember: adminOther,
+      targetMember: ownerSelf,
+      members: rosterSingleOwner,
+    }),
+    { canEditRole: false, canRemove: false, canTransferOwnership: false }
+  );
+  assert.deepEqual(
+    evaluateMemberManagementActions({
+      organizationStatus: ORG_STATUSES.SUSPENDED,
+      actorMember: ownerSelf,
+      targetMember: memberOther,
+      members: rosterSingleOwner,
+    }),
+    { canEditRole: false, canRemove: false, canTransferOwnership: false }
+  );
 });
