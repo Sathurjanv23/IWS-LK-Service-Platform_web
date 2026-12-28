@@ -8,13 +8,16 @@ import {
   TENANT_ROLES,
   buildCreateOrganizationPayload,
   buildInviteIssuePayload,
+  buildOrganizationSettingsPayload,
   buildOrgQueryString,
   buildScrubbedInvitePath,
   canLeaveOrganization,
   canMutateWorkspaceOrganization,
+  computeSeatUtilization,
   countActiveOwners,
   evaluateInvitationRowActions,
   evaluateMemberManagementActions,
+  evaluateOrganizationLifecycleActions,
   extractInviteTokenFromLocation,
   filterOrganizationsForDirectory,
   getTenantPermissionsForWorkspace,
@@ -247,5 +250,74 @@ test("invitation payload validation and invitation row actions enforce role and 
   assert.deepEqual(
     evaluateInvitationRowActions({ organizationStatus: ORG_STATUSES.ACTIVE, actorMember: viewerActor, invitation: pendingInv }),
     { canIssue: false, canResend: false, canRevoke: false, resendsRemaining: 4 }
+  );
+});
+
+test("organization settings validation, lifecycle actions, and seat utilization enforce invariants", () => {
+  assert.throws(
+    () => buildOrganizationSettingsPayload({ default_task_visibility: "everyone" }),
+    /marketplace_public or organization_only/
+  );
+  assert.throws(
+    () => buildOrganizationSettingsPayload({ default_locale: "fr" }),
+    /en, ta, or si/
+  );
+  assert.throws(
+    () => buildOrganizationSettingsPayload({ audit_retention_days: 10 }),
+    /30 and 3650/
+  );
+
+  const built = buildOrganizationSettingsPayload({
+    default_task_visibility: "organization_only",
+    default_locale: "ta",
+    audit_retention_days: 180,
+    allow_external_worker_applications: false,
+  });
+  assert.deepEqual(built, {
+    default_task_visibility: "organization_only",
+    allow_external_worker_applications: false,
+    require_member_invite_approval: true,
+    default_locale: "ta",
+    audit_retention_days: 180,
+    data_export_enabled: true,
+  });
+
+  const owner = { member_id: "m1", role: "owner", status: "active" };
+  const admin = { member_id: "m2", role: "admin", status: "active" };
+  assert.deepEqual(
+    evaluateOrganizationLifecycleActions({ organizationStatus: ORG_STATUSES.ACTIVE, actorMember: owner }),
+    {
+      canEditSettings: true,
+      canExportSummary: true,
+      canViewAudit: true,
+      canSuspend: true,
+      canReactivate: false,
+      canArchive: true,
+      canRequestDeletion: true,
+    }
+  );
+  assert.deepEqual(
+    evaluateOrganizationLifecycleActions({ organizationStatus: ORG_STATUSES.SUSPENDED, actorMember: admin }),
+    {
+      canEditSettings: false,
+      canExportSummary: true,
+      canViewAudit: true,
+      canSuspend: false,
+      canReactivate: false,
+      canArchive: false,
+      canRequestDeletion: false,
+    }
+  );
+
+  assert.deepEqual(
+    computeSeatUtilization({ active_members: 3, pending_invites: 2, max_seats: 10 }),
+    {
+      activeMembers: 3,
+      pendingInvites: 2,
+      occupiedSeats: 5,
+      maxSeats: 10,
+      availableSeats: 5,
+      percentage: 50,
+    }
   );
 });

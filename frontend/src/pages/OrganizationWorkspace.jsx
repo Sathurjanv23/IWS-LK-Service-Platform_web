@@ -8,29 +8,43 @@ import {
   Mail,
   RefreshCw,
   Save,
+  Settings,
+  Shield,
   Users,
 } from "lucide-react";
 import InviteMemberModal from "../components/organizations/InviteMemberModal";
 import MemberTable from "../components/organizations/MemberTable";
+import OrgAuditLogPanel from "../components/organizations/OrgAuditLogPanel";
 import OrgInvitationsPanel from "../components/organizations/OrgInvitationsPanel";
+import OrganizationSettingsPanel from "../components/organizations/OrganizationSettingsPanel";
 import { useAuth } from "../context/useAuth";
 import { useLanguage } from "../context/useLanguage";
 import {
+  archiveOrganization,
+  exportOrganizationSummary,
+  getOrganizationEntitlements,
+  getOrganizationSettings,
   getOrganizationWorkspace,
   leaveOrganization,
+  listOrganizationAuditLogs,
   listOrganizationInvitations,
   listOrganizationMembers,
+  reactivateOrganization,
   removeOrganizationMember,
+  requestOrganizationDeletion,
   resendOrganizationInvitation,
   revokeOrganizationInvitation,
+  suspendOrganization,
   transferOrganizationOwnership,
   updateOrganizationMemberRole,
   updateOrganizationProfile,
+  updateOrganizationSettings,
 } from "../services/api";
 import {
   ORG_STATUSES,
   ORG_TYPES,
   TENANT_ROLES,
+  evaluateOrganizationLifecycleActions,
 } from "../utils/organizationHelpers";
 
 export default function OrganizationWorkspace() {
@@ -44,9 +58,16 @@ export default function OrganizationWorkspace() {
   const [actorMember, setActorMember] = useState(null);
   const [members, setMembers] = useState([]);
   const [invitations, setInvitations] = useState([]);
+  const [settingsData, setSettingsData] = useState(null);
+  const [entitlementsData, setEntitlementsData] = useState(null);
+  const [exportSummary, setExportSummary] = useState(null);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [auditMeta, setAuditMeta] = useState({ page: 1, total_pages: 1, total: 0 });
+  const [auditFilters, setAuditFilters] = useState({ eventType: "", actorUserId: "" });
   const [activeTab, setActiveTab] = useState("members");
   const [busyMemberId, setBusyMemberId] = useState("");
   const [busyInviteId, setBusyInviteId] = useState("");
+  const [busySettingsAction, setBusySettingsAction] = useState("");
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [feedback, setFeedback] = useState({ type: "", message: "" });
@@ -62,16 +83,20 @@ export default function OrganizationWorkspace() {
   const loadWorkspace = useCallback(async () => {
     if (!orgId) return;
     try {
-      const [wsRes, memRes, invRes] = await Promise.all([
+      const [wsRes, memRes, invRes, settingsRes, entRes] = await Promise.all([
         getOrganizationWorkspace(orgId),
         listOrganizationMembers(orgId, { page: 1, page_size: 100 }),
         listOrganizationInvitations(orgId, { page: 1, page_size: 100 }).catch(() => ({ items: [] })),
+        getOrganizationSettings(orgId).catch(() => null),
+        getOrganizationEntitlements(orgId).catch(() => null),
       ]);
       const org = wsRes?.organization || null;
       setOrgData(org);
       setActorMember(wsRes?.membership || null);
       setMembers(Array.isArray(memRes?.items) ? memRes.items : []);
       setInvitations(Array.isArray(invRes?.items) ? invRes.items : []);
+      setSettingsData(settingsRes || wsRes?.settings || null);
+      setEntitlementsData(entRes);
       if (org) {
         setProfileForm({
           displayName: org.display_name || "",
@@ -103,10 +128,77 @@ export default function OrganizationWorkspace() {
     };
   }, [loadWorkspace]);
 
+  const loadAuditLogs = useCallback(
+    async ({ page = 1, eventType = auditFilters.eventType, actorUserId = auditFilters.actorUserId } = {}) => {
+      if (!orgId) return;
+      try {
+        const res = await listOrganizationAuditLogs(orgId, {
+          page,
+          page_size: 20,
+          event_type: eventType.trim() || undefined,
+          actor_user_id: actorUserId.trim() || undefined,
+        });
+        setAuditLogs(Array.isArray(res?.items) ? res.items : []);
+        setAuditMeta(res?.meta || { page, total_pages: 1, total: 0 });
+      } catch (err) {
+        setFeedback({ type: "error", message: err?.message || "Failed loading audit logs" });
+      }
+    },
+    [orgId, auditFilters.eventType, auditFilters.actorUserId]
+  );
+
   const isOrgActive = orgData?.status === ORG_STATUSES.ACTIVE;
   const actorRole = String(actorMember?.role || "").toLowerCase();
   const canEditOrgProfile =
     isOrgActive && (actorRole === TENANT_ROLES.OWNER || actorRole === TENANT_ROLES.ADMIN);
+  const lifecycleActions = evaluateOrganizationLifecycleActions({
+    organizationStatus: orgData?.status || ORG_STATUSES.ACTIVE,
+    actorMember,
+  });
+
+  const handleSaveSettings = async (payload) => {
+    setBusySettingsAction("save-settings");
+    setFeedback({ type: "", message: "" });
+    try {
+      const saved = await updateOrganizationSettings(orgId, payload);
+      setSettingsData(saved);
+      await loadWorkspace();
+      setFeedback({ type: "success", message: "Workspace policy settings saved." });
+    } catch (err) {
+      setFeedback({ type: "error", message: err?.message || "Failed saving workspace settings" });
+    } finally {
+      setBusySettingsAction("");
+    }
+  };
+
+  const handleExportSummary = async () => {
+    setBusySettingsAction("export");
+    setFeedback({ type: "", message: "" });
+    try {
+      const summary = await exportOrganizationSummary(orgId);
+      setExportSummary(summary);
+      setFeedback({ type: "success", message: "Tenant metadata export summary generated." });
+    } catch (err) {
+      setFeedback({ type: "error", message: err?.message || "Failed generating export summary" });
+    } finally {
+      setBusySettingsAction("");
+    }
+  };
+
+  const runLifecycleMutation = async (actionKey, fn, successMessage) => {
+    setBusySettingsAction(actionKey);
+    setFeedback({ type: "", message: "" });
+    try {
+      await fn();
+      await loadWorkspace();
+      await refreshOrganizations();
+      setFeedback({ type: "success", message: successMessage });
+    } catch (err) {
+      setFeedback({ type: "error", message: err?.message || "Lifecycle transition failed" });
+    } finally {
+      setBusySettingsAction("");
+    }
+  };
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
@@ -360,6 +452,37 @@ export default function OrganizationWorkspace() {
             <Building2 className="w-4 h-4" />
             <span>Organization Profile</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("settings")}
+            data-testid="org-tab-settings"
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold transition ${
+              activeTab === "settings"
+                ? "bg-[#0F566B] text-white"
+                : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-100"
+            }`}
+          >
+            <Settings className="w-4 h-4" />
+            <span>{t("orgSettingsTab") || "Settings & Entitlements"}</span>
+          </button>
+          {lifecycleActions.canViewAudit && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("audit");
+                void loadAuditLogs({ page: 1 });
+              }}
+              data-testid="org-tab-audit"
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold transition ${
+                activeTab === "audit"
+                  ? "bg-[#0F566B] text-white"
+                  : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              <Shield className="w-4 h-4" />
+              <span>Audit Logs</span>
+            </button>
+          )}
         </div>
 
         {activeTab === "members" && (
@@ -395,6 +518,67 @@ export default function OrganizationWorkspace() {
               await loadWorkspace();
               setFeedback({ type: "success", message: "Organization invitation issued." });
             }}
+          />
+        )}
+
+        {activeTab === "settings" && (
+          <OrganizationSettingsPanel
+            key={`${orgId}-${settingsData?.version || 0}-${orgData?.status || "active"}`}
+            organization={orgData}
+            actorMember={actorMember}
+            settingsData={settingsData}
+            entitlementsData={entitlementsData}
+            exportSummary={exportSummary}
+            busyAction={busySettingsAction}
+            onSaveSettings={handleSaveSettings}
+            onExportSummary={handleExportSummary}
+            onSuspendOrg={(reason) =>
+              runLifecycleMutation(
+                "suspend",
+                () => suspendOrganization(orgId, reason),
+                "Organization suspended."
+              )
+            }
+            onReactivateOrg={() =>
+              runLifecycleMutation(
+                "reactivate",
+                () => reactivateOrganization(orgId),
+                "Organization reactivated."
+              )
+            }
+            onArchiveOrg={() =>
+              runLifecycleMutation(
+                "archive",
+                () => archiveOrganization(orgId),
+                "Organization archived."
+              )
+            }
+            onRequestDeletion={(days) =>
+              runLifecycleMutation(
+                "delete",
+                () => requestOrganizationDeletion(orgId, days),
+                "Organization scheduled for deletion."
+              )
+            }
+          />
+        )}
+
+        {activeTab === "audit" && lifecycleActions.canViewAudit && (
+          <OrgAuditLogPanel
+            logs={auditLogs}
+            meta={auditMeta}
+            eventFilter={auditFilters.eventType}
+            actorFilter={auditFilters.actorUserId}
+            onFilterChange={(nextFilters) => {
+              setAuditFilters(nextFilters);
+              void loadAuditLogs({
+                page: 1,
+                eventType: nextFilters.eventType,
+                actorUserId: nextFilters.actorUserId,
+              });
+            }}
+            onPageChange={(nextPage) => void loadAuditLogs({ page: nextPage })}
+            onRefresh={() => void loadAuditLogs({ page: auditMeta.page || 1 })}
           />
         )}
 
