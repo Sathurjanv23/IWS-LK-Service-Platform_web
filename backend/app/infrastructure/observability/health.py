@@ -1,5 +1,8 @@
 """Operational health, liveness, readiness, startup, and admin diagnostics endpoints."""
 
+import logging
+from typing import Any
+
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pymongo.database import Database
@@ -24,6 +27,34 @@ from app.shared.errors import AuthorizationError
 from app.utils.auth import get_current_user
 
 _DIAGNOSTICS_POLICY_ENGINE = AuthorizationPolicyEngine()
+logger = logging.getLogger(__name__)
+
+
+def _collect_multi_tenant_diagnostics(db: Database[Any] | None) -> dict[str, Any]:
+    """Return non-sensitive organization, membership, and unscoped resource counts."""
+    if db is None:
+        return {"available": False}
+    unscoped_query: dict[str, Any] = {
+        "$or": [{"organization_id": {"$exists": False}}, {"organization_id": None}]
+    }
+    try:
+        return {
+            "available": True,
+            "total_organizations": int(db["organizations"].count_documents({})),
+            "active_organizations": int(db["organizations"].count_documents({"status": "active"})),
+            "active_memberships": int(
+                db["organization_members"].count_documents({"status": "active"})
+            ),
+            "orphan_summary": {
+                "unscoped_tasks": int(db["tasks"].count_documents(unscoped_query)),
+                "unscoped_applications": int(db["applications"].count_documents(unscoped_query)),
+                "unscoped_private_files": int(db["files"].count_documents(unscoped_query)),
+            },
+        }
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Failed collecting multi-tenant diagnostics summary: %s", exc)
+        return {"available": False}
+
 
 health_router = APIRouter(tags=["Health"])
 
@@ -109,4 +140,5 @@ def diagnostics(
         "status": "ok",
         "database_reachable": bool(mgr and mgr.ping()),
         "config": cfg.redacted_summary() if cfg else {},
+        "multi_tenant": _collect_multi_tenant_diagnostics(active_db),
     }

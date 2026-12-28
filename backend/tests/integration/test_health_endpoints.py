@@ -24,7 +24,19 @@ def test_health_live_ready_and_unready_database_scenarios():
     healthy_app.dependency_overrides[get_current_user] = lambda: {"_id": "a1", "role": "ADMIN"}
     diag = c1.get("/health/diagnostics")
     assert diag.status_code == 200
-    assert diag.json()["config"]["secret_key"] == "***REDACTED***"
+    diag_body = diag.json()
+    assert diag_body["config"]["secret_key"] == "***REDACTED***"
+    assert diag_body["multi_tenant"] == {
+        "available": True,
+        "total_organizations": 0,
+        "active_organizations": 0,
+        "active_memberships": 0,
+        "orphan_summary": {
+            "unscoped_tasks": 0,
+            "unscoped_applications": 0,
+            "unscoped_private_files": 0,
+        },
+    }
 
     class DownClient:
         class admin:
