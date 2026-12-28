@@ -6,8 +6,10 @@ import {
   ORG_STATUSES,
   TENANT_PERMISSIONS,
   TENANT_ROLES,
+  buildAdminOrgSuspendReason,
   buildCreateOrganizationPayload,
   buildInviteIssuePayload,
+  buildOrganizationLookupMap,
   buildOrganizationSettingsPayload,
   buildOrgQueryString,
   buildScrubbedInvitePath,
@@ -27,6 +29,7 @@ import {
   persistStoredWorkspaceOrgId,
   resolveStoredWorkspaceOrgId,
   resolveTenantBadge,
+  validateAdminSupportReason,
 } from "../src/utils/organizationHelpers.js";
 
 test("workspace normalization handles personal mode, active organization mode, and fail-closed tenant RBAC", () => {
@@ -320,4 +323,20 @@ test("organization settings validation, lifecycle actions, and seat utilization 
       percentage: 50,
     }
   );
+});
+
+test("admin oversight support reasons, suspend reasons, and org lookup maps enforce contracts", () => {
+  assert.throws(() => validateAdminSupportReason("short"), /8 and 280/);
+  assert.equal(validateAdminSupportReason("  Investigating ticket 44  "), "Investigating ticket 44");
+
+  assert.throws(() => buildAdminOrgSuspendReason("bad"), /5 and 280/);
+  assert.equal(buildAdminOrgSuspendReason("  Policy breach audit  "), "Policy breach audit");
+
+  const lookup = buildOrganizationLookupMap([
+    { organization: { organization_id: "org_a", display_name: "Alpha Corp" }, membership: { role: "owner" } },
+    { organization_id: "org_b", display_name: "Beta Studio" },
+  ]);
+  assert.equal(lookup.org_a.display_name, "Alpha Corp");
+  assert.equal(lookup.org_b.display_name, "Beta Studio");
+  assert.deepEqual(buildOrganizationLookupMap(null), {});
 });

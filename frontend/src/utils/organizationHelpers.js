@@ -529,5 +529,34 @@ export function computeSeatUtilization(seats = null) {
   };
 }
 
+export function buildOrganizationLookupMap(organizations = []) {
+  const map = {};
+  if (!Array.isArray(organizations)) return map;
+  for (const item of organizations) {
+    const org = item?.organization || item;
+    const orgId = String(org?.organization_id || "").trim();
+    if (orgId) {
+      map[orgId] = org;
+    }
+  }
+  return map;
+}
+
+export function validateAdminSupportReason(reason = "") {
+  const cleaned = String(reason || "").trim();
+  if (cleaned.length < 8 || cleaned.length > 280) {
+    throw new Error("Audit support reason must be between 8 and 280 characters");
+  }
+  return cleaned;
+}
+
+export function buildAdminOrgSuspendReason(reason = "") {
+  const cleaned = String(reason || "").trim();
+  if (cleaned.length < 5 || cleaned.length > 280) {
+    throw new Error("Suspension reason must be between 5 and 280 characters");
+  }
+  return cleaned;
+}
+
 
 

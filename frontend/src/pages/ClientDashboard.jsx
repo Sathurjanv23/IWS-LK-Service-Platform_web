@@ -8,12 +8,17 @@ import {
   AlertTriangle,
   UserCheck,
   Star,
+  Building2,
   MapPin,
   ShieldCheck,
   ArrowRight,
 } from "lucide-react";
 import { useLanguage } from "../context/useLanguage";
 import { useAuth } from "../context/useAuth";
+import {
+  buildOrganizationLookupMap,
+  resolveTenantBadge,
+} from "../utils/organizationHelpers";
 import {
   getClientDashboard,
   getClientTasks,
@@ -23,7 +28,9 @@ import {
 export default function ClientDashboard() {
   const navigate = useNavigate();
   const { t } = useLanguage();
-  const { user } = useAuth();
+  const { user, workspace } = useAuth();
+  const activeOrg = workspace?.mode === "organization" ? workspace?.activeOrganization : null;
+  const orgLookupMap = buildOrganizationLookupMap(workspace?.organizations);
 
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({
@@ -104,6 +111,12 @@ export default function ClientDashboard() {
               <span className="text-xs bg-blue-50 text-[#1F6E8C] font-bold px-3 py-1 rounded-full border border-blue-100">
                 {t("client")}
               </span>
+              {activeOrg && (
+                <span className="inline-flex items-center gap-1 text-xs bg-sky-50 text-[#0F566B] font-bold px-3 py-1 rounded-full border border-sky-200">
+                  <Building2 className="w-3.5 h-3.5" />
+                  <span>{activeOrg.display_name}</span>
+                </span>
+              )}
               <span className="text-xs text-slate-400">• Sri Lanka Local Services</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">
@@ -191,7 +204,9 @@ export default function ClientDashboard() {
               </div>
             ) : (
               <div className="space-y-3">
-                {tasks.slice(0, 5).map((task) => (
+                {tasks.slice(0, 5).map((task) => {
+                  const tenantBadge = resolveTenantBadge(task, orgLookupMap);
+                  return (
                   <div
                     key={task.id}
                     onClick={() => navigate("/my-jobs")}
@@ -206,6 +221,12 @@ export default function ClientDashboard() {
                           <span className="bg-white px-2 py-0.5 rounded border border-slate-200 font-medium">
                             {task.category}
                           </span>
+                          {tenantBadge.isOrganization && (
+                            <span className="inline-flex items-center gap-1 bg-sky-50 text-[#0F566B] px-2 py-0.5 rounded border border-sky-200 font-bold text-[10px]">
+                              <Building2 className="w-3 h-3" />
+                              <span>{tenantBadge.label}</span>
+                            </span>
+                          )}
                           <span className="flex items-center gap-1">
                             <MapPin className="w-3 h-3" />
                             {task.location || task.district || "Sri Lanka"}
@@ -222,7 +243,8 @@ export default function ClientDashboard() {
                       </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
