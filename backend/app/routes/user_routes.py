@@ -10,6 +10,12 @@ from app.database import applications_collection, tasks_collection, users_collec
 from app.routes.auth_routes import perform_change_password
 from app.schemas.user_schema import ChangePasswordSchema, UpdateProfileSchema
 from app.bootstrap.authz_providers import get_policy_principal, require_permission
+from app.bootstrap.org_providers import (
+    authorize_scoped_record_access,
+    get_optional_tenant_context,
+    get_org_db,
+    resolve_collection_org_db,
+)
 from app.modules.authorization import (
     ROLE_CATALOG,
     Permission,
@@ -18,9 +24,12 @@ from app.modules.authorization import (
     ResourceType,
     effective_roles_for_principal,
 )
+from app.modules.authorization.scope import TenantContext
+from app.modules.organizations.scoping import apply_scoped_resource_filter, apply_task_tenant_filter
 from app.utils.auth import get_current_user
 from app.utils.helpers import serialize_task, serialize_user
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pymongo.database import Database
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/user", tags=["User Profile"])
@@ -231,17 +240,31 @@ def change_password(
 @router.get("/assigned-jobs")
 def get_assigned_jobs(
     current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     _decision: PolicyDecision = Depends(
         require_permission(
             Permission.WORKER_DASHBOARD_READ,
             resource_type=ResourceType.WORKER_DASHBOARD,
         )
     ),
-    page: int = 1,
-    limit: int = 20,
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=100),
 ):
     worker_id = str(current_user["_id"])
-    query = {"assigned_worker_id": worker_id}
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    query: dict = {"assigned_worker_id": worker_id}
+    if tenant_ctx.verified_by_server and tenant_ctx.organization_id:
+        authorize_scoped_record_access(
+            auth_db=scoped_db,
+            principal=principal,
+            tenant_ctx=tenant_ctx,
+            record_org_id=tenant_ctx.organization_id,
+            tenant_permission=Permission.ORGANIZATION_READ,
+            allow_non_active_org=True,
+        )
+        query = apply_task_tenant_filter(query, organization_id=tenant_ctx.organization_id)
     skip = (page - 1) * limit
     total = tasks_collection.count_documents(query)
     jobs = [
@@ -254,6 +277,9 @@ def get_assigned_jobs(
 @router.get("/dashboard/worker")
 def worker_dashboard(
     current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     _decision: PolicyDecision = Depends(
         require_permission(
             Permission.WORKER_DASHBOARD_READ,
@@ -262,16 +288,38 @@ def worker_dashboard(
     ),
 ):
     worker_id = str(current_user["_id"])
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    if tenant_ctx.verified_by_server and tenant_ctx.organization_id:
+        authorize_scoped_record_access(
+            auth_db=scoped_db,
+            principal=principal,
+            tenant_ctx=tenant_ctx,
+            record_org_id=tenant_ctx.organization_id,
+            tenant_permission=Permission.ORGANIZATION_READ,
+            allow_non_active_org=True,
+        )
+        avail_q = apply_task_tenant_filter({"status": "OPEN"}, organization_id=tenant_ctx.organization_id)
+        applied_q = apply_scoped_resource_filter({"worker_id": worker_id}, organization_id=tenant_ctx.organization_id)
+        assigned_q = apply_task_tenant_filter(
+            {"assigned_worker_id": worker_id, "status": "ASSIGNED"},
+            organization_id=tenant_ctx.organization_id,
+        )
+        completed_q = apply_task_tenant_filter(
+            {"assigned_worker_id": worker_id, "status": "COMPLETED"},
+            organization_id=tenant_ctx.organization_id,
+        )
+    else:
+        avail_q = apply_task_tenant_filter({"status": "OPEN"}, organization_id=None, include_public_org_tasks=True)
+        applied_q = {"worker_id": worker_id}
+        assigned_q = {"assigned_worker_id": worker_id, "status": "ASSIGNED"}
+        completed_q = {"assigned_worker_id": worker_id, "status": "COMPLETED"}
+
     return {
         "stats": {
-            "availableJobs": tasks_collection.count_documents({"status": "OPEN"}),
-            "appliedJobs": applications_collection.count_documents({"worker_id": worker_id}),
-            "assignedJobs": tasks_collection.count_documents({
-                "assigned_worker_id": worker_id, "status": "ASSIGNED"
-            }),
-            "completedJobs": tasks_collection.count_documents({
-                "assigned_worker_id": worker_id, "status": "COMPLETED"
-            }),
+            "availableJobs": tasks_collection.count_documents(avail_q),
+            "appliedJobs": applications_collection.count_documents(applied_q),
+            "assignedJobs": tasks_collection.count_documents(assigned_q),
+            "completedJobs": tasks_collection.count_documents(completed_q),
             "averageRating": current_user.get("average_rating", 0.0),
             "reviewCount": current_user.get("review_count", 0),
         }
@@ -282,6 +330,8 @@ def worker_dashboard(
 def client_dashboard(
     current_user: dict = Depends(get_current_user),
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     _decision: PolicyDecision = Depends(
         require_permission(
             Permission.CLIENT_DASHBOARD_READ,
@@ -295,7 +345,23 @@ def client_dashboard(
         for r in effective_roles_for_principal(principal)
         if r in ROLE_CATALOG
     )
-    query = {} if is_admin_actor else {"client_id": client_id}
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    if tenant_ctx.verified_by_server and tenant_ctx.organization_id:
+        authorize_scoped_record_access(
+            auth_db=scoped_db,
+            principal=principal,
+            tenant_ctx=tenant_ctx,
+            record_org_id=tenant_ctx.organization_id,
+            tenant_permission=Permission.ORGANIZATION_READ,
+            allow_non_active_org=True,
+        )
+        query = apply_task_tenant_filter({}, organization_id=tenant_ctx.organization_id)
+        pending_q = apply_scoped_resource_filter({"status": "APPLIED"}, organization_id=tenant_ctx.organization_id)
+    else:
+        query = {} if is_admin_actor else {"client_id": client_id}
+        query = apply_task_tenant_filter(query, organization_id=None)
+        pending_q = {"status": "APPLIED"} if is_admin_actor else {"client_id": client_id, "status": "APPLIED"}
+        pending_q = apply_scoped_resource_filter(pending_q, organization_id=None)
 
     return {
         "stats": {
@@ -304,8 +370,6 @@ def client_dashboard(
             "assignedTasks": tasks_collection.count_documents({**query, "status": "ASSIGNED"}),
             "workerCompletedTasks": tasks_collection.count_documents({**query, "status": "WORKER_COMPLETED"}),
             "completedTasks": tasks_collection.count_documents({**query, "status": "COMPLETED"}),
-            "pendingApplications": applications_collection.count_documents(
-                {"client_id": client_id, "status": "APPLIED"} if not is_admin_actor else {"status": "APPLIED"}
-            ),
+            "pendingApplications": applications_collection.count_documents(pending_q),
         }
     }

@@ -1,6 +1,6 @@
 """Pydantic schemas for Task-related requests and responses."""
 
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, field_validator
 
 
@@ -14,6 +14,7 @@ class TaskCreateSchema(BaseModel):
     address: Optional[str] = ""
     contact_number: Optional[str] = ""
     urgency: Optional[str] = "MEDIUM"
+    visibility: Optional[Literal["organization_only", "marketplace_public"]] = None
 
     @field_validator("title")
     @classmethod
