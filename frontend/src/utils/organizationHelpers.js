@@ -336,3 +336,65 @@ export function buildCreateOrganizationPayload(form = {}) {
   };
 }
 
+export function countActiveOwners(members = []) {
+  return (Array.isArray(members) ? members : []).filter(
+    (m) => String(m?.status || "").toLowerCase() === "active" && String(m?.role || "").toLowerCase() === TENANT_ROLES.OWNER
+  ).length;
+}
+
+export function canLeaveOrganization(members = [], actorMember = null) {
+  if (!actorMember || String(actorMember.status || "").toLowerCase() !== "active") {
+    return { allowed: false, reason: "inactive_membership" };
+  }
+  const role = String(actorMember.role || "").toLowerCase();
+  if (role === TENANT_ROLES.OWNER && countActiveOwners(members) <= 1) {
+    return { allowed: false, reason: "last_owner_protected" };
+  }
+  return { allowed: true, reason: null };
+}
+
+export function evaluateMemberManagementActions({
+  organizationStatus = ORG_STATUSES.ACTIVE,
+  actorMember = null,
+  targetMember = null,
+  members = [],
+} = {}) {
+  const isActiveOrg = String(organizationStatus || "").toLowerCase() === ORG_STATUSES.ACTIVE;
+  if (!isActiveOrg || !actorMember || !targetMember) {
+    return {
+      canEditRole: false,
+      canRemove: false,
+      canTransferOwnership: false,
+    };
+  }
+  const actorRole = String(actorMember.role || "").toLowerCase();
+  const targetRole = String(targetMember.role || "").toLowerCase();
+  const targetActive = String(targetMember.status || "").toLowerCase() === "active";
+  const isSelf = String(actorMember.member_id || "") === String(targetMember.member_id || "");
+  const isAdminOrOwner = actorRole === TENANT_ROLES.OWNER || actorRole === TENANT_ROLES.ADMIN;
+  const activeOwners = countActiveOwners(members);
+  const targetIsSoleOwner = targetRole === TENANT_ROLES.OWNER && activeOwners <= 1;
+
+  const canEditRole =
+    isAdminOrOwner &&
+    targetActive &&
+    !targetIsSoleOwner &&
+    (actorRole === TENANT_ROLES.OWNER || targetRole !== TENANT_ROLES.OWNER);
+
+  const canRemove =
+    isAdminOrOwner &&
+    targetActive &&
+    !isSelf &&
+    !targetIsSoleOwner &&
+    (actorRole === TENANT_ROLES.OWNER || targetRole !== TENANT_ROLES.OWNER);
+
+  const canTransferOwnership =
+    actorRole === TENANT_ROLES.OWNER &&
+    targetActive &&
+    !isSelf &&
+    targetRole !== TENANT_ROLES.OWNER;
+
+  return { canEditRole, canRemove, canTransferOwnership };
+}
+
+

@@ -169,7 +169,8 @@
 | `028` | `feat/006-028-platform-admin-tenant-oversight` | `7dff28c` | `400de0a` | `#236` | `6/6 PASS` (`52255738169`, `52255738299`, `52255738303`) | Platform admin org oversight list, audited `X-Support-Reason` inspection & suspend/reactivate routes + tests |
 | `029` | `feat/006-029-tenant-isolation-security-suite` | `400de0a` | `bf12980` | `#237` | `6/6 PASS` (`52256913423`, `52256913471`, `52256913376`) | Comprehensive multi-tenant BOLA, spoofing, lifecycle & concurrency isolation security matrix tests |
 | `030` | `feat/006-030-frontend-org-helpers-and-i18n` | `bf12980` | `d6de2be` | `#238` | `6/6 PASS` (`52258408387`, `52258408313`, `52258408401`) | Frontend `organizationHelpers.js`, `X-Organization-Id` HTTP client propagation, `api.js` org client, `AuthContext` workspace state & EN/TA/SI i18n |
-| `031` | `feat/006-031-frontend-tenant-switcher-and-org-list` | `d6de2be` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `OrganizationSwitcher.jsx`, `Organizations.jsx` directory/creation UI, `/organizations` route & switcher Navbar integration + tests |
+| `031` | `feat/006-031-frontend-tenant-switcher-and-org-list` | `d6de2be` | `9d3a4c3` | `#239` | `6/6 PASS` (`52259427947`, `52259427877`, `52259427888`) | `OrganizationSwitcher.jsx`, `Organizations.jsx` directory/creation UI, `/organizations` route & switcher Navbar integration + tests |
+| `032` | `feat/006-032-frontend-org-workspace-and-members` | `9d3a4c3` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `OrganizationWorkspace.jsx`, `MemberTable.jsx` (role updates, owner transfer, removal & last-owner leave guardrails) + tests |
 
 ---
 
