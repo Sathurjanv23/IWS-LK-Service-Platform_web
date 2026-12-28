@@ -1,6 +1,6 @@
 # 10 | Master feature roadmap
 
-**Status:** Updated with verified FEAT-004 completion (`PR #98–#172` + Task `064` closure PR).
+**Status:** Updated with verified FEAT-006 completion (`PR #205–#244` merged in `main` @ `fffa1f8`; `PR #245` `6/6` green + Task `038` closure PR).
 
 ## Delivery sequence
 Validated against existing FastAPI/React/MongoDB modular monolith. Cross-cutting security, privacy, testing, accessibility and observability start immediately. Dependencies and readiness gates take precedence over numbering.
@@ -9,9 +9,9 @@ Validated against existing FastAPI/React/MongoDB modular monolith. Cross-cutting
 | FEAT-001 | Repository audit & gap analysis | **MERGED** (`fa676a1` / `3860d02`): Baseline, SEC-001–004, CI green |
 | FEAT-002 | Enterprise architecture foundation | **MERGED** (`bd0b483` / `01f7558`): Clean Architecture monolith, `/api/v1`, DI, logging, Docker, AST tests |
 | FEAT-003 | CI/CD & DevSecOps foundation | **MERGED** (`f789078` / `462fca1`): Modular CI/Security/Container/Release workflows, Gitleaks/Bandit/SCA/Trivy/SBOM/ZAP/Playwright E2E gates |
-| FEAT-004 | Identity & authentication | **COMPLETE — PENDING FINAL MANUAL MERGES** (`PR #98–#155` & `#164–#171` merged in `f074c81`; `PR #172` `7f18de2` `6/6` green + Task `064` closure PR): `PyJWT[crypto]`, `15m` access + stateful `auth_sessions` refresh rotation, `Argon2id` + CAS rehash (`SEC-005`), `HttpOnly` cookies + `iws_csrf`, OIDC PKCE + `?oauth_code=`, AES-GCM TOTP + recovery + WebAuthn passkeys, lockouts, audit logs, React `AuthContext` & Playwright E2E (`7 passed`) |
-| FEAT-005 | Authorization & permissions | Scoped RBAC and negative security tests |
-| FEAT-006 | Multi-tenant organization foundation | Isolation, memberships, tenant lifecycle |
+| FEAT-004 | Identity & authentication | **MERGED** (`c5db319`): `PyJWT[crypto]`, `15m` access + stateful `auth_sessions` rotation, `Argon2id` (`SEC-005`), `HttpOnly` cookies + CSRF, OIDC PKCE, AES-GCM TOTP + recovery + WebAuthn passkeys, lockouts, audit logs, React `AuthContext` |
+| FEAT-005 | Authorization & permissions | **MERGED** (`PR #174–#204`, `598249e`): Centralized `AuthorizationPolicyEngine`, `BUSINESS` client parity, `admin_role` sub-role least privilege, IDOR remediation, OpenAPI/AST route policy gate & `AdminAuthorizationPanel` |
+| FEAT-006 | Multi-tenant organization foundation | **COMPLETE — PENDING FINAL MANUAL MERGES** (`PR #205–#244` merged in `fffa1f8`; `PR #245` `1f81a4d` `6/6` green + Task `038` closure PR): `organizations/`, Mongo tenant indexes & repositories, HMAC invites + SMTP adapter, `MongoTenantProofProvider` fail-closed `TenantContext`, scoped tasks/apps/private files, `/admin/organizations*`, React switcher/workspace/members/invites/settings/audit/oversight UI, `388` CI pytest (`87.23%` cov) & `13/13` Playwright E2E |
 | FEAT-007 | Worker profile & verification | Skills, evidence, review workflow |
 | FEAT-008 | Service catalog & marketplace | Search, category, location, visibility |
 | FEAT-009 | Job & application management | State machine, eligibility, selection |
