@@ -3,6 +3,7 @@ import {
   ShieldCheck,
   Users,
   Briefcase,
+  Building2,
   FileText,
   Activity,
   UserPlus,
@@ -15,6 +16,7 @@ import {
 import { useLanguage } from "../context/useLanguage";
 import { useAuth } from "../context/useAuth";
 import AdminAuthorizationPanel from "../components/admin/AdminAuthorizationPanel";
+import AdminOrganizationsPanel from "../components/admin/AdminOrganizationsPanel";
 import PermissionGate from "../components/auth/PermissionGate";
 import {
   PERMISSIONS,
@@ -45,6 +47,9 @@ export default function AdminDashboard() {
     PERMISSIONS.ADMIN_ACCOUNT_ACTIVATE,
   ]);
   const canViewGovernance = canAccessAuthzGovernancePanel(permissionSnapshot);
+  const canListOrganizations = can(PERMISSIONS.ORGANIZATION_LIST);
+  const canSuspendOrganizations = can(PERMISSIONS.ORGANIZATION_SUSPEND);
+  const canActivateOrganizations = can(PERMISSIONS.ORGANIZATION_ACTIVATE);
 
   const [activeTab, setActiveTab] = useState("overview");
   const [loading, setLoading] = useState(true);
@@ -196,6 +201,9 @@ export default function AdminDashboard() {
       : []),
     ...(canViewGovernance
       ? [{ id: "authz", label: t("navAuthzGovernance") || "Access Governance", icon: <Shield className="w-4 h-4" /> }]
+      : []),
+    ...(canListOrganizations
+      ? [{ id: "organizations", label: "Organizations", icon: <Building2 className="w-4 h-4" /> }]
       : []),
   ];
 
@@ -495,6 +503,13 @@ export default function AdminDashboard() {
             users={users}
             admins={admins}
             onPolicyChanged={() => fetchData({ silent: true })}
+          />
+        )}
+
+        {activeTab === "organizations" && canListOrganizations && (
+          <AdminOrganizationsPanel
+            canSuspendOrgs={canSuspendOrganizations}
+            canActivateOrgs={canActivateOrganizations}
           />
         )}
 

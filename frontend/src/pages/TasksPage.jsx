@@ -15,10 +15,16 @@ import {
   Users,
   LayoutGrid,
   List,
+  Building2,
   Eye,
 } from "lucide-react";
 import { getAvailableTasks, applyForTask } from "../services/api";
+import { useAuth } from "../context/useAuth";
 import { useLanguage } from "../context/useLanguage";
+import {
+  buildOrganizationLookupMap,
+  resolveTenantBadge,
+} from "../utils/organizationHelpers";
 
 const SRI_LANKA_DISTRICTS = [
   "Colombo", "Gampaha", "Kalutara", "Kandy", "Matale", "Nuwara Eliya",
@@ -35,7 +41,9 @@ const CATEGORIES = [
 ];
 
 export default function TasksPage() {
+  const { workspace } = useAuth();
   const { t } = useLanguage();
+  const orgLookupMap = buildOrganizationLookupMap(workspace?.organizations);
 
   // Filter & Search State
   const [search, setSearch] = useState("");
@@ -488,6 +496,7 @@ export default function TasksPage() {
               <div className={viewMode === "grid" ? "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" : "space-y-4"}>
                 {tasks.map((task) => {
                   const matchScore = task.aiMatchPercentage || 85;
+                  const tenantBadge = resolveTenantBadge(task, orgLookupMap);
 
                   return (
                     <div
@@ -497,9 +506,17 @@ export default function TasksPage() {
                       <div className="space-y-3">
                         {/* CATEGORY & URGENCY PILL */}
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-bold bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-lg">
-                            {task.category}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] font-bold bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-lg">
+                              {task.category}
+                            </span>
+                            {tenantBadge.isOrganization && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-sky-50 text-[#0F566B] px-2 py-0.5 rounded-lg border border-sky-200">
+                                <Building2 className="w-3 h-3" />
+                                <span>{tenantBadge.label}</span>
+                              </span>
+                            )}
+                          </div>
                           <UrgencyBadge urgency={task.urgency} />
                         </div>
 
