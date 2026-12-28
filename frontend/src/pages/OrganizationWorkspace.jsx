@@ -5,18 +5,24 @@ import {
   ArrowLeft,
   Building2,
   CheckCircle2,
+  Mail,
   RefreshCw,
   Save,
   Users,
 } from "lucide-react";
+import InviteMemberModal from "../components/organizations/InviteMemberModal";
 import MemberTable from "../components/organizations/MemberTable";
+import OrgInvitationsPanel from "../components/organizations/OrgInvitationsPanel";
 import { useAuth } from "../context/useAuth";
 import { useLanguage } from "../context/useLanguage";
 import {
   getOrganizationWorkspace,
   leaveOrganization,
+  listOrganizationInvitations,
   listOrganizationMembers,
   removeOrganizationMember,
+  resendOrganizationInvitation,
+  revokeOrganizationInvitation,
   transferOrganizationOwnership,
   updateOrganizationMemberRole,
   updateOrganizationProfile,
@@ -37,8 +43,11 @@ export default function OrganizationWorkspace() {
   const [orgData, setOrgData] = useState(null);
   const [actorMember, setActorMember] = useState(null);
   const [members, setMembers] = useState([]);
+  const [invitations, setInvitations] = useState([]);
   const [activeTab, setActiveTab] = useState("members");
   const [busyMemberId, setBusyMemberId] = useState("");
+  const [busyInviteId, setBusyInviteId] = useState("");
+  const [showInviteModal, setShowInviteModal] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [feedback, setFeedback] = useState({ type: "", message: "" });
 
@@ -53,14 +62,16 @@ export default function OrganizationWorkspace() {
   const loadWorkspace = useCallback(async () => {
     if (!orgId) return;
     try {
-      const [wsRes, memRes] = await Promise.all([
+      const [wsRes, memRes, invRes] = await Promise.all([
         getOrganizationWorkspace(orgId),
         listOrganizationMembers(orgId, { page: 1, page_size: 100 }),
+        listOrganizationInvitations(orgId, { page: 1, page_size: 100 }).catch(() => ({ items: [] })),
       ]);
       const org = wsRes?.organization || null;
       setOrgData(org);
       setActorMember(wsRes?.membership || null);
       setMembers(Array.isArray(memRes?.items) ? memRes.items : []);
+      setInvitations(Array.isArray(invRes?.items) ? invRes.items : []);
       if (org) {
         setProfileForm({
           displayName: org.display_name || "",
@@ -191,6 +202,35 @@ export default function OrganizationWorkspace() {
     }
   };
 
+  const handleResendInvite = async (inv) => {
+    setBusyInviteId(inv.invite_id);
+    setFeedback({ type: "", message: "" });
+    try {
+      await resendOrganizationInvitation(orgId, inv.invite_id);
+      await loadWorkspace();
+      setFeedback({ type: "success", message: `Invitation resent to ${inv.invited_email}.` });
+    } catch (err) {
+      setFeedback({ type: "error", message: err?.message || "Failed to resend invitation" });
+    } finally {
+      setBusyInviteId("");
+    }
+  };
+
+  const handleRevokeInvite = async (inv) => {
+    if (!window.confirm(`Revoke invitation for ${inv.invited_email}?`)) return;
+    setBusyInviteId(inv.invite_id);
+    setFeedback({ type: "", message: "" });
+    try {
+      await revokeOrganizationInvitation(orgId, inv.invite_id);
+      await loadWorkspace();
+      setFeedback({ type: "success", message: `Revoked invitation for ${inv.invited_email}.` });
+    } catch (err) {
+      setFeedback({ type: "error", message: err?.message || "Failed to revoke invitation" });
+    } finally {
+      setBusyInviteId("");
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex h-[calc(100vh-72px)] items-center justify-center bg-slate-50">
@@ -297,6 +337,19 @@ export default function OrganizationWorkspace() {
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab("invitations")}
+            data-testid="org-tab-invitations"
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold transition ${
+              activeTab === "invitations"
+                ? "bg-[#0F566B] text-white"
+                : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-100"
+            }`}
+          >
+            <Mail className="w-4 h-4" />
+            <span>{t("orgInvitesTab") || "Invitations"}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab("profile")}
             className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold transition ${
               activeTab === "profile"
@@ -319,6 +372,29 @@ export default function OrganizationWorkspace() {
             onRemoveMember={handleRemoveMember}
             onTransferOwnership={handleTransferOwnership}
             onLeaveOrganization={handleLeave}
+          />
+        )}
+
+        {activeTab === "invitations" && (
+          <OrgInvitationsPanel
+            invitations={invitations}
+            actorMember={actorMember}
+            organizationStatus={orgData?.status || "active"}
+            busyInviteId={busyInviteId}
+            onOpenInviteModal={() => setShowInviteModal(true)}
+            onResendInvite={handleResendInvite}
+            onRevokeInvite={handleRevokeInvite}
+          />
+        )}
+
+        {showInviteModal && (
+          <InviteMemberModal
+            organizationId={orgId}
+            onClose={() => setShowInviteModal(false)}
+            onInvited={async () => {
+              await loadWorkspace();
+              setFeedback({ type: "success", message: "Organization invitation issued." });
+            }}
           />
         )}
 

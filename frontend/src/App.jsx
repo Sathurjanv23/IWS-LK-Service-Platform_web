@@ -17,6 +17,7 @@ import VerifyOtp from "./pages/VerifyOtp";
 import EmergencyHelp from "./pages/EmergencyHelp";
 import AdminLogin from "./pages/AdminLogin";
 import AdminAcceptInvite from "./pages/AdminAcceptInvite";
+import AcceptOrganizationInvite from "./pages/AcceptOrganizationInvite";
 import Forbidden from "./pages/Forbidden";
 import Organizations from "./pages/Organizations";
 import OrganizationWorkspace from "./pages/OrganizationWorkspace";
@@ -334,6 +335,18 @@ export default function App() {
               requiredPermission={PERMISSIONS.ORGANIZATION_LIST}
             >
               <OrganizationWorkspace />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/accept-org-invite"
+          element={
+            <ProtectedRoute
+              allowedRoles={["CLIENT", "WORKER", "ADMIN"]}
+              requiredPermission={PERMISSIONS.ORGANIZATION_LIST}
+            >
+              <AcceptOrganizationInvite />
             </ProtectedRoute>
           }
         />

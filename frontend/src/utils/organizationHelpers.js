@@ -397,4 +397,48 @@ export function evaluateMemberManagementActions({
   return { canEditRole, canRemove, canTransferOwnership };
 }
 
+export function buildInviteIssuePayload(form = {}) {
+  const email = String(form.invitedEmail || "").trim().toLowerCase();
+  if (!email || !email.includes("@") || email.includes(" ")) {
+    throw new Error("A valid email address is required");
+  }
+  const role = String(form.role || TENANT_ROLES.MEMBER).trim().toLowerCase();
+  if (![TENANT_ROLES.ADMIN, TENANT_ROLES.MEMBER, TENANT_ROLES.VIEWER].includes(role)) {
+    throw new Error("Invitations can only assign admin, member, or viewer roles");
+  }
+  const ttlHours = form.ttlHours !== undefined && form.ttlHours !== null && String(form.ttlHours).trim() !== ""
+    ? Number(form.ttlHours)
+    : null;
+  if (ttlHours !== null && (!Number.isInteger(ttlHours) || ttlHours < 1 || ttlHours > 720)) {
+    throw new Error("Invitation expiry hours must be an integer between 1 and 720");
+  }
+  return {
+    invited_email: email,
+    role,
+    ttl_hours: ttlHours,
+  };
+}
+
+export function evaluateInvitationRowActions({
+  organizationStatus = ORG_STATUSES.ACTIVE,
+  actorMember = null,
+  invitation = null,
+} = {}) {
+  const actorRole = String(actorMember?.role || "").toLowerCase();
+  const isAdminOrOwner = actorRole === TENANT_ROLES.OWNER || actorRole === TENANT_ROLES.ADMIN;
+  const isActiveOrg = String(organizationStatus || "").toLowerCase() === ORG_STATUSES.ACTIVE;
+  const isPending = String(invitation?.status || "").toLowerCase() === "pending";
+  const resendsRemaining = Math.max(
+    0,
+    Number(invitation?.max_resends || 0) - Number(invitation?.resend_count || 0)
+  );
+  return {
+    canIssue: isAdminOrOwner && isActiveOrg,
+    canResend: isAdminOrOwner && isActiveOrg && isPending && resendsRemaining > 0,
+    canRevoke: isAdminOrOwner && isPending,
+    resendsRemaining,
+  };
+}
+
+
 
