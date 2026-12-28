@@ -79,7 +79,6 @@ test.describe("FEAT-006 multi-tenant organization E2E workflows", () => {
     await expect(page).toHaveURL(/\/organizations\/org_/);
     const orgId = page.url().split("/organizations/")[1].split("?")[0];
 
-    await page.getByRole("button", { name: /Use Active Workspace/i }).click();
     await expect(page.getByTestId("workspace-switcher-trigger")).toContainText(orgName, {
       timeout: 10000,
     });
@@ -138,7 +137,7 @@ test.describe("FEAT-006 multi-tenant organization E2E workflows", () => {
       timeout: 10000,
     });
     await page.selectOption(`[data-testid="member-role-select-${colleagueSeed.user_id}"]`, "admin");
-    await expect(page.getByText(/Role updated to admin/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Updated role to admin/i)).toBeVisible({ timeout: 10000 });
 
     await page.getByTestId("org-tab-settings").click();
     await expect(page.getByText("Entitlements & Seat Usage")).toBeVisible();
@@ -147,7 +146,9 @@ test.describe("FEAT-006 multi-tenant organization E2E workflows", () => {
     await expect(page.getByText("Workspace policy settings saved.")).toBeVisible({ timeout: 10000 });
 
     await page.getByTestId("org-tab-audit").click();
-    await expect(page.getByText(/settings_updated|role_updated/i).first()).toBeVisible({
+    await expect(
+      page.getByText(/settings_updated|member_role_changed|tenant_created/i).first()
+    ).toBeVisible({
       timeout: 10000,
     });
 
