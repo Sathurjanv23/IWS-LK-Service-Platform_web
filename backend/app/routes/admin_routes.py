@@ -4,13 +4,18 @@ All endpoints require ADMIN role.
 """
 
 import logging
+import uuid
 from datetime import datetime, timezone
 
+from app.api.standards import PaginationMeta
 from app.bootstrap.authz_providers import (
     get_policy_principal,
     require_any_permission,
     require_permission,
 )
+from app.bootstrap.org_providers import get_org_db, resolve_collection_org_db
+from app.bootstrap.providers import get_settings
+from app.core.settings import EnterpriseSettings
 from app.database import (
     applications_collection,
     audit_collection,
@@ -22,8 +27,19 @@ from app.infrastructure.database.repositories.authz_grant_repository import (
     MongoPolicyVersionRepository,
     MongoRoleGrantRepository,
 )
+from app.infrastructure.database.repositories.org_audit_repository import (
+    MongoOrgAuditRepository,
+    MongoScopedResourceStatsRepository,
+)
+from app.infrastructure.database.repositories.org_invitation_repository import MongoInvitationRepository
+from app.infrastructure.database.repositories.org_membership_repository import MongoMembershipRepository
+from app.infrastructure.database.repositories.org_repository import (
+    MongoOrganizationRepository,
+    MongoOrganizationSettingsRepository,
+)
 from app.infrastructure.database.repositories.session_repository import MongoSessionRepository
 from app.infrastructure.database.repositories.user_repository import MongoUserRepository
+from app.infrastructure.observability import get_correlation_id
 from app.infrastructure.security.audit_logger import record_auth_event
 from app.modules.authorization import (
     Permission,
@@ -38,9 +54,24 @@ from app.modules.identity.audit_domain import AuthAuditEventType, AuthAuditOutco
 from app.modules.identity.domain import AccountStatus
 from app.modules.identity.session_domain import SessionRevocationReason
 from app.modules.identity.session_service import SessionRevocationService
+from app.modules.organizations.audit import OrgAuditEvent, OrgAuditEventType
+from app.modules.organizations.domain import OrganizationStatus
+from app.modules.organizations.entitlements import OrganizationSettings
+from app.modules.organizations.lifecycle_service import OrganizationLifecycleService
+from app.modules.organizations.repositories import OrganizationListQuery
+from app.schemas.organization_schema import (
+    AdminOrganizationDetailResponse,
+    AdminOrganizationItemResponse,
+    AdminOrganizationListResponse,
+    OrganizationResponse,
+    OrganizationSettingsResponse,
+    OrganizationSuspendRequest,
+)
+from app.shared.errors import NotFoundError, ValidationError
 from app.utils.auth import get_current_user
 from app.utils.helpers import parse_object_id, serialize_application, serialize_task, serialize_user
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from pymongo.database import Database
 
 logger = logging.getLogger(__name__)
 from app.routes.authz_routes import admin_authz_router
@@ -756,4 +787,232 @@ def update_admin_status(
         "message": f"Admin status updated to {new_status}",
         "revoked_sessions": revoked_count,
     }
+
+
+def _admin_org_db(auth_db: Database) -> Database:
+    return resolve_collection_org_db(auth_db, users_collection)
+
+
+def _admin_lifecycle_service(active_db: Database, app_settings: EnterpriseSettings) -> OrganizationLifecycleService:
+    return OrganizationLifecycleService(
+        org_repo=MongoOrganizationRepository(active_db),
+        membership_repo=MongoMembershipRepository(active_db),
+        settings_repo=MongoOrganizationSettingsRepository(active_db),
+        stats_repo=MongoScopedResourceStatsRepository(active_db),
+        audit_repo=MongoOrgAuditRepository(active_db),
+        default_retention_days=app_settings.organizations.deletion_retention_days,
+    )
+
+
+def _record_admin_oversight_log(active_db: Database, admin_id: str, action: str, target: str, detail: str) -> None:
+    active_db["audit_log"].insert_one(
+        {
+            "admin_id": admin_id,
+            "action": action,
+            "target": target,
+            "detail": detail,
+            "created_at": datetime.now(timezone.utc),
+        }
+    )
+
+
+@router.get("/organizations", response_model=AdminOrganizationListResponse)
+def list_platform_organizations(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    org_status: OrganizationStatus | None = Query(default=None, alias="status"),
+    search: str | None = Query(default=None, max_length=80),
+    auth_db: Database = Depends(get_org_db),
+    _dash_perm: PolicyDecision = Depends(
+        require_permission(Permission.ADMIN_DASHBOARD_READ, resource_type=ResourceType.ORGANIZATION)
+    ),
+    _list_perm: PolicyDecision = Depends(
+        require_permission(Permission.ORGANIZATION_LIST, resource_type=ResourceType.ORGANIZATION)
+    ),
+) -> AdminOrganizationListResponse:
+    """List multi-tenant organizations and lifecycle metrics for authorized platform oversight admins."""
+    active_db = _admin_org_db(auth_db)
+    org_repo = MongoOrganizationRepository(active_db)
+    mem_repo = MongoMembershipRepository(active_db)
+    invite_repo = MongoInvitationRepository(active_db)
+    stats_repo = MongoScopedResourceStatsRepository(active_db)
+
+    page_res = org_repo.list_all(
+        OrganizationListQuery(page=page, page_size=page_size, status=org_status, search=search)
+    )
+    items: list[AdminOrganizationItemResponse] = []
+    for org in page_res.items:
+        counts = stats_repo.get_org_usage_counts(org.organization_id)
+        items.append(
+            AdminOrganizationItemResponse(
+                organization=OrganizationResponse.from_entity(org),
+                member_count=mem_repo.count_active_members(org.organization_id),
+                pending_invite_count=invite_repo.count_pending_for_org(org.organization_id),
+                active_tasks_count=counts.get("active_tasks", 0),
+                total_tasks_count=counts.get("total_tasks", 0),
+                storage_files_count=counts.get("storage_files", 0),
+            )
+        )
+    status_counts = org_repo.count_by_status()
+    lifecycle_metrics = {
+        "total": sum(status_counts.values()),
+        "active": status_counts.get(OrganizationStatus.ACTIVE.value, 0),
+        "suspended": status_counts.get(OrganizationStatus.SUSPENDED.value, 0),
+        "archived": status_counts.get(OrganizationStatus.ARCHIVED.value, 0),
+        "deletion_pending": status_counts.get(OrganizationStatus.DELETION_PENDING.value, 0),
+    }
+    return AdminOrganizationListResponse(
+        items=items,
+        meta=PaginationMeta(
+            page=page_res.page,
+            page_size=page_res.page_size,
+            total=page_res.total,
+            total_pages=page_res.total_pages,
+        ),
+        status_counts=status_counts,
+        lifecycle_metrics=lifecycle_metrics,
+    )
+
+
+@router.get("/organizations/{org_id}", response_model=AdminOrganizationDetailResponse)
+def inspect_platform_organization(
+    org_id: str,
+    x_support_reason: str | None = Header(default=None, alias="X-Support-Reason"),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    auth_db: Database = Depends(get_org_db),
+    _dash_perm: PolicyDecision = Depends(
+        require_permission(Permission.ADMIN_DASHBOARD_READ, resource_type=ResourceType.ORGANIZATION)
+    ),
+    _read_perm: PolicyDecision = Depends(
+        require_permission(Permission.ORGANIZATION_READ, resource_type=ResourceType.ORGANIZATION)
+    ),
+) -> AdminOrganizationDetailResponse:
+    """Inspect a tenant workspace for platform support with mandatory reason audit logging."""
+    cleaned_reason = (x_support_reason or "").strip()
+    if len(cleaned_reason) < 8:
+        raise ValidationError(
+            "X-Support-Reason header of at least 8 characters is required for platform support access",
+            code="support_reason_required",
+        )
+
+    active_db = _admin_org_db(auth_db)
+    org_repo = MongoOrganizationRepository(active_db)
+    org = org_repo.get_by_id(org_id)
+    if org is None:
+        raise NotFoundError("Organization not found", code="organization_not_found")
+
+    mem_repo = MongoMembershipRepository(active_db)
+    invite_repo = MongoInvitationRepository(active_db)
+    stats_repo = MongoScopedResourceStatsRepository(active_db)
+    settings_repo = MongoOrganizationSettingsRepository(active_db)
+    audit_repo = MongoOrgAuditRepository(active_db)
+
+    org_settings = settings_repo.get_by_org_id(org.organization_id) or OrganizationSettings(
+        organization_id=org.organization_id,
+        updated_at=org.updated_at,
+    )
+    counts = stats_repo.get_org_usage_counts(org.organization_id)
+    cid_raw = get_correlation_id()
+    cid = None if cid_raw in ("", "-") else cid_raw
+    recorded = audit_repo.append_event(
+        OrgAuditEvent(
+            event_id=f"oae_{uuid.uuid4().hex}",
+            organization_id=org.organization_id,
+            event_type=OrgAuditEventType.SUPPORT_ACCESS_GRANTED,
+            actor_user_id=principal.user_id or "",
+            target_resource_id=org.organization_id,
+            scope_source="platform_admin_oversight",
+            correlation_id=cid,
+            support_reason=cleaned_reason[:240],
+            metadata={"status": org.status.value, "reason_length": len(cleaned_reason)},
+        )
+    )
+    _record_admin_oversight_log(
+        active_db,
+        principal.user_id or "",
+        "ORG_SUPPORT_INSPECT",
+        org.organization_id,
+        f"Support inspection on {org.slug}",
+    )
+
+    return AdminOrganizationDetailResponse(
+        organization=OrganizationResponse.from_entity(org),
+        settings=OrganizationSettingsResponse.from_entity(org_settings),
+        member_count=mem_repo.count_active_members(org.organization_id),
+        pending_invite_count=invite_repo.count_pending_for_org(org.organization_id),
+        active_tasks_count=counts.get("active_tasks", 0),
+        total_tasks_count=counts.get("total_tasks", 0),
+        storage_files_count=counts.get("storage_files", 0),
+        support_reason=recorded.support_reason or cleaned_reason[:240],
+        audit_event_count=audit_repo.count_events_for_org(org.organization_id),
+    )
+
+
+@router.post("/organizations/{org_id}/suspend", response_model=OrganizationResponse)
+def admin_suspend_organization(
+    org_id: str,
+    payload: OrganizationSuspendRequest,
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    auth_db: Database = Depends(get_org_db),
+    app_settings: EnterpriseSettings = Depends(get_settings),
+    _dash_perm: PolicyDecision = Depends(
+        require_permission(Permission.ADMIN_DASHBOARD_READ, resource_type=ResourceType.ORGANIZATION)
+    ),
+    _suspend_perm: PolicyDecision = Depends(
+        require_permission(Permission.ORGANIZATION_SUSPEND, resource_type=ResourceType.ORGANIZATION)
+    ),
+) -> OrganizationResponse:
+    """Platform oversight suspension of an active organization workspace."""
+    active_db = _admin_org_db(auth_db)
+    svc = _admin_lifecycle_service(active_db, app_settings)
+    cid_raw = get_correlation_id()
+    saved = svc.suspend_organization(
+        principal=principal,
+        organization_id=org_id,
+        reason=payload.reason,
+        allow_platform_admin=True,
+        correlation_id=None if cid_raw in ("", "-") else cid_raw,
+    )
+    _record_admin_oversight_log(
+        active_db,
+        principal.user_id or "",
+        "ORG_SUSPEND",
+        saved.organization_id,
+        f"Suspended organization {saved.slug}",
+    )
+    return OrganizationResponse.from_entity(saved)
+
+
+@router.post("/organizations/{org_id}/reactivate", response_model=OrganizationResponse)
+def admin_reactivate_organization(
+    org_id: str,
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    auth_db: Database = Depends(get_org_db),
+    app_settings: EnterpriseSettings = Depends(get_settings),
+    _dash_perm: PolicyDecision = Depends(
+        require_permission(Permission.ADMIN_DASHBOARD_READ, resource_type=ResourceType.ORGANIZATION)
+    ),
+    _activate_perm: PolicyDecision = Depends(
+        require_permission(Permission.ORGANIZATION_ACTIVATE, resource_type=ResourceType.ORGANIZATION)
+    ),
+) -> OrganizationResponse:
+    """Platform oversight reactivation of a suspended or deletion-pending organization."""
+    active_db = _admin_org_db(auth_db)
+    svc = _admin_lifecycle_service(active_db, app_settings)
+    cid_raw = get_correlation_id()
+    saved = svc.reactivate_organization(
+        principal=principal,
+        organization_id=org_id,
+        allow_platform_admin=True,
+        correlation_id=None if cid_raw in ("", "-") else cid_raw,
+    )
+    _record_admin_oversight_log(
+        active_db,
+        principal.user_id or "",
+        "ORG_REACTIVATE",
+        saved.organization_id,
+        f"Reactivated organization {saved.slug}",
+    )
+    return OrganizationResponse.from_entity(saved)
+
 

@@ -165,7 +165,8 @@
 | `024` | `feat/006-024-org-lifecycle-and-audit-routes` | `6740199` | `e881d72` | `#228` | `6/6 PASS` (`52090105495`, `52090105493`, `52090105522`) | Organization suspend/reactivate/archive/deletion-request, non-billing entitlements & redacted audit-logs APIs + tests |
 | `025` | `feat/006-025-org-membership-routes` | `e881d72` | `bf4294a` | `#229` | `6/6 PASS` (`52090812386`, `52090812387`, `52090812398`) | Organization member list, role update, ownership transfer, removal & voluntary leave API routes + tests |
 | `026` | `feat/006-026-org-invitation-routes` | `bf4294a` | `0f06b2b` | `#234` | `6/6 PASS` (`52252562033`, `52252561993`, `52252561881`) | Organization invitation issue, list, resend, revoke & recipient `/mine`, `/accept`, `/reject` routes + tests |
-| `027` | `feat/006-027-tenant-scoped-tasks-and-files` | `0f06b2b` | `PENDING_COMMIT` | `PENDING` | `PENDING` | Optional verified `X-Organization-Id` scoping across `/tasks`, `/client`, `/applications`, `/user` & `/uploads/private` + tests |
+| `027` | `feat/006-027-tenant-scoped-tasks-and-files` | `0f06b2b` | `7dff28c` | `#235` | `6/6 PASS` (`52254682692`, `52254682800`, `52254682681`) | Optional verified `X-Organization-Id` scoping across `/tasks`, `/client`, `/applications`, `/user` & `/uploads/private` + tests |
+| `028` | `feat/006-028-platform-admin-tenant-oversight` | `7dff28c` | `PENDING_COMMIT` | `PENDING` | `PENDING` | Platform admin org oversight list, audited `X-Support-Reason` inspection & suspend/reactivate routes + tests |
 
 ---
 
