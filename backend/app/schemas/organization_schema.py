@@ -472,3 +472,31 @@ class OrganizationInviteAcceptedResponse(BaseModel):
     invitation: OrganizationInviteResponse
     membership: OrganizationMemberResponse
     organization: OrganizationResponse
+
+
+class AdminOrganizationItemResponse(BaseModel):
+    organization: OrganizationResponse
+    member_count: int
+    pending_invite_count: int
+    active_tasks_count: int
+    total_tasks_count: int
+    storage_files_count: int
+
+
+class AdminOrganizationListResponse(BaseModel):
+    items: list[AdminOrganizationItemResponse]
+    meta: PaginationMeta
+    status_counts: dict[str, int]
+    lifecycle_metrics: dict[str, int]
+
+
+class AdminOrganizationDetailResponse(BaseModel):
+    organization: OrganizationResponse
+    settings: OrganizationSettingsResponse
+    member_count: int
+    pending_invite_count: int
+    active_tasks_count: int
+    total_tasks_count: int
+    storage_files_count: int
+    support_reason: str
+    audit_event_count: int
