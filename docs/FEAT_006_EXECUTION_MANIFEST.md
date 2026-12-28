@@ -174,7 +174,8 @@
 | `033` | `feat/006-033-frontend-org-invitations-ui` | `3e0c771` | `c488e0c` | `#241` | `6/6 PASS` (`52261349429`, `52261349434`, `52261349392`) | `InviteMemberModal.jsx`, `OrgInvitationsPanel.jsx`, `/accept-org-invite` URL fragment scrubber & accept/reject UI + tests |
 | `034` | `feat/006-034-frontend-org-settings-and-lifecycle` | `c488e0c` | `271cc3f` | `#242` | `6/6 PASS` (`52262512364`, `52262512156`, `52262512281`) | `OrganizationSettingsPanel.jsx`, `OrgAuditLogPanel.jsx`, non-billing entitlement/seat usage, export summary & owner lifecycle controls + tests |
 | `035` | `feat/006-035-frontend-admin-org-oversight-ui` | `271cc3f` | `ebb3d7e` | `#243` | `6/6 PASS` (`52263684416`, `52263684408`, `52263684435`) | `AdminOrganizationsPanel.jsx` (`X-Support-Reason` inspection & suspend/reactivate), `AdminDashboard` orgs tab, `PostTask` visibility & task badge scoping + tests |
-| `036` | `feat/006-036-org-openapi-contracts-and-diagnostics` | `ebb3d7e` | `PENDING_COMMIT` | `PENDING` | `PENDING` | `/health/diagnostics` multi-tenant & orphan summary counts + OpenAPI `/api/v1` parity & schema non-leakage contract tests |
+| `036` | `feat/006-036-org-openapi-contracts-and-diagnostics` | `ebb3d7e` | `5742635` | `#244` | `6/6 PASS` (`52265444273`, `52265444354`, `52265444201`) | `/health/diagnostics` multi-tenant & orphan summary counts + OpenAPI `/api/v1` parity & schema non-leakage contract tests |
+| `037` | `feat/006-037-e2e-multi-tenant-workflows` | `5742635` | `PENDING_COMMIT` | `PENDING` | `PENDING` | Playwright Chromium E2E multi-tenant suite (`org-tenant-workflows.spec.mjs` + `authSeed.py` `issue-org-invite`) |
 
 ---
 

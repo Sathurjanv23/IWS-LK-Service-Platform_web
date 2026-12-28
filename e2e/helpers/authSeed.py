@@ -134,6 +134,74 @@ def cmd_issue_reset(args: argparse.Namespace) -> None:
         db_manager.close()
 
 
+def cmd_issue_org_invite(args: argparse.Namespace) -> None:
+    _ensure_backend_path()
+    from app.config import settings
+    from app.database import db_manager
+    from app.infrastructure.database.repositories import (
+        MongoPolicyVersionRepository,
+        MongoRoleGrantRepository,
+        MongoUserRepository,
+    )
+    from app.infrastructure.database.repositories.org_audit_repository import (
+        MongoOrgAuditRepository,
+    )
+    from app.infrastructure.database.repositories.org_invitation_repository import (
+        MongoInvitationRepository,
+    )
+    from app.infrastructure.database.repositories.org_membership_repository import (
+        MongoMembershipRepository,
+    )
+    from app.infrastructure.database.repositories.org_repository import (
+        MongoOrganizationRepository,
+    )
+    from app.modules.authorization import PrincipalAuthorizationResolver
+    from app.modules.organizations.invitation_service import InvitationWorkflowService
+
+    db = db_manager.get_database()
+    try:
+        actor_email = args.actor_email.strip().lower()
+        actor = db["users"].find_one({"$or": [{"normalized_email": actor_email}, {"email": actor_email}]})
+        if not actor:
+            raise SystemExit(f"Actor user not found: {actor_email}")
+
+        org_query = {"organization_id": args.org_id.strip()} if args.org_id else {"slug": args.slug.strip().lower()}
+        org_doc = db["organizations"].find_one(org_query)
+        if not org_doc:
+            raise SystemExit(f"Organization not found for query: {org_query}")
+
+        resolver = PrincipalAuthorizationResolver(
+            grant_repo=MongoRoleGrantRepository(db),
+            version_repo=MongoPolicyVersionRepository(db),
+            user_repo=MongoUserRepository(db),
+        )
+        principal = resolver.resolve_principal(str(actor["_id"]), user_doc=actor)
+        service = InvitationWorkflowService(
+            org_repo=MongoOrganizationRepository(db),
+            membership_repo=MongoMembershipRepository(db),
+            invite_repo=MongoInvitationRepository(db),
+            invite_pepper=settings.organizations.invite_pepper,
+            audit_repo=MongoOrgAuditRepository(db),
+        )
+        issued = service.issue_invitation(
+            principal=principal,
+            organization_id=str(org_doc["organization_id"]),
+            invited_email=args.invited_email,
+            role=args.role,
+        )
+        print(
+            json.dumps(
+                {
+                    "organization_id": issued.invitation.organization_id,
+                    "invite_id": issued.invitation.invite_id,
+                    "token": issued.raw_token,
+                }
+            )
+        )
+    finally:
+        db_manager.close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -158,6 +226,14 @@ def main() -> None:
     p_reset = sub.add_parser("issue-reset")
     p_reset.add_argument("--email", required=True)
     p_reset.set_defaults(func=cmd_issue_reset)
+
+    p_org_inv = sub.add_parser("issue-org-invite")
+    p_org_inv.add_argument("--org-id", default="")
+    p_org_inv.add_argument("--slug", default="")
+    p_org_inv.add_argument("--actor-email", required=True)
+    p_org_inv.add_argument("--invited-email", required=True)
+    p_org_inv.add_argument("--role", default="member")
+    p_org_inv.set_defaults(func=cmd_issue_org_invite)
 
     ns = parser.parse_args()
     ns.func(ns)
