@@ -163,7 +163,8 @@
 | `022` | `feat/006-022-org-settings-and-metering-service` | `a26f948` | `bb58597` | `#226` | `6/6 PASS` (`52087807595`, `52087807563`, `52087807537`) | `OrganizationSettingsService` (settings update, live seat usage, non-billing metering, export summary, audit list) + tests |
 | `023` | `feat/006-023-org-crud-and-switch-routes` | `bb58597` | `6740199` | `#227` | `6/6 PASS` (`52089266049`, `52089266077`, `52089266237`) | FastAPI CRUD/switch/settings/export routes (`/organizations`, `/api/v1/organizations`), Pydantic schemas & DI wiring + tests |
 | `024` | `feat/006-024-org-lifecycle-and-audit-routes` | `6740199` | `e881d72` | `#228` | `6/6 PASS` (`52090105495`, `52090105493`, `52090105522`) | Organization suspend/reactivate/archive/deletion-request, non-billing entitlements & redacted audit-logs APIs + tests |
-| `025` | `feat/006-025-org-membership-routes` | `e881d72` | `PENDING_COMMIT` | `PENDING` | `PENDING` | Organization member list, role update, ownership transfer, removal & voluntary leave API routes + tests |
+| `025` | `feat/006-025-org-membership-routes` | `e881d72` | `bf4294a` | `#229` | `6/6 PASS` (`52090812386`, `52090812387`, `52090812398`) | Organization member list, role update, ownership transfer, removal & voluntary leave API routes + tests |
+| `026` | `feat/006-026-org-invitation-routes` | `bf4294a` | `PENDING_COMMIT` | `PENDING` | `PENDING` | Organization invitation issue, list, resend, revoke & recipient `/mine`, `/accept`, `/reject` routes + tests |
 
 ---
 
