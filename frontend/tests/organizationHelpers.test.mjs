@@ -7,11 +7,13 @@ import {
   TENANT_PERMISSIONS,
   TENANT_ROLES,
   buildCreateOrganizationPayload,
+  buildInviteIssuePayload,
   buildOrgQueryString,
   buildScrubbedInvitePath,
   canLeaveOrganization,
   canMutateWorkspaceOrganization,
   countActiveOwners,
+  evaluateInvitationRowActions,
   evaluateMemberManagementActions,
   extractInviteTokenFromLocation,
   filterOrganizationsForDirectory,
@@ -209,5 +211,41 @@ test("member management and last-owner guardrails enforce hierarchy and safe lea
       members: rosterSingleOwner,
     }),
     { canEditRole: false, canRemove: false, canTransferOwnership: false }
+  );
+});
+
+test("invitation payload validation and invitation row actions enforce role and resend caps", () => {
+  assert.throws(
+    () => buildInviteIssuePayload({ invitedEmail: "invalid", role: "member" }),
+    /valid email address/
+  );
+  assert.throws(
+    () => buildInviteIssuePayload({ invitedEmail: "new@iws.lk", role: "owner" }),
+    /admin, member, or viewer/
+  );
+  assert.throws(
+    () => buildInviteIssuePayload({ invitedEmail: "new@iws.lk", role: "member", ttlHours: 999 }),
+    /between 1 and 720/
+  );
+
+  const built = buildInviteIssuePayload({ invitedEmail: "Lead@Org.LK", role: "ADMIN", ttlHours: 48 });
+  assert.deepEqual(built, { invited_email: "lead@org.lk", role: "admin", ttl_hours: 48 });
+
+  const adminActor = { member_id: "m2", role: "admin", status: "active" };
+  const viewerActor = { member_id: "m4", role: "viewer", status: "active" };
+  const pendingInv = { status: "pending", resend_count: 1, max_resends: 5 };
+  const maxedInv = { status: "pending", resend_count: 5, max_resends: 5 };
+
+  assert.deepEqual(
+    evaluateInvitationRowActions({ organizationStatus: ORG_STATUSES.ACTIVE, actorMember: adminActor, invitation: pendingInv }),
+    { canIssue: true, canResend: true, canRevoke: true, resendsRemaining: 4 }
+  );
+  assert.deepEqual(
+    evaluateInvitationRowActions({ organizationStatus: ORG_STATUSES.ACTIVE, actorMember: adminActor, invitation: maxedInv }),
+    { canIssue: true, canResend: false, canRevoke: true, resendsRemaining: 0 }
+  );
+  assert.deepEqual(
+    evaluateInvitationRowActions({ organizationStatus: ORG_STATUSES.ACTIVE, actorMember: viewerActor, invitation: pendingInv }),
+    { canIssue: false, canResend: false, canRevoke: false, resendsRemaining: 4 }
   );
 });
