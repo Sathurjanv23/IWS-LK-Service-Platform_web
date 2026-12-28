@@ -61,6 +61,11 @@ export const PERMISSIONS = Object.freeze({
   AUDIT_LOG_READ: "audit_log:read",
   SECURITY_AUDIT_READ: "security_audit:read",
   SYSTEM_DIAGNOSTIC_READ: "system_diagnostic:read",
+  ORGANIZATION_CREATE: "organization:create",
+  ORGANIZATION_LIST: "organization:list",
+  ORGANIZATION_READ: "organization:read",
+  ORGANIZATION_SUSPEND: "organization:suspend",
+  ORGANIZATION_ACTIVATE: "organization:activate",
 });
 
 export const ADMIN_ROLE_IDS = Object.freeze([

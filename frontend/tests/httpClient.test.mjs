@@ -3,13 +3,16 @@ import assert from "node:assert/strict";
 import {
   ApiError,
   buildCredentialedHeaders,
+  clearActiveOrganizationHeader,
   clearInMemoryAccessToken,
   CSRF_COOKIE_NAME,
   executeCredentialedFetch,
   fetchWithTimeout,
+  getActiveOrganizationHeader,
   getInMemoryAccessToken,
   normalizeApiErrorPayload,
   registerSessionTransportHandlers,
+  setActiveOrganizationHeader,
   setInMemoryAccessToken,
   shouldAttemptSessionRefresh,
 } from "../src/services/httpClient.js";
@@ -203,8 +206,37 @@ test("executeCredentialedFetch clears session once when refresh fails", async ()
     assert.equal(res.status, 401);
     assert.equal(expiredEvents, 1);
     assert.equal(getInMemoryAccessToken(), null);
+    assert.equal(getActiveOrganizationHeader(), null);
   } finally {
     unregister();
     clearInMemoryAccessToken();
+    clearActiveOrganizationHeader();
   }
+});
+
+test("buildCredentialedHeaders attaches, overrides, omits, and clears X-Organization-Id", () => {
+  clearActiveOrganizationHeader();
+  const personalHeaders = buildCredentialedHeaders({ method: "GET" });
+  assert.equal(personalHeaders["X-Organization-Id"], undefined);
+
+  setActiveOrganizationHeader("org_alpha_123");
+  assert.equal(getActiveOrganizationHeader(), "org_alpha_123");
+
+  const activeHeaders = buildCredentialedHeaders({ method: "GET" });
+  assert.equal(activeHeaders["X-Organization-Id"], "org_alpha_123");
+
+  const overrideHeaders = buildCredentialedHeaders({
+    method: "GET",
+    extraHeaders: { "X-Organization-Id": "org_beta_456" },
+  });
+  assert.equal(overrideHeaders["X-Organization-Id"], "org_beta_456");
+
+  const omittedHeaders = buildCredentialedHeaders({
+    method: "POST",
+    extraHeaders: { "X-Organization-Id": null },
+  });
+  assert.equal(omittedHeaders["X-Organization-Id"], undefined);
+
+  clearActiveOrganizationHeader();
+  assert.equal(getActiveOrganizationHeader(), null);
 });

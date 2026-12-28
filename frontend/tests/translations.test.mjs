@@ -23,6 +23,19 @@ const REQUIRED_KEYS = [
   "authzGrantAction",
   "authzRevokeAction",
   "authzStepUpRequired",
+  "navOrganizations",
+  "workspacePersonalLabel",
+  "workspaceSwitcherLabel",
+  "orgDirectoryTitle",
+  "orgCreateTitle",
+  "orgMembersTab",
+  "orgInvitesTab",
+  "orgSettingsTab",
+  "orgAuditTab",
+  "orgAcceptInviteTitle",
+  "orgSuspendedBanner",
+  "adminOrgOversightTab",
+  "adminSupportReasonLabel",
 ];
 
 test("trilingual dictionary defines English, Tamil, and Sinhala languages", () => {

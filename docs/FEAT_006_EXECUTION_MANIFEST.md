@@ -167,7 +167,8 @@
 | `026` | `feat/006-026-org-invitation-routes` | `bf4294a` | `0f06b2b` | `#234` | `6/6 PASS` (`52252562033`, `52252561993`, `52252561881`) | Organization invitation issue, list, resend, revoke & recipient `/mine`, `/accept`, `/reject` routes + tests |
 | `027` | `feat/006-027-tenant-scoped-tasks-and-files` | `0f06b2b` | `7dff28c` | `#235` | `6/6 PASS` (`52254682692`, `52254682800`, `52254682681`) | Optional verified `X-Organization-Id` scoping across `/tasks`, `/client`, `/applications`, `/user` & `/uploads/private` + tests |
 | `028` | `feat/006-028-platform-admin-tenant-oversight` | `7dff28c` | `400de0a` | `#236` | `6/6 PASS` (`52255738169`, `52255738299`, `52255738303`) | Platform admin org oversight list, audited `X-Support-Reason` inspection & suspend/reactivate routes + tests |
-| `029` | `feat/006-029-tenant-isolation-security-suite` | `400de0a` | `PENDING_COMMIT` | `PENDING` | `PENDING` | Comprehensive multi-tenant BOLA, spoofing, lifecycle & concurrency isolation security matrix tests |
+| `029` | `feat/006-029-tenant-isolation-security-suite` | `400de0a` | `bf12980` | `#237` | `6/6 PASS` (`52256913423`, `52256913471`, `52256913376`) | Comprehensive multi-tenant BOLA, spoofing, lifecycle & concurrency isolation security matrix tests |
+| `030` | `feat/006-030-frontend-org-helpers-and-i18n` | `bf12980` | `PENDING_COMMIT` | `PENDING` | `PENDING` | Frontend `organizationHelpers.js`, `X-Organization-Id` HTTP client propagation, `api.js` org client, `AuthContext` workspace state & EN/TA/SI i18n |
 
 ---
 

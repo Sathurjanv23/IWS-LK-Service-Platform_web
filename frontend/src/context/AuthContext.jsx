@@ -1,12 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  clearActiveOrganizationHeader,
   clearAuth,
   getCurrentUser,
   getMyPermissions,
+  listMyOrganizations,
   logoutSession,
   registerSessionTransportHandlers,
   setInMemoryAccessToken,
+  switchWorkspace as switchWorkspaceApi,
 } from "../services/api";
+import {
+  EMPTY_WORKSPACE_STATE,
+  normalizeOrganizationList,
+  normalizeWorkspaceSwitchPayload,
+  persistStoredWorkspaceOrgId,
+  resolveStoredWorkspaceOrgId,
+} from "../utils/organizationHelpers";
 import {
   EMPTY_PERMISSION_SNAPSHOT,
   hasAllPermissions,
@@ -35,6 +45,7 @@ export function AuthProvider({ children }) {
   const [statusMessage, setStatusMessage] = useState("");
   const [permissionSnapshot, setPermissionSnapshot] = useState(EMPTY_PERMISSION_SNAPSHOT);
   const [permissionsLoaded, setPermissionsLoaded] = useState(false);
+  const [workspace, setWorkspace] = useState(EMPTY_WORKSPACE_STATE);
 
   const channelRef = useRef(null);
 
@@ -55,6 +66,7 @@ export function AuthProvider({ children }) {
       setMfaChallenge(null);
       setPermissionSnapshot(EMPTY_PERMISSION_SNAPSHOT);
       setPermissionsLoaded(false);
+      setWorkspace(EMPTY_WORKSPACE_STATE);
       setStatusMessage(reason);
       setStatus(nextStatus);
 
@@ -64,6 +76,79 @@ export function AuthProvider({ children }) {
     },
     [postCrossTab]
   );
+
+  const selectWorkspace = useCallback(
+    async (organizationId = null, { organizationsOverride = null } = {}) => {
+      const payload = await switchWorkspaceApi(organizationId || null);
+      const nextOrgId = payload?.mode === "organization" ? payload.organization_id : null;
+      persistStoredWorkspaceOrgId(nextOrgId);
+      setWorkspace((prev) =>
+        normalizeWorkspaceSwitchPayload(
+          payload,
+          organizationsOverride !== null ? organizationsOverride : prev.organizations
+        )
+      );
+      return payload;
+    },
+    []
+  );
+
+  const refreshOrganizations = useCallback(async () => {
+    try {
+      const listRes = await listMyOrganizations({ page: 1, page_size: 50 });
+      const normalizedList = normalizeOrganizationList(listRes?.items || []);
+      const storedOrgId = resolveStoredWorkspaceOrgId();
+      if (storedOrgId) {
+        const match = normalizedList.find(
+          (entry) =>
+            entry.organization.organization_id === storedOrgId &&
+            entry.organization.status !== "archived"
+        );
+        if (match) {
+          try {
+            const switched = await switchWorkspaceApi(storedOrgId);
+            const nextState = normalizeWorkspaceSwitchPayload(switched, normalizedList);
+            setWorkspace(nextState);
+            return nextState;
+          } catch {
+            clearActiveOrganizationHeader();
+            persistStoredWorkspaceOrgId(null);
+          }
+        } else {
+          clearActiveOrganizationHeader();
+          persistStoredWorkspaceOrgId(null);
+        }
+      }
+      setWorkspace((prev) => {
+        if (prev.mode === "organization" && prev.activeOrganizationId) {
+          const activeEntry = normalizedList.find(
+            (entry) =>
+              entry.organization.organization_id === prev.activeOrganizationId &&
+              entry.organization.status !== "archived"
+          );
+          if (activeEntry) {
+            return {
+              ...prev,
+              organization: activeEntry.organization,
+              membership: activeEntry.membership,
+              organizations: normalizedList,
+              loaded: true,
+            };
+          }
+          clearActiveOrganizationHeader();
+          persistStoredWorkspaceOrgId(null);
+        }
+        return {
+          ...EMPTY_WORKSPACE_STATE,
+          organizations: normalizedList,
+          loaded: true,
+        };
+      });
+      return normalizedList;
+    } catch {
+      return [];
+    }
+  }, []);
 
   const refreshPermissions = useCallback(
     async ({ broadcast = false } = {}) => {
@@ -146,6 +231,7 @@ export function AuthProvider({ children }) {
         } else {
           void refreshPermissions({ broadcast: false });
         }
+        void refreshOrganizations();
         if (broadcast) {
           postCrossTab({ type: "session-updated" });
         }
@@ -155,7 +241,7 @@ export function AuthProvider({ children }) {
       clearSession(AUTH_STATES.EXPIRED, "", false);
       return AUTH_STATES.EXPIRED;
     },
-    [clearSession, postCrossTab, refreshPermissions]
+    [clearSession, postCrossTab, refreshOrganizations, refreshPermissions]
   );
 
   const updateUser = useCallback((partialOrUpdater) => {
@@ -225,6 +311,7 @@ export function AuthProvider({ children }) {
         setMfaChallenge(null);
         setPermissionSnapshot(EMPTY_PERMISSION_SNAPSHOT);
         setPermissionsLoaded(false);
+        setWorkspace(EMPTY_WORKSPACE_STATE);
         setStatus(AUTH_STATES.EXPIRED);
       },
     });
@@ -295,6 +382,9 @@ export function AuthProvider({ children }) {
       scopedGrants: permissionSnapshot.scopedGrants,
       permissionSnapshot,
       permissionsLoaded,
+      workspace,
+      selectWorkspace,
+      refreshOrganizations,
       isAuthenticated,
       isLoading: status === AUTH_STATES.UNKNOWN || status === AUTH_STATES.LOADING,
       mfaChallenge,
@@ -320,6 +410,9 @@ export function AuthProvider({ children }) {
       isAdmin,
       permissionSnapshot,
       permissionsLoaded,
+      workspace,
+      selectWorkspace,
+      refreshOrganizations,
       isAuthenticated,
       mfaChallenge,
       pendingEmail,

@@ -1,0 +1,291 @@
+/**
+ * Pure multi-tenant organization helpers, workspace state normalization,
+ * tenant RBAC predicates, safe fragment-token scrubbing, and UI formatters.
+ */
+
+export const ACTIVE_ORG_STORAGE_KEY = "iws_active_org_id";
+
+export const TENANT_ROLES = Object.freeze({
+  OWNER: "owner",
+  ADMIN: "admin",
+  MEMBER: "member",
+  VIEWER: "viewer",
+});
+
+export const ORG_STATUSES = Object.freeze({
+  ACTIVE: "active",
+  SUSPENDED: "suspended",
+  ARCHIVED: "archived",
+  DELETION_PENDING: "deletion_pending",
+});
+
+export const ORG_TYPES = Object.freeze([
+  "enterprise",
+  "smb",
+  "agency",
+  "nonprofit",
+  "cooperative",
+  "sole_proprietorship",
+]);
+
+export const TENANT_PERMISSIONS = Object.freeze({
+  ORGANIZATION_READ: "organization:read",
+  ORGANIZATION_UPDATE: "organization:update",
+  ORGANIZATION_SUSPEND: "organization:suspend",
+  ORGANIZATION_ACTIVATE: "organization:activate",
+  ORGANIZATION_ARCHIVE: "organization:archive",
+  ORGANIZATION_DELETE: "organization:delete",
+  ORGANIZATION_EXPORT: "organization:export",
+  ORGANIZATION_AUDIT_READ: "organization:audit_read",
+  ORGANIZATION_SETTINGS_READ: "organization_settings:read",
+  ORGANIZATION_SETTINGS_UPDATE: "organization_settings:update",
+  ORGANIZATION_MEMBER_LIST: "organization_member:list",
+  ORGANIZATION_MEMBER_UPDATE: "organization_member:update",
+  ORGANIZATION_MEMBER_DELETE: "organization_member:delete",
+  ORGANIZATION_MEMBER_TRANSFER: "organization_member:transfer",
+  ORGANIZATION_INVITE_CREATE: "organization_invite:create",
+  ORGANIZATION_INVITE_LIST: "organization_invite:list",
+  ORGANIZATION_INVITE_REVOKE: "organization_invite:revoke",
+  TASK_CREATE: "task:create",
+  TASK_READ: "task:read",
+  TASK_LIST: "task:list",
+  TASK_UPDATE: "task:update",
+  FILE_READ: "file:read",
+  FILE_UPLOAD: "file:upload",
+});
+
+const ROLE_PERMISSION_FALLBACK = Object.freeze({
+  [TENANT_ROLES.VIEWER]: Object.freeze([
+    TENANT_PERMISSIONS.ORGANIZATION_READ,
+    TENANT_PERMISSIONS.ORGANIZATION_SETTINGS_READ,
+    TENANT_PERMISSIONS.ORGANIZATION_MEMBER_LIST,
+    TENANT_PERMISSIONS.ORGANIZATION_INVITE_LIST,
+  ]),
+  [TENANT_ROLES.MEMBER]: Object.freeze([
+    TENANT_PERMISSIONS.ORGANIZATION_READ,
+    TENANT_PERMISSIONS.ORGANIZATION_SETTINGS_READ,
+    TENANT_PERMISSIONS.ORGANIZATION_MEMBER_LIST,
+    TENANT_PERMISSIONS.ORGANIZATION_INVITE_LIST,
+    TENANT_PERMISSIONS.TASK_CREATE,
+    TENANT_PERMISSIONS.TASK_READ,
+    TENANT_PERMISSIONS.TASK_LIST,
+    TENANT_PERMISSIONS.TASK_UPDATE,
+    TENANT_PERMISSIONS.FILE_READ,
+    TENANT_PERMISSIONS.FILE_UPLOAD,
+  ]),
+  [TENANT_ROLES.ADMIN]: Object.freeze([
+    TENANT_PERMISSIONS.ORGANIZATION_READ,
+    TENANT_PERMISSIONS.ORGANIZATION_SETTINGS_READ,
+    TENANT_PERMISSIONS.ORGANIZATION_MEMBER_LIST,
+    TENANT_PERMISSIONS.ORGANIZATION_INVITE_LIST,
+    TENANT_PERMISSIONS.TASK_CREATE,
+    TENANT_PERMISSIONS.TASK_READ,
+    TENANT_PERMISSIONS.TASK_LIST,
+    TENANT_PERMISSIONS.TASK_UPDATE,
+    TENANT_PERMISSIONS.FILE_READ,
+    TENANT_PERMISSIONS.FILE_UPLOAD,
+    TENANT_PERMISSIONS.ORGANIZATION_UPDATE,
+    TENANT_PERMISSIONS.ORGANIZATION_EXPORT,
+    TENANT_PERMISSIONS.ORGANIZATION_SETTINGS_UPDATE,
+    TENANT_PERMISSIONS.ORGANIZATION_MEMBER_UPDATE,
+    TENANT_PERMISSIONS.ORGANIZATION_MEMBER_DELETE,
+    TENANT_PERMISSIONS.ORGANIZATION_INVITE_CREATE,
+    TENANT_PERMISSIONS.ORGANIZATION_INVITE_REVOKE,
+    TENANT_PERMISSIONS.ORGANIZATION_AUDIT_READ,
+  ]),
+  [TENANT_ROLES.OWNER]: Object.freeze(Object.values(TENANT_PERMISSIONS)),
+});
+
+export const EMPTY_WORKSPACE_STATE = Object.freeze({
+  mode: "personal",
+  activeOrganizationId: null,
+  verifiedByServer: false,
+  organization: null,
+  membership: null,
+  effectivePermissions: Object.freeze([]),
+  organizations: Object.freeze([]),
+  loaded: false,
+});
+
+export function normalizeOrganizationSummary(item) {
+  if (!item || typeof item !== "object") return null;
+  const org = item.organization && typeof item.organization === "object" ? item.organization : item;
+  const membership = item.membership && typeof item.membership === "object" ? item.membership : null;
+  const orgId = String(org.organization_id || "").trim();
+  if (!orgId) return null;
+  return {
+    organization: {
+      organization_id: orgId,
+      slug: String(org.slug || ""),
+      display_name: String(org.display_name || org.slug || orgId),
+      legal_name: String(org.legal_name || org.display_name || ""),
+      org_type: String(org.org_type || "smb").toLowerCase(),
+      status: String(org.status || ORG_STATUSES.ACTIVE).toLowerCase(),
+      owner_user_id: String(org.owner_user_id || ""),
+      country_code: String(org.country_code || "LK"),
+      contact_email: org.contact_email || null,
+      suspension_reason: org.suspension_reason || null,
+      retention_until: org.retention_until || null,
+      created_at: org.created_at || "",
+      updated_at: org.updated_at || "",
+      version: Number(org.version || 1),
+    },
+    membership: membership
+      ? {
+          member_id: String(membership.member_id || ""),
+          organization_id: String(membership.organization_id || orgId),
+          user_id: String(membership.user_id || ""),
+          role: String(membership.role || TENANT_ROLES.VIEWER).toLowerCase(),
+          status: String(membership.status || "active").toLowerCase(),
+          joined_at: membership.joined_at || "",
+        }
+      : null,
+  };
+}
+
+export function normalizeOrganizationList(items = []) {
+  if (!Array.isArray(items)) return Object.freeze([]);
+  return Object.freeze(items.map(normalizeOrganizationSummary).filter(Boolean));
+}
+
+export function normalizeWorkspaceSwitchPayload(payload, organizations = []) {
+  if (!payload || typeof payload !== "object" || payload.mode !== "organization" || !payload.organization_id) {
+    return {
+      ...EMPTY_WORKSPACE_STATE,
+      organizations: normalizeOrganizationList(organizations),
+      loaded: true,
+    };
+  }
+  const normalized = normalizeOrganizationSummary({
+    organization: payload.organization,
+    membership: payload.membership,
+  });
+  const perms = Array.isArray(payload.effective_permissions)
+    ? Object.freeze(payload.effective_permissions.map((p) => String(p).trim().toLowerCase()).filter(Boolean))
+    : Object.freeze([]);
+
+  return {
+    mode: "organization",
+    activeOrganizationId: String(payload.organization_id),
+    verifiedByServer: Boolean(payload.verified_by_server),
+    organization: normalized?.organization || null,
+    membership: normalized?.membership || null,
+    effectivePermissions: perms,
+    organizations: normalizeOrganizationList(organizations),
+    loaded: true,
+  };
+}
+
+export function getTenantPermissionsForWorkspace(workspace) {
+  if (!workspace || workspace.mode !== "organization") {
+    return [];
+  }
+  if (Array.isArray(workspace.effectivePermissions) && workspace.effectivePermissions.length > 0) {
+    return workspace.effectivePermissions;
+  }
+  const role = String(workspace.membership?.role || "").trim().toLowerCase();
+  return ROLE_PERMISSION_FALLBACK[role] || [];
+}
+
+export function hasTenantPermission(workspace, permission) {
+  const perm = String(permission || "").trim().toLowerCase();
+  if (!perm || !workspace || workspace.mode !== "organization") {
+    return false;
+  }
+  return getTenantPermissionsForWorkspace(workspace).includes(perm);
+}
+
+export function canMutateWorkspaceOrganization(workspace) {
+  if (!workspace || workspace.mode !== "organization" || !workspace.organization) {
+    return false;
+  }
+  return String(workspace.organization.status || "").toLowerCase() === ORG_STATUSES.ACTIVE;
+}
+
+export function resolveStoredWorkspaceOrgId(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+  if (!storage || typeof storage.getItem !== "function") return null;
+  try {
+    const raw = String(storage.getItem(ACTIVE_ORG_STORAGE_KEY) || "").trim();
+    if (!raw || raw.length > 80 || /\s/.test(raw)) {
+      return null;
+    }
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+export function persistStoredWorkspaceOrgId(
+  orgId,
+  storage = typeof localStorage !== "undefined" ? localStorage : null
+) {
+  if (!storage) return;
+  try {
+    const cleaned = String(orgId || "").trim();
+    if (!cleaned) {
+      if (typeof storage.removeItem === "function") {
+        storage.removeItem(ACTIVE_ORG_STORAGE_KEY);
+      }
+    } else if (typeof storage.setItem === "function") {
+      storage.setItem(ACTIVE_ORG_STORAGE_KEY, cleaned);
+    }
+  } catch {
+    // Ignore storage quota / privacy mode failures.
+  }
+}
+
+export function buildOrgQueryString(params = {}) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params || {})) {
+    if (value !== undefined && value !== null && String(value).trim() !== "") {
+      search.set(key, String(value).trim());
+    }
+  }
+  const encoded = search.toString();
+  return encoded ? `?${encoded}` : "";
+}
+
+export function extractInviteTokenFromLocation(locationLike) {
+  if (!locationLike) return "";
+  const hash = String(locationLike.hash || "");
+  if (hash) {
+    const cleanHash = hash.startsWith("#") ? hash.slice(1) : hash;
+    const hashParams = new URLSearchParams(cleanHash);
+    const fromHash = String(hashParams.get("token") || "").trim();
+    if (fromHash) return fromHash;
+    if (cleanHash.startsWith("token=")) {
+      return cleanHash.slice("token=".length).trim();
+    }
+  }
+  const search = String(locationLike.search || "");
+  if (search) {
+    const searchParams = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+    const fromQuery = String(searchParams.get("token") || "").trim();
+    if (fromQuery) return fromQuery;
+  }
+  return "";
+}
+
+export function buildScrubbedInvitePath(pathname = "/accept-org-invite") {
+  const cleaned = String(pathname || "/accept-org-invite").split("#")[0].split("?")[0];
+  return cleaned || "/accept-org-invite";
+}
+
+export function resolveTenantBadge(record, orgByIdMap = {}, personalLabel = "Personal Workspace") {
+  const orgId = String(record?.organizationId || record?.organization_id || "").trim();
+  if (!orgId) {
+    return {
+      isOrganization: false,
+      organizationId: null,
+      label: personalLabel,
+      visibility: "marketplace_public",
+    };
+  }
+  const knownOrg = orgByIdMap && typeof orgByIdMap === "object" ? orgByIdMap[orgId] : null;
+  return {
+    isOrganization: true,
+    organizationId: orgId,
+    label: knownOrg?.display_name || record?.organizationName || orgId,
+    visibility: String(record?.visibility || "marketplace_public").toLowerCase(),
+  };
+}
