@@ -116,7 +116,7 @@ test.describe("FEAT-006 multi-tenant organization E2E workflows", () => {
     await colleaguePage.getByRole("button", { name: "Sign In", exact: true }).click();
     await expect(colleaguePage).toHaveURL(/\/client-dashboard$/);
 
-    await colleaguePage.goto(`/accept-org-invite#${issuedInvite.token}`);
+    await colleaguePage.goto(`/accept-org-invite#token=${issuedInvite.token}`);
     await expect(colleaguePage).toHaveURL(/\/accept-org-invite$/);
     await expect(colleaguePage.getByTestId("accept-captured-invite-btn")).toBeVisible({
       timeout: 10000,
