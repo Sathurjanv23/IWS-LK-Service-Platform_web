@@ -16,6 +16,7 @@ from app.modules.organizations.entitlements import (
     UsageMeterSnapshot,
     WorkspacePlanTier,
 )
+from app.modules.organizations.invitations import InvitationStatus, OrganizationInviteEntity
 from app.modules.organizations.membership import JoinMethod, MemberRole, MemberStatus, OrganizationMemberEntity
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -375,3 +376,99 @@ class OrganizationOwnershipTransferResponse(BaseModel):
     organization: OrganizationResponse
     previous_owner: OrganizationMemberResponse
     new_owner: OrganizationMemberResponse
+
+
+class OrganizationInviteCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    invited_email: str = Field(..., min_length=3, max_length=254)
+    role: MemberRole = MemberRole.MEMBER
+    ttl_hours: int | None = Field(default=None, ge=1, le=720)
+
+
+class OrganizationInviteResendRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ttl_hours: int | None = Field(default=None, ge=1, le=720)
+
+
+class OrganizationInviteAcceptRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: str = Field(..., min_length=16, max_length=256)
+
+
+class OrganizationInviteRejectRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: str | None = Field(default=None, min_length=16, max_length=256)
+    organization_id: str | None = Field(default=None, max_length=64)
+    invite_id: str | None = Field(default=None, max_length=64)
+
+    @model_validator(mode="after")
+    def _validate_target(self) -> OrganizationInviteRejectRequest:
+        has_token = bool((self.token or "").strip())
+        has_ids = bool((self.organization_id or "").strip() and (self.invite_id or "").strip())
+        if not (has_token or has_ids):
+            raise ValueError("Either token or both organization_id and invite_id are required")
+        return self
+
+
+class OrganizationInviteResponse(BaseModel):
+    invite_id: str
+    organization_id: str
+    invited_email: str
+    role: MemberRole
+    status: InvitationStatus
+    invited_by_user_id: str
+    created_at: str
+    expires_at: str
+    updated_at: str
+    last_sent_at: str
+    resend_count: int
+    max_resends: int
+    accepted_at: str | None = None
+    accepted_by_user_id: str | None = None
+    rejected_at: str | None = None
+    revoked_at: str | None = None
+    revoked_by_user_id: str | None = None
+    version: int
+
+    @classmethod
+    def from_entity(cls, invite: OrganizationInviteEntity) -> OrganizationInviteResponse:
+        return cls(
+            invite_id=invite.invite_id,
+            organization_id=invite.organization_id,
+            invited_email=invite.invited_email,
+            role=invite.role,
+            status=invite.status,
+            invited_by_user_id=invite.invited_by_user_id,
+            created_at=_iso_required(invite.created_at),
+            expires_at=_iso_required(invite.expires_at),
+            updated_at=_iso_required(invite.updated_at),
+            last_sent_at=_iso_required(invite.last_sent_at),
+            resend_count=invite.resend_count,
+            max_resends=invite.max_resends,
+            accepted_at=_iso_or_none(invite.accepted_at),
+            accepted_by_user_id=invite.accepted_by_user_id,
+            rejected_at=_iso_or_none(invite.rejected_at),
+            revoked_at=_iso_or_none(invite.revoked_at),
+            revoked_by_user_id=invite.revoked_by_user_id,
+            version=invite.version,
+        )
+
+
+class OrganizationInviteIssuedResponse(BaseModel):
+    invitation: OrganizationInviteResponse
+    delivered: bool
+
+
+class OrganizationInviteListResponse(BaseModel):
+    items: list[OrganizationInviteResponse]
+    meta: PaginationMeta
+
+
+class OrganizationInviteAcceptedResponse(BaseModel):
+    invitation: OrganizationInviteResponse
+    membership: OrganizationMemberResponse
+    organization: OrganizationResponse

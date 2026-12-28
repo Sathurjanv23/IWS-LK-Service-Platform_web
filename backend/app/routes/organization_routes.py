@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from app.api.standards import PaginationMeta
 from app.bootstrap.authz_providers import get_policy_principal
 from app.bootstrap.org_providers import (
     VerifiedOrgAccess,
+    get_invitation_workflow_service,
     get_membership_management_service,
     get_org_lifecycle_service,
     get_org_settings_service,
@@ -17,6 +20,7 @@ from app.modules.authorization import Permission, PolicyPrincipal
 from app.modules.organizations.application import OrganizationSwitchService
 from app.modules.organizations.audit import OrgAuditEventType
 from app.modules.organizations.domain import OrganizationStatus
+from app.modules.organizations.invitation_service import InvitationWorkflowService
 from app.modules.organizations.lifecycle_service import OrganizationLifecycleService
 from app.modules.organizations.membership import MemberRole, MemberStatus
 from app.modules.organizations.membership_service import MembershipManagementService
@@ -29,6 +33,14 @@ from app.schemas.organization_schema import (
     OrganizationDeletionRequest,
     OrganizationEntitlementOverviewResponse,
     OrganizationExportSummaryResponse,
+    OrganizationInviteAcceptedResponse,
+    OrganizationInviteAcceptRequest,
+    OrganizationInviteCreateRequest,
+    OrganizationInviteIssuedResponse,
+    OrganizationInviteListResponse,
+    OrganizationInviteRejectRequest,
+    OrganizationInviteResendRequest,
+    OrganizationInviteResponse,
     OrganizationListResponse,
     OrganizationMemberListResponse,
     OrganizationMemberResponse,
@@ -48,6 +60,7 @@ from app.schemas.organization_schema import (
     WorkspaceSwitchRequest,
     WorkspaceSwitchResponse,
 )
+from app.utils.auth import get_current_user
 from fastapi import APIRouter, Body, Depends, Query, status
 
 router = APIRouter(prefix="/organizations", tags=["Organizations"])
@@ -56,6 +69,11 @@ router = APIRouter(prefix="/organizations", tags=["Organizations"])
 def _correlation_id() -> str | None:
     raw = get_correlation_id()
     return None if raw in ("", "-") else raw
+
+
+def _display_name(current_user: dict[str, Any]) -> str:
+    full = f"{current_user.get('first_name', '')} {current_user.get('last_name', '')}".strip()
+    return full or str(current_user.get("email") or "Workspace Admin")
 
 
 @router.post("", response_model=OrganizationWorkspaceResponse, status_code=status.HTTP_201_CREATED)
@@ -140,6 +158,71 @@ def switch_active_workspace(
         source=result.tenant_context.source,
         effective_permissions=list(result.effective_permissions),
     )
+
+
+@router.get("/invitations/mine", response_model=OrganizationInviteListResponse)
+def list_my_pending_invitations(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    _principal: PolicyPrincipal = Depends(get_policy_principal),
+    invitation_service: InvitationWorkflowService = Depends(get_invitation_workflow_service),
+) -> OrganizationInviteListResponse:
+    """List pending organization invitations addressed to the caller's verified account email."""
+    result = invitation_service.list_my_pending_invitations(
+        actor_email=str(current_user.get("email") or ""),
+        page=page,
+        page_size=page_size,
+    )
+    return OrganizationInviteListResponse(
+        items=[OrganizationInviteResponse.from_entity(inv) for inv in result.items],
+        meta=PaginationMeta(
+            page=result.page,
+            page_size=result.page_size,
+            total=result.total,
+            total_pages=result.total_pages,
+        ),
+    )
+
+
+@router.post("/invitations/accept", response_model=OrganizationInviteAcceptedResponse)
+def accept_organization_invitation(
+    payload: OrganizationInviteAcceptRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    invitation_service: InvitationWorkflowService = Depends(get_invitation_workflow_service),
+) -> OrganizationInviteAcceptedResponse:
+    """Accept an organization invitation via hashed secret token in JSON request body."""
+    accepted = invitation_service.accept_invitation(
+        actor_user_id=principal.user_id or "",
+        actor_email=str(current_user.get("email") or ""),
+        raw_token=payload.token,
+        correlation_id=_correlation_id(),
+    )
+    return OrganizationInviteAcceptedResponse(
+        invitation=OrganizationInviteResponse.from_entity(accepted.invitation),
+        membership=OrganizationMemberResponse.from_entity(accepted.membership),
+        organization=OrganizationResponse.from_entity(accepted.organization),
+    )
+
+
+@router.post("/invitations/reject", response_model=OrganizationInviteResponse)
+def reject_organization_invitation(
+    payload: OrganizationInviteRejectRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    invitation_service: InvitationWorkflowService = Depends(get_invitation_workflow_service),
+) -> OrganizationInviteResponse:
+    """Reject a pending organization invitation by JSON token or invitation identifier."""
+    rejected = invitation_service.reject_invitation(
+        actor_user_id=principal.user_id or "",
+        actor_email=str(current_user.get("email") or ""),
+        raw_token=payload.token,
+        organization_id=payload.organization_id,
+        invite_id=payload.invite_id,
+        correlation_id=_correlation_id(),
+    )
+    return OrganizationInviteResponse.from_entity(rejected)
 
 
 @router.get("/{org_id}", response_model=OrganizationWorkspaceResponse)
@@ -454,3 +537,98 @@ def leave_organization(
         correlation_id=access.correlation_id,
     )
     return OrganizationMemberResponse.from_entity(left)
+
+
+@router.post(
+    "/{org_id}/invitations",
+    response_model=OrganizationInviteIssuedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def issue_organization_invitation(
+    payload: OrganizationInviteCreateRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    access: VerifiedOrgAccess = Depends(require_org_permission(Permission.ORGANIZATION_INVITE_CREATE)),
+    invitation_service: InvitationWorkflowService = Depends(get_invitation_workflow_service),
+) -> OrganizationInviteIssuedResponse:
+    """Issue a hashed organization invitation without returning raw secret tokens in the API response."""
+    issued = invitation_service.issue_invitation(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+        invited_email=payload.invited_email,
+        role=payload.role,
+        invited_by_name=_display_name(current_user),
+        ttl_hours=payload.ttl_hours,
+        correlation_id=access.correlation_id,
+    )
+    return OrganizationInviteIssuedResponse(
+        invitation=OrganizationInviteResponse.from_entity(issued.invitation),
+        delivered=issued.delivered,
+    )
+
+
+@router.get("/{org_id}/invitations", response_model=OrganizationInviteListResponse)
+def list_organization_invitations(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    access: VerifiedOrgAccess = Depends(
+        require_org_permission(Permission.ORGANIZATION_INVITE_LIST, allow_non_active_org=True)
+    ),
+    invitation_service: InvitationWorkflowService = Depends(get_invitation_workflow_service),
+) -> OrganizationInviteListResponse:
+    """List pending organization invitations without exposing token hashes."""
+    result = invitation_service.list_org_invitations(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+        page=page,
+        page_size=page_size,
+    )
+    return OrganizationInviteListResponse(
+        items=[OrganizationInviteResponse.from_entity(inv) for inv in result.items],
+        meta=PaginationMeta(
+            page=result.page,
+            page_size=result.page_size,
+            total=result.total,
+            total_pages=result.total_pages,
+        ),
+    )
+
+
+@router.post("/{org_id}/invitations/{invite_id}/resend", response_model=OrganizationInviteIssuedResponse)
+def resend_organization_invitation(
+    invite_id: str,
+    payload: OrganizationInviteResendRequest | None = Body(default=None),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    access: VerifiedOrgAccess = Depends(require_org_permission(Permission.ORGANIZATION_INVITE_CREATE)),
+    invitation_service: InvitationWorkflowService = Depends(get_invitation_workflow_service),
+) -> OrganizationInviteIssuedResponse:
+    """Rotate token digest and resend an active invitation within cooldown and cap limits."""
+    issued = invitation_service.resend_invitation(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+        invite_id=invite_id,
+        invited_by_name=_display_name(current_user),
+        ttl_hours=payload.ttl_hours if payload is not None else None,
+        correlation_id=access.correlation_id,
+    )
+    return OrganizationInviteIssuedResponse(
+        invitation=OrganizationInviteResponse.from_entity(issued.invitation),
+        delivered=issued.delivered,
+    )
+
+
+@router.post("/{org_id}/invitations/{invite_id}/revoke", response_model=OrganizationInviteResponse)
+def revoke_organization_invitation(
+    invite_id: str,
+    access: VerifiedOrgAccess = Depends(
+        require_org_permission(Permission.ORGANIZATION_INVITE_REVOKE, allow_non_active_org=True)
+    ),
+    invitation_service: InvitationWorkflowService = Depends(get_invitation_workflow_service),
+) -> OrganizationInviteResponse:
+    """Revoke a pending organization invitation."""
+    revoked = invitation_service.revoke_invitation(
+        principal=access.principal,
+        organization_id=access.organization.organization_id,
+        invite_id=invite_id,
+        correlation_id=access.correlation_id,
+    )
+    return OrganizationInviteResponse.from_entity(revoked)
