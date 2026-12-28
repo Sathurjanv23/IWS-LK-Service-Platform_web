@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   ShieldCheck,
   Briefcase,
+  Building2,
   PlusCircle,
   LayoutDashboard,
 } from "lucide-react";
@@ -25,6 +26,7 @@ import {
   getAuthorizedNavItems,
   resolveDashboardPathFromAuth,
 } from "../utils/permissionHelpers";
+import OrganizationSwitcher from "./OrganizationSwitcher";
 import PermissionGate from "./auth/PermissionGate";
 
 function formatSentenceCase(str) {
@@ -236,8 +238,14 @@ export default function Navbar() {
           </nav>
         )}
 
-        {/* 3. RIGHT CONTROLS: LANGUAGE + NOTIFICATIONS + USER MENU */}
+        {/* 3. RIGHT CONTROLS: WORKSPACE + LANGUAGE + NOTIFICATIONS + USER MENU */}
         <div className="flex items-center gap-2.5 sm:gap-3">
+
+          {isAuthenticated && (
+            <div className="hidden lg:block">
+              <OrganizationSwitcher />
+            </div>
+          )}
 
           {/* LANGUAGE SELECTOR DROPDOWN */}
           <div className="relative" ref={langRef}>
@@ -412,6 +420,15 @@ export default function Navbar() {
                     <span>{t("accountSecurityTab") || "Account Settings"}</span>
                   </Link>
 
+                  <Link
+                    to="/organizations"
+                    onClick={() => setUserMenuOpen(false)}
+                    className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition"
+                  >
+                    <Building2 className="w-4 h-4 text-slate-400" />
+                    <span>{t("navOrganizations") || "Organizations"}</span>
+                  </Link>
+
                   <PermissionGate
                     allowedRoles={["CLIENT", "ADMIN"]}
                     permission={PERMISSIONS.RECOMMENDATION_READ}
@@ -486,6 +503,12 @@ export default function Navbar() {
               </div>
 
               {/* Navigation Links */}
+              {isAuthenticated && (
+                <div className="pt-1 pb-2 border-b border-white/10">
+                  <OrganizationSwitcher compact onNavigate={() => setMobileMenuOpen(false)} />
+                </div>
+              )}
+
               <nav className="space-y-1.5">
                 {navLinks.map((link) => {
                   const isActive = location.pathname === link.to;

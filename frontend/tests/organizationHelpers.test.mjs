@@ -6,10 +6,12 @@ import {
   ORG_STATUSES,
   TENANT_PERMISSIONS,
   TENANT_ROLES,
+  buildCreateOrganizationPayload,
   buildOrgQueryString,
   buildScrubbedInvitePath,
   canMutateWorkspaceOrganization,
   extractInviteTokenFromLocation,
+  filterOrganizationsForDirectory,
   getTenantPermissionsForWorkspace,
   hasTenantPermission,
   normalizeOrganizationList,
@@ -115,4 +117,37 @@ test("storage persistence, query builder, invite URL fragment scrubbing, and ten
       visibility: "organization_only",
     }
   );
+});
+
+test("directory filtering and create organization payload validation enforce schema invariants", () => {
+  const entries = [
+    { organization: { organization_id: "o1", slug: "alpha-ops", display_name: "Alpha Ops", status: "active" } },
+    { organization: { organization_id: "o2", slug: "beta-hold", display_name: "Beta Hold", status: "suspended" } },
+  ];
+  assert.equal(filterOrganizationsForDirectory(entries, { search: "alpha" }).length, 1);
+  assert.equal(filterOrganizationsForDirectory(entries, { status: "suspended" }).length, 1);
+
+  assert.throws(
+    () => buildCreateOrganizationPayload({ displayName: "A" }),
+    /between 2 and 120 characters/
+  );
+  assert.throws(
+    () => buildCreateOrganizationPayload({ displayName: "Valid Name", orgType: "unknown_type" }),
+    /Unsupported organization type/
+  );
+
+  const built = buildCreateOrganizationPayload({
+    displayName: "  Colombo Power Group ",
+    legalName: "Colombo Power (Pvt) Ltd",
+    slug: "colombo-power",
+    orgType: "ENTERPRISE",
+    contactEmail: "Ops@Power.lk",
+    countryCode: "lk",
+    defaultLocale: "ta",
+  });
+  assert.equal(built.display_name, "Colombo Power Group");
+  assert.equal(built.org_type, "enterprise");
+  assert.equal(built.contact_email, "ops@power.lk");
+  assert.equal(built.country_code, "LK");
+  assert.equal(built.default_locale, "ta");
 });

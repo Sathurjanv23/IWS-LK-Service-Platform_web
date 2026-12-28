@@ -18,6 +18,7 @@ import EmergencyHelp from "./pages/EmergencyHelp";
 import AdminLogin from "./pages/AdminLogin";
 import AdminAcceptInvite from "./pages/AdminAcceptInvite";
 import Forbidden from "./pages/Forbidden";
+import Organizations from "./pages/Organizations";
 import { AUTH_STATES } from "./context/authStateHelpers";
 import { useAuth } from "./context/useAuth";
 import {
@@ -308,6 +309,18 @@ export default function App() {
               deniedBehavior="redirect"
             >
               <AdminDashboard />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/organizations"
+          element={
+            <ProtectedRoute
+              allowedRoles={["CLIENT", "WORKER", "ADMIN"]}
+              requiredPermission={PERMISSIONS.ORGANIZATION_LIST}
+            >
+              <Organizations />
             </ProtectedRoute>
           }
         />
