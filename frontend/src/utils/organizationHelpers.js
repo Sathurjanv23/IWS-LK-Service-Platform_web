@@ -289,3 +289,50 @@ export function resolveTenantBadge(record, orgByIdMap = {}, personalLabel = "Per
     visibility: String(record?.visibility || "marketplace_public").toLowerCase(),
   };
 }
+
+export function filterOrganizationsForDirectory(entries = [], { search = "", status = "" } = {}) {
+  const normalizedSearch = String(search || "").trim().toLowerCase();
+  const normalizedStatus = String(status || "").trim().toLowerCase();
+  return (Array.isArray(entries) ? entries : []).filter((entry) => {
+    const org = entry?.organization;
+    if (!org) return false;
+    if (normalizedStatus && org.status !== normalizedStatus) {
+      return false;
+    }
+    if (normalizedSearch) {
+      const hay = `${org.display_name || ""} ${org.legal_name || ""} ${org.slug || ""}`.toLowerCase();
+      if (!hay.includes(normalizedSearch)) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
+export function buildCreateOrganizationPayload(form = {}) {
+  const displayName = String(form.displayName || "").trim();
+  if (displayName.length < 2 || displayName.length > 120) {
+    throw new Error("Organization display name must be between 2 and 120 characters");
+  }
+  const legalName = String(form.legalName || "").trim();
+  const slug = String(form.slug || "").trim().toLowerCase();
+  const orgType = String(form.orgType || "smb").trim().toLowerCase();
+  const contactEmail = String(form.contactEmail || "").trim().toLowerCase();
+  const countryCode = String(form.countryCode || "LK").trim().toUpperCase() || "LK";
+  const defaultLocale = String(form.defaultLocale || "en").trim().toLowerCase() || "en";
+
+  if (!ORG_TYPES.includes(orgType)) {
+    throw new Error("Unsupported organization type selected");
+  }
+
+  return {
+    display_name: displayName,
+    legal_name: legalName || null,
+    slug: slug || null,
+    org_type: orgType,
+    contact_email: contactEmail || null,
+    country_code: countryCode.slice(0, 2),
+    default_locale: ["en", "ta", "si"].includes(defaultLocale) ? defaultLocale : "en",
+  };
+}
+
