@@ -1,12 +1,18 @@
 import { API_BASE_URL } from "../config/env";
 import {
+  ACTIVE_ORG_STORAGE_KEY,
+  buildOrgQueryString,
+} from "../utils/organizationHelpers";
+import {
   ApiError,
   buildCredentialedHeaders,
+  clearActiveOrganizationHeader,
   clearInMemoryAccessToken,
   executeCredentialedFetch,
   notifySessionExpired,
   normalizeApiErrorPayload,
   refreshAccessSession,
+  setActiveOrganizationHeader,
   shouldAttemptSessionRefresh,
 } from "./httpClient";
 export {
@@ -17,6 +23,9 @@ export {
   setInMemoryAccessToken,
   getInMemoryAccessToken,
   clearInMemoryAccessToken,
+  setActiveOrganizationHeader,
+  getActiveOrganizationHeader,
+  clearActiveOrganizationHeader,
 } from "./httpClient";
 
 const API_BASE = API_BASE_URL;
@@ -29,9 +38,11 @@ export function getStoredLanguage() {
 // ---------------- AUTH HELPERS ----------------
 export function clearAuth() {
   clearInMemoryAccessToken();
+  clearActiveOrganizationHeader();
   if (typeof localStorage !== "undefined") {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
+    localStorage.removeItem(ACTIVE_ORG_STORAGE_KEY);
   }
 }
 
@@ -938,3 +949,282 @@ export async function fetchAuthenticatedAssetUrl(assetUrl) {
   const blob = await response.blob();
   return URL.createObjectURL(blob);
 }
+
+//////////////////////////// MULTI-TENANT ORGANIZATIONS ////////////////////////
+
+export const listMyOrganizations = (params = {}) =>
+  request(
+    `${API_BASE}/organizations${buildOrgQueryString(params)}`,
+    { headers: { "X-Organization-Id": null } },
+    "Fetch organizations failed"
+  );
+
+export const createOrganization = (payload) =>
+  request(
+    `${API_BASE}/organizations`,
+    {
+      method: "POST",
+      headers: { "X-Organization-Id": null },
+      body: JSON.stringify(payload),
+    },
+    "Create organization failed"
+  );
+
+export async function switchWorkspace(organizationId = null) {
+  const result = await request(
+    `${API_BASE}/organizations/switch`,
+    {
+      method: "POST",
+      headers: { "X-Organization-Id": null },
+      body: JSON.stringify({ organization_id: organizationId || null }),
+    },
+    "Workspace switch failed"
+  );
+  if (result?.mode === "organization" && result?.organization_id) {
+    setActiveOrganizationHeader(result.organization_id);
+  } else {
+    clearActiveOrganizationHeader();
+  }
+  return result;
+}
+
+export const getOrganizationWorkspace = (orgId) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}`,
+    { headers: { "X-Organization-Id": orgId } },
+    "Fetch organization workspace failed"
+  );
+
+export const updateOrganizationProfile = (orgId, payload) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}`,
+    {
+      method: "PATCH",
+      headers: { "X-Organization-Id": orgId },
+      body: JSON.stringify(payload),
+    },
+    "Update organization failed"
+  );
+
+export const getOrganizationSettings = (orgId) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}/settings`,
+    { headers: { "X-Organization-Id": orgId } },
+    "Fetch organization settings failed"
+  );
+
+export const updateOrganizationSettings = (orgId, payload) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}/settings`,
+    {
+      method: "PUT",
+      headers: { "X-Organization-Id": orgId },
+      body: JSON.stringify(payload),
+    },
+    "Update organization settings failed"
+  );
+
+export const getOrganizationEntitlements = (orgId) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}/entitlements`,
+    { headers: { "X-Organization-Id": orgId } },
+    "Fetch organization entitlements failed"
+  );
+
+export const exportOrganizationSummary = (orgId) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}/export-summary`,
+    { method: "POST", headers: { "X-Organization-Id": orgId } },
+    "Export organization summary failed"
+  );
+
+export const listOrganizationAuditLogs = (orgId, params = {}) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}/audit-logs${buildOrgQueryString(params)}`,
+    { headers: { "X-Organization-Id": orgId } },
+    "Fetch organization audit logs failed"
+  );
+
+export const suspendOrganization = (orgId, reason) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}/suspend`,
+    {
+      method: "POST",
+      headers: { "X-Organization-Id": orgId },
+      body: JSON.stringify({ reason }),
+    },
+    "Suspend organization failed"
+  );
+
+export const reactivateOrganization = (orgId) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}/reactivate`,
+    { method: "POST", headers: { "X-Organization-Id": orgId } },
+    "Reactivate organization failed"
+  );
+
+export const archiveOrganization = (orgId) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}/archive`,
+    { method: "POST", headers: { "X-Organization-Id": orgId } },
+    "Archive organization failed"
+  );
+
+export const requestOrganizationDeletion = (orgId, retentionDays = null) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}/deletion-request`,
+    {
+      method: "POST",
+      headers: { "X-Organization-Id": orgId },
+      body: JSON.stringify(retentionDays ? { retention_days: Number(retentionDays) } : {}),
+    },
+    "Request organization deletion failed"
+  );
+
+export const listOrganizationMembers = (orgId, params = {}) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}/members${buildOrgQueryString(params)}`,
+    { headers: { "X-Organization-Id": orgId } },
+    "Fetch organization members failed"
+  );
+
+export const updateOrganizationMemberRole = (orgId, memberId, role) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(memberId)}/role`,
+    {
+      method: "PATCH",
+      headers: { "X-Organization-Id": orgId },
+      body: JSON.stringify({ role }),
+    },
+    "Update member role failed"
+  );
+
+export const transferOrganizationOwnership = (orgId, target) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}/transfer-ownership`,
+    {
+      method: "POST",
+      headers: { "X-Organization-Id": orgId },
+      body: JSON.stringify(target),
+    },
+    "Transfer organization ownership failed"
+  );
+
+export const removeOrganizationMember = (orgId, memberId) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(memberId)}`,
+    { method: "DELETE", headers: { "X-Organization-Id": orgId } },
+    "Remove organization member failed"
+  );
+
+export const leaveOrganization = (orgId) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}/leave`,
+    { method: "POST", headers: { "X-Organization-Id": orgId } },
+    "Leave organization failed"
+  );
+
+export const issueOrganizationInvitation = (orgId, payload) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}/invitations`,
+    {
+      method: "POST",
+      headers: { "X-Organization-Id": orgId },
+      body: JSON.stringify(payload),
+    },
+    "Send organization invitation failed"
+  );
+
+export const listOrganizationInvitations = (orgId, params = {}) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}/invitations${buildOrgQueryString(params)}`,
+    { headers: { "X-Organization-Id": orgId } },
+    "Fetch organization invitations failed"
+  );
+
+export const resendOrganizationInvitation = (orgId, inviteId, payload = null) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}/invitations/${encodeURIComponent(inviteId)}/resend`,
+    {
+      method: "POST",
+      headers: { "X-Organization-Id": orgId },
+      body: payload ? JSON.stringify(payload) : undefined,
+    },
+    "Resend organization invitation failed"
+  );
+
+export const revokeOrganizationInvitation = (orgId, inviteId) =>
+  request(
+    `${API_BASE}/organizations/${encodeURIComponent(orgId)}/invitations/${encodeURIComponent(inviteId)}/revoke`,
+    { method: "POST", headers: { "X-Organization-Id": orgId } },
+    "Revoke organization invitation failed"
+  );
+
+export const listMyOrganizationInvitations = (params = {}) =>
+  request(
+    `${API_BASE}/organizations/invitations/mine${buildOrgQueryString(params)}`,
+    { headers: { "X-Organization-Id": null } },
+    "Fetch my pending invitations failed"
+  );
+
+export const acceptOrganizationInvitation = (token) =>
+  request(
+    `${API_BASE}/organizations/invitations/accept`,
+    {
+      method: "POST",
+      headers: { "X-Organization-Id": null },
+      body: JSON.stringify({ token }),
+    },
+    "Accept organization invitation failed"
+  );
+
+export const rejectOrganizationInvitation = (payload) =>
+  request(
+    `${API_BASE}/organizations/invitations/reject`,
+    {
+      method: "POST",
+      headers: { "X-Organization-Id": null },
+      body: JSON.stringify(payload),
+    },
+    "Reject organization invitation failed"
+  );
+
+export const listAdminOrganizations = (params = {}) =>
+  request(
+    `${API_BASE}/admin/organizations${buildOrgQueryString(params)}`,
+    { headers: { "X-Organization-Id": null } },
+    "Fetch platform organizations failed"
+  );
+
+export const inspectAdminOrganization = (orgId, supportReason) =>
+  request(
+    `${API_BASE}/admin/organizations/${encodeURIComponent(orgId)}`,
+    {
+      headers: {
+        "X-Organization-Id": null,
+        "X-Support-Reason": String(supportReason || "").trim(),
+      },
+    },
+    "Inspect organization failed"
+  );
+
+export const adminSuspendOrganization = (orgId, reason) =>
+  request(
+    `${API_BASE}/admin/organizations/${encodeURIComponent(orgId)}/suspend`,
+    {
+      method: "POST",
+      headers: { "X-Organization-Id": null },
+      body: JSON.stringify({ reason }),
+    },
+    "Suspend organization failed"
+  );
+
+export const adminReactivateOrganization = (orgId) =>
+  request(
+    `${API_BASE}/admin/organizations/${encodeURIComponent(orgId)}/reactivate`,
+    { method: "POST", headers: { "X-Organization-Id": null } },
+    "Reactivate organization failed"
+  );
+
+export const listPrivateFiles = (params = {}) =>
+  request(`${API_BASE}/uploads/private${buildOrgQueryString(params)}`, {}, "Fetch private files failed");

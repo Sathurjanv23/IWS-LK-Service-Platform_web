@@ -3,6 +3,7 @@ import { readCookieValue } from "../context/authStateHelpers.js";
 export const CSRF_COOKIE_NAME = "iws_csrf";
 
 let inMemoryAccessToken = null;
+let inMemoryOrganizationId = null;
 let inflightRefreshPromise = null;
 let sessionHandlers = {
   onSessionRefreshed: null,
@@ -21,6 +22,19 @@ export function clearInMemoryAccessToken() {
   inMemoryAccessToken = null;
 }
 
+export function setActiveOrganizationHeader(organizationId) {
+  const cleaned = organizationId ? String(organizationId).trim() : "";
+  inMemoryOrganizationId = cleaned || null;
+}
+
+export function getActiveOrganizationHeader() {
+  return inMemoryOrganizationId;
+}
+
+export function clearActiveOrganizationHeader() {
+  inMemoryOrganizationId = null;
+}
+
 export function registerSessionTransportHandlers(handlers = {}) {
   sessionHandlers = {
     onSessionRefreshed: typeof handlers.onSessionRefreshed === "function" ? handlers.onSessionRefreshed : null,
@@ -33,6 +47,7 @@ export function registerSessionTransportHandlers(handlers = {}) {
 
 export function notifySessionExpired(payload = null) {
   clearInMemoryAccessToken();
+  clearActiveOrganizationHeader();
   if (sessionHandlers.onSessionExpired) {
     sessionHandlers.onSessionExpired(payload);
   }
@@ -119,12 +134,32 @@ export function buildCredentialedHeaders({
   isFormData = false,
   language = "en",
   cookieSource,
+  organizationId = undefined,
 } = {}) {
   const headers = {
     "Accept-Language": language || "en",
     ...(inMemoryAccessToken ? { Authorization: `Bearer ${inMemoryAccessToken}` } : {}),
-    ...extraHeaders,
   };
+
+  const explicitOrg =
+    organizationId !== undefined
+      ? organizationId
+      : Object.prototype.hasOwnProperty.call(extraHeaders, "X-Organization-Id")
+      ? extraHeaders["X-Organization-Id"]
+      : Object.prototype.hasOwnProperty.call(extraHeaders, "x-organization-id")
+      ? extraHeaders["x-organization-id"]
+      : inMemoryOrganizationId;
+
+  for (const [key, val] of Object.entries(extraHeaders || {})) {
+    if (key.toLowerCase() === "x-organization-id") continue;
+    if (val !== undefined && val !== null) {
+      headers[key] = val;
+    }
+  }
+
+  if (explicitOrg !== null && explicitOrg !== undefined && String(explicitOrg).trim() !== "") {
+    headers["X-Organization-Id"] = String(explicitOrg).trim();
+  }
 
   if (isMutatingHttpMethod(method) && !headers["X-CSRF-Token"] && !headers["x-csrf-token"]) {
     const csrfToken =
