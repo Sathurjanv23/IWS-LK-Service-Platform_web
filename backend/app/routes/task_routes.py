@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pymongo.database import Database
 
 from app.bootstrap.authz_providers import (
     authorize_with_facts,
@@ -16,6 +17,13 @@ from app.bootstrap.authz_providers import (
     get_authorization_engine,
     get_policy_principal,
     require_permission,
+)
+from app.bootstrap.org_providers import (
+    authorize_scoped_record_access,
+    authorize_tenant_resource_creation,
+    get_optional_tenant_context,
+    get_org_db,
+    resolve_collection_org_db,
 )
 from app.database import applications_collection, tasks_collection
 from app.infrastructure.observability.authz_audit_logger import AuthzAuditLogger
@@ -30,6 +38,9 @@ from app.modules.authorization import (
 )
 from app.modules.authorization.catalog import ROLE_CATALOG
 from app.modules.authorization.engine import AuthorizationPolicyEngine
+from app.modules.authorization.scope import TenantContext
+from app.modules.organizations.membership import MemberRole
+from app.modules.organizations.scoping import apply_task_tenant_filter
 from app.schemas.task_schema import TaskCreateSchema, TaskUpdateSchema
 from app.utils.auth import get_current_user
 from app.utils.helpers import (
@@ -57,11 +68,22 @@ def _is_admin_principal(principal: PolicyPrincipal) -> bool:
 def create_task(
     data: TaskCreateSchema,
     current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     _decision: PolicyDecision = Depends(
         require_permission(Permission.TASK_CREATE, resource_type=ResourceType.TASK)
     ),
 ):
     owner_name = f"{current_user.get('first_name', '')} {current_user.get('last_name', '')}".strip()
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    organization_id, visibility = authorize_tenant_resource_creation(
+        auth_db=scoped_db,
+        principal=principal,
+        tenant_ctx=tenant_ctx,
+        permission=Permission.TASK_CREATE,
+        requested_visibility=data.visibility,
+    )
 
     task_doc = {
         "title": data.title,
@@ -74,6 +96,8 @@ def create_task(
         "contact_number": data.contact_number.strip() if data.contact_number else current_user.get("phone", ""),
         "urgency": data.urgency,
         "status": TASK_STATUS["OPEN"],
+        "organization_id": organization_id,
+        "visibility": visibility,
         "client_id": str(current_user["_id"]),
         "client_email": current_user.get("email", ""),
         "client_phone": current_user.get("phone", ""),
@@ -101,6 +125,7 @@ def create_task(
 @router.get("/")
 def get_available_tasks(
     current_user: dict = Depends(get_current_user),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
     _decision: PolicyDecision = Depends(
         require_permission(Permission.TASK_LIST, resource_type=ResourceType.TASK)
     ),
@@ -189,10 +214,21 @@ def get_available_tasks(
     elif sort == "deadline_soon":
         sort_order = [("deadline", 1), ("created_at", -1)]
 
-    total = tasks_collection.count_documents(query)
+    total = tasks_collection.count_documents(
+        apply_task_tenant_filter(
+            query,
+            organization_id=tenant_ctx.organization_id if tenant_ctx.verified_by_server else None,
+            include_public_org_tasks=not tenant_ctx.verified_by_server,
+        )
+    )
+    scoped_query = apply_task_tenant_filter(
+        query,
+        organization_id=tenant_ctx.organization_id if tenant_ctx.verified_by_server else None,
+        include_public_org_tasks=not tenant_ctx.verified_by_server,
+    )
     skip = (page - 1) * page_size
 
-    raw_tasks = list(tasks_collection.find(query).sort(sort_order).skip(skip).limit(page_size))
+    raw_tasks = list(tasks_collection.find(scoped_query).sort(sort_order).skip(skip).limit(page_size))
 
     # Worker profile signals for AI matching
     worker_skills = set(s.strip().lower() for s in (current_user.get("skills") or []))
@@ -270,6 +306,8 @@ def get_available_tasks(
 def get_my_tasks(
     current_user: dict = Depends(get_current_user),
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     _decision: PolicyDecision = Depends(
         require_permission(
             Permission.CLIENT_DASHBOARD_READ,
@@ -281,10 +319,23 @@ def get_my_tasks(
     limit: int = Query(20, ge=1, le=100),
 ):
     client_id = str(current_user["_id"])
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
     query: dict = {}
 
-    if not _is_admin_principal(principal):
-        query["client_id"] = client_id
+    if tenant_ctx.verified_by_server and tenant_ctx.organization_id:
+        authorize_scoped_record_access(
+            auth_db=scoped_db,
+            principal=principal,
+            tenant_ctx=tenant_ctx,
+            record_org_id=tenant_ctx.organization_id,
+            tenant_permission=Permission.TASK_LIST,
+            allow_non_active_org=True,
+        )
+        query = apply_task_tenant_filter(query, organization_id=tenant_ctx.organization_id)
+    else:
+        if not _is_admin_principal(principal):
+            query["client_id"] = client_id
+        query = apply_task_tenant_filter(query, organization_id=None)
 
     if status:
         query["status"] = status.upper()
@@ -305,6 +356,8 @@ def get_task(
     task_id: str,
     current_user: dict = Depends(get_current_user),
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     _decision: PolicyDecision = Depends(
         require_permission(Permission.TASK_READ, resource_type=ResourceType.TASK)
     ),
@@ -313,8 +366,23 @@ def get_task(
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    org_role = authorize_scoped_record_access(
+        auth_db=scoped_db,
+        principal=principal,
+        tenant_ctx=tenant_ctx,
+        record_org_id=task.get("organization_id"),
+        tenant_permission=Permission.TASK_READ,
+        allow_non_active_org=True,
+        allow_external_marketplace=True,
+        visibility=task.get("visibility"),
+        assigned_worker_id=task.get("assigned_worker_id"),
+        allow_platform_admin=_is_admin_principal(principal),
+    )
+
     include_private = (
         _is_admin_principal(principal)
+        or org_role is not None
         or task.get("client_id") == str(current_user["_id"])
         or task.get("assigned_worker_id") == str(current_user["_id"])
     )
@@ -328,6 +396,8 @@ def update_task(
     data: TaskUpdateSchema,
     request: Request,
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
     audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
     _decision: PolicyDecision = Depends(
@@ -338,12 +408,27 @@ def update_task(
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    org_role = authorize_scoped_record_access(
+        auth_db=scoped_db,
+        principal=principal,
+        tenant_ctx=tenant_ctx,
+        record_org_id=task.get("organization_id"),
+        tenant_permission=Permission.TASK_UPDATE,
+        allow_non_active_org=False,
+    )
+    rel = (
+        RelationshipPredicate.ANY
+        if org_role in (MemberRole.OWNER, MemberRole.ADMIN)
+        else RelationshipPredicate.ADMIN_OR_TASK_OWNER
+    )
+
     authorize_with_facts(
         engine=engine,
         audit_logger=audit_logger,
         principal=principal,
         permission=Permission.TASK_UPDATE,
-        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        relationship=rel,
         facts=ResourceFacts(
             resource_type=ResourceType.TASK,
             resource_id=task_id,
@@ -371,6 +456,8 @@ def cancel_task(
     task_id: str,
     request: Request,
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
     audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
     _decision: PolicyDecision = Depends(
@@ -381,12 +468,27 @@ def cancel_task(
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    org_role = authorize_scoped_record_access(
+        auth_db=scoped_db,
+        principal=principal,
+        tenant_ctx=tenant_ctx,
+        record_org_id=task.get("organization_id"),
+        tenant_permission=Permission.TASK_UPDATE,
+        allow_non_active_org=False,
+    )
+    rel = (
+        RelationshipPredicate.ANY
+        if org_role in (MemberRole.OWNER, MemberRole.ADMIN)
+        else RelationshipPredicate.ADMIN_OR_TASK_OWNER
+    )
+
     authorize_with_facts(
         engine=engine,
         audit_logger=audit_logger,
         principal=principal,
         permission=Permission.TASK_CANCEL,
-        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        relationship=rel,
         facts=ResourceFacts(
             resource_type=ResourceType.TASK,
             resource_id=task_id,
@@ -421,6 +523,8 @@ def confirm_completion(
     task_id: str,
     request: Request,
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
     audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
     _decision: PolicyDecision = Depends(
@@ -431,12 +535,27 @@ def confirm_completion(
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    org_role = authorize_scoped_record_access(
+        auth_db=scoped_db,
+        principal=principal,
+        tenant_ctx=tenant_ctx,
+        record_org_id=task.get("organization_id"),
+        tenant_permission=Permission.TASK_UPDATE,
+        allow_non_active_org=False,
+    )
+    rel = (
+        RelationshipPredicate.ANY
+        if org_role in (MemberRole.OWNER, MemberRole.ADMIN)
+        else RelationshipPredicate.ADMIN_OR_TASK_OWNER
+    )
+
     authorize_with_facts(
         engine=engine,
         audit_logger=audit_logger,
         principal=principal,
         permission=Permission.TASK_ACCEPT,
-        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        relationship=rel,
         facts=ResourceFacts(
             resource_type=ResourceType.TASK,
             resource_id=task_id,
@@ -473,6 +592,8 @@ def worker_complete(
     task_id: str,
     request: Request,
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
     audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
     _decision: PolicyDecision = Depends(
@@ -482,6 +603,19 @@ def worker_complete(
     task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
+
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    authorize_scoped_record_access(
+        auth_db=scoped_db,
+        principal=principal,
+        tenant_ctx=tenant_ctx,
+        record_org_id=task.get("organization_id"),
+        allow_non_active_org=False,
+        allow_external_marketplace=True,
+        visibility=task.get("visibility"),
+        assigned_worker_id=task.get("assigned_worker_id"),
+        allow_platform_admin=_is_admin_principal(principal),
+    )
 
     relationship = (
         RelationshipPredicate.ADMIN_OR_TASK_PARTICIPANT
@@ -527,6 +661,8 @@ def delete_task(
     task_id: str,
     request: Request,
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
     audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
     _decision: PolicyDecision = Depends(
@@ -537,12 +673,28 @@ def delete_task(
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    org_role = authorize_scoped_record_access(
+        auth_db=scoped_db,
+        principal=principal,
+        tenant_ctx=tenant_ctx,
+        record_org_id=task.get("organization_id"),
+        tenant_permission=Permission.TASK_UPDATE,
+        allow_non_active_org=False,
+        allow_platform_admin=_is_admin_principal(principal),
+    )
+    rel = (
+        RelationshipPredicate.ANY
+        if org_role in (MemberRole.OWNER, MemberRole.ADMIN)
+        else RelationshipPredicate.ADMIN_OR_TASK_OWNER
+    )
+
     authorize_with_facts(
         engine=engine,
         audit_logger=audit_logger,
         principal=principal,
         permission=Permission.TASK_DELETE,
-        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        relationship=rel,
         facts=ResourceFacts(
             resource_type=ResourceType.TASK,
             resource_id=task_id,
@@ -566,6 +718,8 @@ def get_task_applications(
     task_id: str,
     request: Request,
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
     audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
     _decision: PolicyDecision = Depends(
@@ -579,12 +733,28 @@ def get_task_applications(
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    org_role = authorize_scoped_record_access(
+        auth_db=scoped_db,
+        principal=principal,
+        tenant_ctx=tenant_ctx,
+        record_org_id=task.get("organization_id"),
+        tenant_permission=Permission.TASK_LIST,
+        allow_non_active_org=True,
+        allow_platform_admin=_is_admin_principal(principal),
+    )
+    rel = (
+        RelationshipPredicate.ANY
+        if org_role in (MemberRole.OWNER, MemberRole.ADMIN)
+        else RelationshipPredicate.ADMIN_OR_TASK_OWNER
+    )
+
     authorize_with_facts(
         engine=engine,
         audit_logger=audit_logger,
         principal=principal,
         permission=Permission.APPLICATION_LIST,
-        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        relationship=rel,
         facts=ResourceFacts(
             resource_type=ResourceType.APPLICATION,
             resource_id=task_id,
@@ -610,6 +780,8 @@ def generate_task_otp(
     otp_type: str = Query("START", pattern="^(START|COMPLETE)$"),
     current_user: dict = Depends(get_current_user),
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
     audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
     _decision: PolicyDecision = Depends(
@@ -624,13 +796,28 @@ def generate_task_otp(
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    org_role = authorize_scoped_record_access(
+        auth_db=scoped_db,
+        principal=principal,
+        tenant_ctx=tenant_ctx,
+        record_org_id=task.get("organization_id"),
+        tenant_permission=Permission.TASK_UPDATE,
+        allow_non_active_org=False,
+    )
+    rel = (
+        RelationshipPredicate.ANY
+        if org_role in (MemberRole.OWNER, MemberRole.ADMIN)
+        else RelationshipPredicate.ADMIN_OR_TASK_OWNER
+    )
+
     client_id = str(current_user["_id"])
     authorize_with_facts(
         engine=engine,
         audit_logger=audit_logger,
         principal=principal,
         permission=Permission.TASK_OTP_CREATE,
-        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        relationship=rel,
         facts=ResourceFacts(
             resource_type=ResourceType.TASK_OTP,
             resource_id=task_id,
@@ -656,6 +843,8 @@ def verify_task_otp(
     request: Request,
     current_user: dict = Depends(get_current_user),
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
     audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
     _decision: PolicyDecision = Depends(
@@ -673,6 +862,19 @@ def verify_task_otp(
     task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
+
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    authorize_scoped_record_access(
+        auth_db=scoped_db,
+        principal=principal,
+        tenant_ctx=tenant_ctx,
+        record_org_id=task.get("organization_id"),
+        allow_non_active_org=False,
+        allow_external_marketplace=True,
+        visibility=task.get("visibility"),
+        assigned_worker_id=task.get("assigned_worker_id"),
+        allow_platform_admin=_is_admin_principal(principal),
+    )
 
     worker_id = str(current_user["_id"])
     relationship = (
@@ -725,6 +927,7 @@ def verify_task_otp(
         invoice_doc = {
             "invoice_number": inv_num,
             "task_id": task_id,
+            "organization_id": task.get("organization_id"),
             "task_title": task.get("title", "Service Task"),
             "client_id": task.get("client_id", ""),
             "client_name": task.get("owner_name", "Client"),
@@ -757,6 +960,8 @@ def get_task_invoice(
     task_id: str,
     request: Request,
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
     audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
     _decision: PolicyDecision = Depends(
@@ -773,12 +978,33 @@ def get_task_invoice(
     if not inv and not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    rec_org = (inv or {}).get("organization_id") or (task or {}).get("organization_id")
+    assigned_worker = (inv or {}).get("worker_id") or (task or {}).get("assigned_worker_id")
+    org_role = authorize_scoped_record_access(
+        auth_db=scoped_db,
+        principal=principal,
+        tenant_ctx=tenant_ctx,
+        record_org_id=rec_org,
+        tenant_permission=Permission.TASK_READ,
+        allow_non_active_org=True,
+        allow_external_marketplace=True,
+        visibility=(task or {}).get("visibility"),
+        assigned_worker_id=assigned_worker,
+        allow_platform_admin=_is_admin_principal(principal),
+    )
+    rel = (
+        RelationshipPredicate.ANY
+        if org_role in (MemberRole.OWNER, MemberRole.ADMIN)
+        else RelationshipPredicate.ADMIN_OR_TASK_PARTICIPANT
+    )
+
     authorize_with_facts(
         engine=engine,
         audit_logger=audit_logger,
         principal=principal,
         permission=Permission.INVOICE_READ,
-        relationship=RelationshipPredicate.ADMIN_OR_TASK_PARTICIPANT,
+        relationship=rel,
         facts=ResourceFacts(
             resource_type=ResourceType.INVOICE,
             resource_id=task_id,

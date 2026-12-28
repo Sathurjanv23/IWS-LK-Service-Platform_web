@@ -6,8 +6,9 @@ Atomic accept prevents race conditions (only one worker accepted per task).
 import logging
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pymongo import ReturnDocument
+from pymongo.database import Database
 
 from app.bootstrap.authz_providers import (
     authorize_with_facts,
@@ -15,6 +16,12 @@ from app.bootstrap.authz_providers import (
     get_authorization_engine,
     get_policy_principal,
     require_permission,
+)
+from app.bootstrap.org_providers import (
+    authorize_scoped_record_access,
+    get_optional_tenant_context,
+    get_org_db,
+    resolve_collection_org_db,
 )
 from app.database import applications_collection, tasks_collection
 from app.infrastructure.observability.authz_audit_logger import AuthzAuditLogger
@@ -27,6 +34,9 @@ from app.modules.authorization import (
     ResourceType,
 )
 from app.modules.authorization.engine import AuthorizationPolicyEngine
+from app.modules.authorization.scope import TenantContext
+from app.modules.organizations.membership import MemberRole
+from app.modules.organizations.scoping import apply_scoped_resource_filter
 from app.schemas.application_schema import ApplicationCreateSchema
 from app.utils.auth import get_current_user
 from app.utils.helpers import (
@@ -46,6 +56,9 @@ router = APIRouter(prefix="/applications", tags=["Applications"])
 def apply_for_task(
     data: ApplicationCreateSchema,
     current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     _decision: PolicyDecision = Depends(
         require_permission(
             Permission.APPLICATION_APPLY,
@@ -56,6 +69,18 @@ def apply_for_task(
     task = tasks_collection.find_one({"_id": parse_object_id(data.task_id)})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
+
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    authorize_scoped_record_access(
+        auth_db=scoped_db,
+        principal=principal,
+        tenant_ctx=tenant_ctx,
+        record_org_id=task.get("organization_id"),
+        allow_non_active_org=False,
+        allow_external_marketplace=True,
+        visibility=task.get("visibility"),
+        check_external_apply_policy=True,
+    )
 
     if task.get("status") != TASK_STATUS["OPEN"]:
         raise HTTPException(status_code=400, detail="This task is not accepting applications")
@@ -86,6 +111,7 @@ def apply_for_task(
         "worker_skills": current_user.get("skills", []),
         "worker_rating": current_user.get("average_rating", 0.0),
         "client_id": task.get("client_id", ""),
+        "organization_id": task.get("organization_id"),
         "proposal_message": data.proposal_message or "",
         "proposed_price": data.proposed_price,
         "status": "APPLIED",
@@ -118,21 +144,36 @@ def apply_for_task(
 @router.get("/my-applications")
 def get_my_applications(
     current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     _decision: PolicyDecision = Depends(
         require_permission(
             Permission.WORKER_DASHBOARD_READ,
             resource_type=ResourceType.APPLICATION,
         )
     ),
-    page: int = 1,
-    limit: int = 20,
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=100),
 ):
     worker_id = str(current_user["_id"])
+    scoped_db = resolve_collection_org_db(auth_db, applications_collection)
+    query: dict = {"worker_id": worker_id}
+    if tenant_ctx.verified_by_server and tenant_ctx.organization_id:
+        authorize_scoped_record_access(
+            auth_db=scoped_db,
+            principal=principal,
+            tenant_ctx=tenant_ctx,
+            record_org_id=tenant_ctx.organization_id,
+            tenant_permission=Permission.ORGANIZATION_READ,
+            allow_non_active_org=True,
+        )
+        query = apply_scoped_resource_filter(query, organization_id=tenant_ctx.organization_id)
     skip = (page - 1) * limit
-    total = applications_collection.count_documents({"worker_id": worker_id})
+    total = applications_collection.count_documents(query)
     apps = [
         serialize_application(a)
-        for a in applications_collection.find({"worker_id": worker_id})
+        for a in applications_collection.find(query)
         .sort("applied_at", -1).skip(skip).limit(limit)
     ]
     return {"applications": apps, "total": total, "page": page, "limit": limit}
@@ -144,6 +185,8 @@ def accept_application(
     application_id: str,
     request: Request,
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
     audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
     _decision: PolicyDecision = Depends(
@@ -157,12 +200,32 @@ def accept_application(
     if not application:
         raise HTTPException(status_code=404, detail="Application not found")
 
+    task_id = application.get("task_id")
+    task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    org_role = authorize_scoped_record_access(
+        auth_db=scoped_db,
+        principal=principal,
+        tenant_ctx=tenant_ctx,
+        record_org_id=application.get("organization_id") or task.get("organization_id"),
+        tenant_permission=Permission.TASK_UPDATE,
+        allow_non_active_org=False,
+    )
+    rel = (
+        RelationshipPredicate.ANY
+        if org_role in (MemberRole.OWNER, MemberRole.ADMIN)
+        else RelationshipPredicate.ADMIN_OR_TASK_OWNER
+    )
+
     authorize_with_facts(
         engine=engine,
         audit_logger=audit_logger,
         principal=principal,
         permission=Permission.APPLICATION_ACCEPT,
-        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        relationship=rel,
         facts=ResourceFacts(
             resource_type=ResourceType.APPLICATION,
             resource_id=application_id,
@@ -177,11 +240,6 @@ def accept_application(
             status_code=400,
             detail=f"Application status is already {application.get('status')}",
         )
-
-    task_id = application.get("task_id")
-    task = tasks_collection.find_one({"_id": parse_object_id(task_id)})
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
 
     if task.get("status") != TASK_STATUS["OPEN"]:
         raise HTTPException(status_code=400, detail="This task already has an accepted worker")
@@ -230,6 +288,8 @@ def reject_application(
     application_id: str,
     request: Request,
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
     audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
     _decision: PolicyDecision = Depends(
@@ -243,12 +303,28 @@ def reject_application(
     if not application:
         raise HTTPException(status_code=404, detail="Application not found")
 
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    task = tasks_collection.find_one({"_id": parse_object_id(application.get("task_id", ""))}) if application.get("task_id") else None
+    org_role = authorize_scoped_record_access(
+        auth_db=scoped_db,
+        principal=principal,
+        tenant_ctx=tenant_ctx,
+        record_org_id=application.get("organization_id") or (task or {}).get("organization_id"),
+        tenant_permission=Permission.TASK_UPDATE,
+        allow_non_active_org=False,
+    )
+    rel = (
+        RelationshipPredicate.ANY
+        if org_role in (MemberRole.OWNER, MemberRole.ADMIN)
+        else RelationshipPredicate.ADMIN_OR_TASK_OWNER
+    )
+
     authorize_with_facts(
         engine=engine,
         audit_logger=audit_logger,
         principal=principal,
         permission=Permission.APPLICATION_REJECT,
-        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        relationship=rel,
         facts=ResourceFacts(
             resource_type=ResourceType.APPLICATION,
             resource_id=application_id,

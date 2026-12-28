@@ -8,6 +8,7 @@ from typing import Optional, List
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pymongo.database import Database
 
 from app.bootstrap.authz_providers import (
     authorize_with_facts,
@@ -15,6 +16,13 @@ from app.bootstrap.authz_providers import (
     get_authorization_engine,
     get_policy_principal,
     require_permission,
+)
+from app.bootstrap.org_providers import (
+    authorize_scoped_record_access,
+    authorize_tenant_resource_creation,
+    get_optional_tenant_context,
+    get_org_db,
+    resolve_collection_org_db,
 )
 from app.database import (
     applications_collection,
@@ -34,6 +42,9 @@ from app.modules.authorization import (
 )
 from app.modules.authorization.catalog import ROLE_CATALOG
 from app.modules.authorization.engine import AuthorizationPolicyEngine
+from app.modules.authorization.scope import TenantContext
+from app.modules.organizations.membership import MemberRole
+from app.modules.organizations.scoping import apply_scoped_resource_filter, apply_task_tenant_filter
 from app.schemas.task_schema import TaskCreateSchema
 from app.utils.auth import get_current_user
 from app.utils.helpers import (
@@ -62,6 +73,8 @@ def _is_admin_principal(principal: PolicyPrincipal) -> bool:
 def get_client_dashboard(
     current_user: dict = Depends(get_current_user),
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     _decision: PolicyDecision = Depends(
         require_permission(
             Permission.CLIENT_DASHBOARD_READ,
@@ -75,17 +88,32 @@ def get_client_dashboard(
     """
     client_id = str(current_user["_id"])
     is_admin = _is_admin_principal(principal)
-    query = {} if is_admin else {"client_id": client_id}
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+
+    if tenant_ctx.verified_by_server and tenant_ctx.organization_id:
+        authorize_scoped_record_access(
+            auth_db=scoped_db,
+            principal=principal,
+            tenant_ctx=tenant_ctx,
+            record_org_id=tenant_ctx.organization_id,
+            tenant_permission=Permission.ORGANIZATION_READ,
+            allow_non_active_org=True,
+        )
+        query = apply_task_tenant_filter({}, organization_id=tenant_ctx.organization_id)
+        app_query: dict = apply_scoped_resource_filter({"status": "APPLIED"}, organization_id=tenant_ctx.organization_id)
+    else:
+        query = {} if is_admin else {"client_id": client_id}
+        query = apply_task_tenant_filter(query, organization_id=None)
+        app_query = {"status": "APPLIED"}
+        if not is_admin:
+            app_query["client_id"] = client_id
+        app_query = apply_scoped_resource_filter(app_query, organization_id=None)
 
     tasks_posted = tasks_collection.count_documents(query)
     open_tasks = tasks_collection.count_documents({**query, "status": TASK_STATUS["OPEN"]})
     assigned_tasks = tasks_collection.count_documents({**query, "status": TASK_STATUS["ASSIGNED"]})
     worker_completed_tasks = tasks_collection.count_documents({**query, "status": TASK_STATUS["WORKER_COMPLETED"]})
     completed_tasks = tasks_collection.count_documents({**query, "status": TASK_STATUS["COMPLETED"]})
-
-    app_query = {"status": "APPLIED"}
-    if not is_admin:
-        app_query["client_id"] = client_id
 
     pending_applications = applications_collection.count_documents(app_query)
 
@@ -106,6 +134,8 @@ def get_client_dashboard(
 def get_client_tasks(
     current_user: dict = Depends(get_current_user),
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     _decision: PolicyDecision = Depends(
         require_permission(
             Permission.CLIENT_DASHBOARD_READ,
@@ -118,7 +148,20 @@ def get_client_tasks(
     Returns the list of tasks posted by the authenticated client.
     """
     client_id = str(current_user["_id"])
-    query = {} if _is_admin_principal(principal) else {"client_id": client_id}
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    if tenant_ctx.verified_by_server and tenant_ctx.organization_id:
+        authorize_scoped_record_access(
+            auth_db=scoped_db,
+            principal=principal,
+            tenant_ctx=tenant_ctx,
+            record_org_id=tenant_ctx.organization_id,
+            tenant_permission=Permission.TASK_LIST,
+            allow_non_active_org=True,
+        )
+        query = apply_task_tenant_filter({}, organization_id=tenant_ctx.organization_id)
+    else:
+        query = {} if _is_admin_principal(principal) else {"client_id": client_id}
+        query = apply_task_tenant_filter(query, organization_id=None)
 
     if status:
         query["status"] = status.upper()
@@ -135,6 +178,9 @@ def get_client_tasks(
 def create_client_task(
     data: TaskCreateSchema,
     current_user: dict = Depends(get_current_user),
+    principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     _decision: PolicyDecision = Depends(
         require_permission(Permission.TASK_CREATE, resource_type=ResourceType.TASK)
     ),
@@ -143,6 +189,14 @@ def create_client_task(
     Creates a new task posted by the client.
     """
     owner_name = f"{current_user.get('first_name', '')} {current_user.get('last_name', '')}".strip() or "Client"
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    organization_id, visibility = authorize_tenant_resource_creation(
+        auth_db=scoped_db,
+        principal=principal,
+        tenant_ctx=tenant_ctx,
+        permission=Permission.TASK_CREATE,
+        requested_visibility=data.visibility,
+    )
 
     task_doc = {
         "title": data.title.strip(),
@@ -155,6 +209,8 @@ def create_client_task(
         "contact_number": data.contact_number.strip() if data.contact_number else current_user.get("phone", ""),
         "urgency": data.urgency,
         "status": TASK_STATUS["OPEN"],
+        "organization_id": organization_id,
+        "visibility": visibility,
         "client_id": str(current_user["_id"]),
         "client_email": current_user.get("email", ""),
         "client_phone": current_user.get("phone", ""),
@@ -183,6 +239,8 @@ def get_task_applications(
     task_id: str,
     request: Request,
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
     audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
     _decision: PolicyDecision = Depends(
@@ -199,12 +257,28 @@ def get_task_applications(
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    org_role = authorize_scoped_record_access(
+        auth_db=scoped_db,
+        principal=principal,
+        tenant_ctx=tenant_ctx,
+        record_org_id=task.get("organization_id"),
+        tenant_permission=Permission.TASK_LIST,
+        allow_non_active_org=True,
+        allow_platform_admin=_is_admin_principal(principal),
+    )
+    rel = (
+        RelationshipPredicate.ANY
+        if org_role in (MemberRole.OWNER, MemberRole.ADMIN)
+        else RelationshipPredicate.ADMIN_OR_TASK_OWNER
+    )
+
     authorize_with_facts(
         engine=engine,
         audit_logger=audit_logger,
         principal=principal,
         permission=Permission.APPLICATION_LIST,
-        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        relationship=rel,
         facts=ResourceFacts(
             resource_type=ResourceType.APPLICATION,
             resource_id=task_id,
@@ -226,6 +300,8 @@ def accept_client_application(
     application_id: str,
     request: Request,
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
     audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
     _decision: PolicyDecision = Depends(
@@ -243,12 +319,31 @@ def accept_client_application(
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
 
+    task = tasks_collection.find_one({"_id": parse_object_id(app["task_id"])})
+    if not task:
+        raise HTTPException(status_code=404, detail="Associated task not found")
+
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    org_role = authorize_scoped_record_access(
+        auth_db=scoped_db,
+        principal=principal,
+        tenant_ctx=tenant_ctx,
+        record_org_id=app.get("organization_id") or task.get("organization_id"),
+        tenant_permission=Permission.TASK_UPDATE,
+        allow_non_active_org=False,
+    )
+    rel = (
+        RelationshipPredicate.ANY
+        if org_role in (MemberRole.OWNER, MemberRole.ADMIN)
+        else RelationshipPredicate.ADMIN_OR_TASK_OWNER
+    )
+
     authorize_with_facts(
         engine=engine,
         audit_logger=audit_logger,
         principal=principal,
         permission=Permission.APPLICATION_ACCEPT,
-        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        relationship=rel,
         facts=ResourceFacts(
             resource_type=ResourceType.APPLICATION,
             resource_id=application_id,
@@ -256,10 +351,6 @@ def accept_client_application(
         ),
         request=request,
     )
-
-    task = tasks_collection.find_one({"_id": parse_object_id(app["task_id"])})
-    if not task:
-        raise HTTPException(status_code=404, detail="Associated task not found")
 
     if task.get("status") != TASK_STATUS["OPEN"]:
         raise HTTPException(status_code=400, detail="This task is already assigned or closed")
@@ -301,6 +392,8 @@ def reject_client_application(
     application_id: str,
     request: Request,
     principal: PolicyPrincipal = Depends(get_policy_principal),
+    tenant_ctx: TenantContext = Depends(get_optional_tenant_context),
+    auth_db: Database = Depends(get_org_db),
     engine: AuthorizationPolicyEngine = Depends(get_authorization_engine),
     audit_logger: AuthzAuditLogger = Depends(get_authz_audit_logger),
     _decision: PolicyDecision = Depends(
@@ -318,12 +411,28 @@ def reject_client_application(
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
 
+    scoped_db = resolve_collection_org_db(auth_db, tasks_collection)
+    task_doc = tasks_collection.find_one({"_id": parse_object_id(app["task_id"])}) if app.get("task_id") else None
+    org_role = authorize_scoped_record_access(
+        auth_db=scoped_db,
+        principal=principal,
+        tenant_ctx=tenant_ctx,
+        record_org_id=app.get("organization_id") or (task_doc or {}).get("organization_id"),
+        tenant_permission=Permission.TASK_UPDATE,
+        allow_non_active_org=False,
+    )
+    rel = (
+        RelationshipPredicate.ANY
+        if org_role in (MemberRole.OWNER, MemberRole.ADMIN)
+        else RelationshipPredicate.ADMIN_OR_TASK_OWNER
+    )
+
     authorize_with_facts(
         engine=engine,
         audit_logger=audit_logger,
         principal=principal,
         permission=Permission.APPLICATION_REJECT,
-        relationship=RelationshipPredicate.ADMIN_OR_TASK_OWNER,
+        relationship=rel,
         facts=ResourceFacts(
             resource_type=ResourceType.APPLICATION,
             resource_id=application_id,
