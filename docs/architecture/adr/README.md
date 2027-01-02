@@ -18,4 +18,7 @@
 | [ADR-014](./ADR-014-tenant-scope-and-fail-closed-boundaries.md) | Explicit Scope Taxonomy and Fail-Closed Tenant Readiness Boundaries | Proposed (FEAT-005) |
 | [ADR-015](./ADR-015-multi-tenant-data-ownership.md) | Multi-Tenant Data Ownership & Additive `organization_id` Model | Proposed (FEAT-006) |
 | [ADR-016](./ADR-016-future-postgresql-extraction-criteria.md) | Future PostgreSQL Extraction Criteria for Multi-Tenant Services | Proposed (FEAT-006) |
-| [ADR-017](./ADR-017-tenant-context-and-rollback-policy.md) | Server-Derived Tenant Context Resolution and Safe Rollback Policy | Proposed (FEAT-006) |
+| [ADR-017](./ADR-017-tenant-context-and-rollback-policy.md) | Server-Derived Tenant Context Resolution and Safe Rollback Policy | Accepted (FEAT-006) |
+| [ADR-018](./ADR-018-worker-profile-and-verification-boundaries.md) | Worker Profile & Verification Domain Boundaries | Proposed (FEAT-007) |
+| [ADR-019](./ADR-019-private-evidence-storage-and-malware-boundary.md) | Private Verification Evidence Storage & Malware-Scan Boundary | Proposed (FEAT-007) |
+| [ADR-020](./ADR-020-verification-badge-and-expiry-policy.md) | Verification Badge Derivation, Conflict-of-Interest & Expiry Policy | Proposed (FEAT-007) |
