@@ -2,7 +2,7 @@
 
 - **Feature:** `FEAT-007` — Worker Profile & Verification
 - **Start Verified `origin/main` SHA:** `5c751ea61e511a59af5a83abfcb7437b2209fe49` (`PR #246` merged cleanly into `main`)
-- **Feature Status:** `IN_PROGRESS — Task 001 baseline preflight initiated`
+- **Feature Status:** `IN_PROGRESS — Task 001 (PR #247) 6/6 GREEN; Task 002 threat model in progress`
 - **Repository:** `https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web.git`
 - **Workflow Mode:** Autonomous sequential stacked branches from `5c751ea`; ALL PRs target `main`; GREEN-before-next-PR enforced on all 6 CI checks; NO auto-merge/auto-close/force-push.
 
@@ -32,4 +32,5 @@
 
 | Task | Branch | Base SHA | Initial Commit | Corrections | Final Head | PR | CI Status | Merge Pos |
 |---|---|---|---|---|---|---|---|---|
-| `001` | `feat/007-001-baseline-preflight` | `5c751ea` | pending | — | pending | pending | pending | `1` |
+| `001` | `feat/007-001-baseline-preflight` | `5c751ea` | `be1c94f` | `0` | `be1c94f` | `#247` | `6/6 PASS` (`53331691220`, `53331691267`, `53331691255`) | `1` |
+| `002` | `feat/007-002-worker-verification-threat-model` | `be1c94f` | pending | — | pending | pending | pending | `2` |
