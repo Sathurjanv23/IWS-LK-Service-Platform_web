@@ -2,7 +2,7 @@
 
 - **Feature:** `FEAT-007` — Worker Profile & Verification
 - **Start Verified `origin/main` SHA:** `5c751ea61e511a59af5a83abfcb7437b2209fe49` (`PR #246` merged cleanly into `main`)
-- **Feature Status:** `IN_PROGRESS — Tasks 001–004 (PR #247–#250) 6/6 GREEN; Task 005 worker skills domain in progress`
+- **Feature Status:** `IN_PROGRESS — Tasks 001–005 (PR #247–#251) 6/6 GREEN; Task 006 worker portfolio domain in progress`
 - **Repository:** `https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web.git`
 - **Workflow Mode:** Autonomous sequential stacked branches from `5c751ea`; ALL PRs target `main`; GREEN-before-next-PR enforced on all 6 CI checks; NO auto-merge/auto-close/force-push.
 
@@ -36,4 +36,5 @@
 | `002` | `feat/007-002-worker-verification-threat-model` | `be1c94f` | `1a77dc5` | `0` | `1a77dc5` | `#248` | `6/6 PASS` (`53332254588`, `53332254555`, `53332254560`) | `2` |
 | `003` | `feat/007-003-worker-architecture-and-adrs` | `1a77dc5` | `4551473` | `0` | `4551473` | `#249` | `6/6 PASS` (`53332902187`, `53332902189`, `53332902286`) | `3` |
 | `004` | `feat/007-004-worker-profile-domain` | `4551473` | `8f8b199` | `0` | `8f8b199` | `#250` | `6/6 PASS` (`53338304158`, `53338304225`, `53338304622`) | `4` |
-| `005` | `feat/007-005-worker-skills-domain` | `8f8b199` | pending | — | pending | pending | pending | `5` |
+| `005` | `feat/007-005-worker-skills-domain` | `8f8b199` | `9d8aa1a` | `0` | `9d8aa1a` | `#251` | `6/6 PASS` (`53338941405`, `53338941392`, `53338941497`) | `5` |
+| `006` | `feat/007-006-worker-portfolio-domain` | `9d8aa1a` | pending | — | pending | pending | pending | `6` |
