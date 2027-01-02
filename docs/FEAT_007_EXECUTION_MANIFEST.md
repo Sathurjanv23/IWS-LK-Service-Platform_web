@@ -2,7 +2,7 @@
 
 - **Feature:** `FEAT-007` — Worker Profile & Verification
 - **Start Verified `origin/main` SHA:** `5c751ea61e511a59af5a83abfcb7437b2209fe49` (`PR #246` merged cleanly into `main`)
-- **Feature Status:** `IN_PROGRESS — Tasks 001–002 (PR #247–#248) 6/6 GREEN; Task 003 architecture & ADRs in progress`
+- **Feature Status:** `IN_PROGRESS — Tasks 001–003 (PR #247–#249) 6/6 GREEN; Task 004 worker profile domain in progress`
 - **Repository:** `https://github.com/Sathurjanv23/IWS-LK-Service-Platform_web.git`
 - **Workflow Mode:** Autonomous sequential stacked branches from `5c751ea`; ALL PRs target `main`; GREEN-before-next-PR enforced on all 6 CI checks; NO auto-merge/auto-close/force-push.
 
@@ -34,4 +34,5 @@
 |---|---|---|---|---|---|---|---|---|
 | `001` | `feat/007-001-baseline-preflight` | `5c751ea` | `be1c94f` | `0` | `be1c94f` | `#247` | `6/6 PASS` (`53331691220`, `53331691267`, `53331691255`) | `1` |
 | `002` | `feat/007-002-worker-verification-threat-model` | `be1c94f` | `1a77dc5` | `0` | `1a77dc5` | `#248` | `6/6 PASS` (`53332254588`, `53332254555`, `53332254560`) | `2` |
-| `003` | `feat/007-003-worker-architecture-and-adrs` | `1a77dc5` | pending | — | pending | pending | pending | `3` |
+| `003` | `feat/007-003-worker-architecture-and-adrs` | `1a77dc5` | `4551473` | `0` | `4551473` | `#249` | `6/6 PASS` (`53332902187`, `53332902189`, `53332902286`) | `3` |
+| `004` | `feat/007-004-worker-profile-domain` | `4551473` | pending | — | pending | pending | pending | `4` |
