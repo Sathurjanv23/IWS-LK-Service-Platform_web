@@ -1,6 +1,6 @@
 # 10 | Master feature roadmap
 
-**Status:** Updated with verified FEAT-006 completion (`PR #205–#244` merged in `main` @ `fffa1f8`; `PR #245` `6/6` green + Task `038` closure PR).
+**Status:** Updated with verified FEAT-006 merge (`PR #205–#246` merged in `main` @ `5c751ea`, `6/6` CI green) and FEAT-007 initiation.
 
 ## Delivery sequence
 Validated against existing FastAPI/React/MongoDB modular monolith. Cross-cutting security, privacy, testing, accessibility and observability start immediately. Dependencies and readiness gates take precedence over numbering.
@@ -11,8 +11,8 @@ Validated against existing FastAPI/React/MongoDB modular monolith. Cross-cutting
 | FEAT-003 | CI/CD & DevSecOps foundation | **MERGED** (`f789078` / `462fca1`): Modular CI/Security/Container/Release workflows, Gitleaks/Bandit/SCA/Trivy/SBOM/ZAP/Playwright E2E gates |
 | FEAT-004 | Identity & authentication | **MERGED** (`c5db319`): `PyJWT[crypto]`, `15m` access + stateful `auth_sessions` rotation, `Argon2id` (`SEC-005`), `HttpOnly` cookies + CSRF, OIDC PKCE, AES-GCM TOTP + recovery + WebAuthn passkeys, lockouts, audit logs, React `AuthContext` |
 | FEAT-005 | Authorization & permissions | **MERGED** (`PR #174–#204`, `598249e`): Centralized `AuthorizationPolicyEngine`, `BUSINESS` client parity, `admin_role` sub-role least privilege, IDOR remediation, OpenAPI/AST route policy gate & `AdminAuthorizationPanel` |
-| FEAT-006 | Multi-tenant organization foundation | **COMPLETE — PENDING FINAL MANUAL MERGES** (`PR #205–#244` merged in `fffa1f8`; `PR #245` `1f81a4d` `6/6` green + Task `038` closure PR): `organizations/`, Mongo tenant indexes & repositories, HMAC invites + SMTP adapter, `MongoTenantProofProvider` fail-closed `TenantContext`, scoped tasks/apps/private files, `/admin/organizations*`, React switcher/workspace/members/invites/settings/audit/oversight UI, `388` CI pytest (`87.23%` cov) & `13/13` Playwright E2E |
-| FEAT-007 | Worker profile & verification | Skills, evidence, review workflow |
+| FEAT-006 | Multi-tenant organization foundation | **MERGED** (`PR #205–#246`, `5c751ea`): `organizations/`, Mongo tenant indexes & repositories, HMAC invites + SMTP adapter, `MongoTenantProofProvider` fail-closed `TenantContext`, scoped tasks/apps/private files, `/admin/organizations*`, React switcher/workspace/members/invites/settings/audit/oversight UI, `388` CI pytest (`87.23%` cov) & `13/13` Playwright E2E |
+| FEAT-007 | Worker profile & verification | **IN_PROGRESS** (from `5c751ea`): Verified worker profiles, multilingual skills, portfolio, qualifications, private evidence, reviewer queue & public allowlist projection |
 | FEAT-008 | Service catalog & marketplace | Search, category, location, visibility |
 | FEAT-009 | Job & application management | State machine, eligibility, selection |
 | FEAT-010 | Quotation & contract management | Versioned terms, acceptance, audit |

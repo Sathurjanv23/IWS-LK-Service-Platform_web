@@ -1,9 +1,8 @@
 # Master Project Status
 
-**Last Updated:** 2026-12-28  
-**Verified `origin/main` SHA:** `fffa1f8be32494e80c14e734f19ba3baa15ff7c9` (`PR #205`–`PR #244` merged cleanly into `main`)  
-**FEAT-006 Cumulative Implementation Head:** `feat/006-037-e2e-multi-tenant-workflows` (`1f81a4de84acda654231216f5283582e33859329`, `PR #245`, **VERIFIED `6/6` CI PASS**)  
-**Final FEAT-006 Closure Branch:** `feat/006-038-final-assurance-and-docs` (targets `main`)
+**Last Updated:** 2027-01-02  
+**Verified `origin/main` SHA:** `5c751ea61e511a59af5a83abfcb7437b2209fe49` (`PR #205`–`PR #246` merged cleanly into `main`)  
+**Active Feature:** `FEAT-007` — Worker Profile & Verification (`IN_PROGRESS`, started from `5c751ea`)
 
 ## Feature Progress
 | ID | Feature | Status | Notes |
@@ -13,8 +12,8 @@
 | FEAT-003 | CI/CD & DevSecOps foundation | **MERGED** | PR #73 (`f789078`) & PR #97 (`462fca1`) merged in `main` |
 | FEAT-004 | Enterprise identity, authentication, session & account security | **MERGED** | `PR #98–#155`, `#164–#173` merged cleanly in `main` (`c5db319`) |
 | FEAT-005 | Enterprise authorization & permission management | **MERGED** | `PR #174–#204` merged cleanly in `main` (`598249e`) |
-| FEAT-006 | Multi-tenant organization foundation | **COMPLETE — PRs `#205–#244` MERGED (`fffa1f8`); `PR #245` `6/6` GREEN; TASK `038` CLOSURE PR READY** | `388` CI pytest (`87.23%` cov over `12,462` stmts in CI `52268877291`), `177` isolated FEAT-006 local pytest, `34/34` FE unit (`95.79%` line), `0` ESLint errors/warnings, `0` Ruff/Mypy/Bandit issues (`130` files / `27,558` LOC), `13/13` Playwright Chromium E2E (`16.7s` on CI), `0` npm vulns |
-| FEAT-007 | Worker profile & verification | **READY AFTER PR #245 & TASK `038` MERGES** | Multi-tenant organization, membership, invite, RBAC & file scoping foundation complete; merge `PR #245` and Task `038` closure PR before beginning `FEAT-007` |
+| FEAT-006 | Multi-tenant organization foundation | **MERGED** | `PR #205–#246` merged cleanly in `main` (`5c751ea`; `73ef007` verified ancestor); `main` CI `6/6` GREEN (`52271551122`, `52271551110`, `52271551167`) |
+| FEAT-007 | Worker profile & verification | **IN_PROGRESS** | Baseline preflight & 38-task implementation plan initiated from `5c751ea` covering all 120 seeds |
 
 ## Remaining Blockers & Operational Risks
 1. **Production Blocker (`SEC-001`):** Owner rotation of exposed pre-PR#2 Google OAuth secret in Google Cloud Console still pending (`deploy-staging.yml` & `release.yml` enforce block when `SEC_001_OAUTH_ROTATED != 'true'`).
